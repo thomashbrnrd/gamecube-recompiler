@@ -11,25 +11,35 @@
 
 namespace {
 
-enum Face { kA, kB, kX, kY, kFaces };
+// What a cell of the atlas becomes on a PlayStation controller (Aurora's "Standard" mapping: A = cross,
+// B = circle, X = square, Y = triangle, Z = R1, L/R = L2/R2 triggers, main stick = left stick, C stick =
+// right stick, D-pad = D-pad).
+enum Glyph { kCross, kCircle, kSquare, kTriangle, kLeftStick, kRightStick, kL2, kR2, kR1, kDpad };
+
+struct Cell {
+  Glyph glyph;
+  uint32_t column, row, columns;  // in atlas cells; triggers and bumpers are two cells wide
+};
 
 }  // namespace
 
 // Per game: the texture holding the button icons (identified by the same hashes as Aurora's replacement
-// file names) and the 24x24 cell of each face button.
+// file names) and the cells to redraw.
 struct Glyphs::Atlas {
   const char* game_id;
   uint64_t texture_hash, tlut_hash;
   uint32_t width, height, format;
   uint32_t cell;
-  uint32_t cells[kFaces][2];  // column, row
+  Cell cells[10];
 };
 
 namespace {
 
 constexpr Glyphs::Atlas kAtlases[] = {
-    // Path of Radiance (EU): 768x216 C8 icon atlas; A, B, Y, X on the second row.
-    {"GFEP01", 0x2c4541849bdc99d9ull, 0x7d2db2e06e5d7d35ull, 768, 216, GX_TF_C8, 24, {{7, 1}, {8, 1}, {11, 1}, {10, 1}}},
+    // Path of Radiance (EU): 768x216 C8 icon atlas, controller icons on the second row.
+    {"GFEP01", 0x2c4541849bdc99d9ull, 0x7d2db2e06e5d7d35ull, 768, 216, GX_TF_C8, 24,
+     {{kCross, 7, 1, 1}, {kCircle, 8, 1, 1}, {kRightStick, 9, 1, 1}, {kTriangle, 10, 1, 1}, {kSquare, 11, 1, 1},
+      {kLeftStick, 12, 1, 1}, {kL2, 13, 1, 2}, {kR2, 15, 1, 2}, {kDpad, 17, 1, 1}, {kR1, 19, 1, 2}}},
 };
 
 uint16_t be16(const uint8_t* p) { return uint16_t(p[0] << 8 | p[1]); }
@@ -72,57 +82,112 @@ float segment_distance(float px, float py, float ax, float ay, float bx, float b
   return std::hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
-// Our own drawing of a PlayStation-style face button in a size x size cell: a dark round button with its
-// coloured symbol, 4x4 supersampled.
-void draw_button(Face face, uint8_t* atlas, uint32_t stride, uint32_t size) {
-  static const uint8_t kColors[kFaces][3] = {{124, 166, 224}, {226, 88, 96}, {226, 140, 200}, {70, 196, 164}};
-  const float s = float(size) / 24, c = float(size) / 2, stroke = 1.15f * s;
-  for (uint32_t y = 0; y < size; ++y) {
-    for (uint32_t x = 0; x < size; ++x) {
-      float body = 0, rim = 0, mark = 0;
+// Signed distance to a rounded rectangle (centre, half size, corner radius).
+float rounded_rect(float px, float py, float cx, float cy, float hw, float hh, float r) {
+  const float qx = std::fabs(px - cx) - hw + r, qy = std::fabs(py - cy) - hh + r;
+  return std::hypot(std::max(qx, 0.f), std::max(qy, 0.f)) + std::min(std::max(qx, qy), 0.f) - r;
+}
+
+// Characters as strokes in a unit box (x right, y down).
+struct Stroke {
+  float x0, y0, x1, y1;
+};
+std::vector<Stroke> character(char c) {
+  switch (c) {
+    case 'L': return {{0, 0, 0, 1}, {0, 1, .75f, 1}};
+    case 'R': return {{0, 1, 0, 0}, {0, 0, .6f, 0}, {.6f, 0, .85f, .15f}, {.85f, .15f, .85f, .35f},
+                      {.85f, .35f, .6f, .5f}, {.6f, .5f, 0, .5f}, {.4f, .5f, .9f, 1}};
+    case '1': return {{.15f, .25f, .55f, 0}, {.55f, 0, .55f, 1}};
+    case '2': return {{0, .2f, .2f, 0}, {.2f, 0, .75f, 0}, {.75f, 0, .95f, .2f}, {.95f, .2f, .95f, .4f},
+                      {.95f, .4f, 0, 1}, {0, 1, 1, 1}};
+    default: return {};
+  }
+}
+
+// Distance to text laid out from (x, y), each character w x h, spaced by gap.
+float text_distance(float px, float py, const char* text, float x, float y, float w, float h, float gap) {
+  float d = 1e9f;
+  for (; *text; ++text, x += w + gap)
+    for (const Stroke& s : character(*text))
+      d = std::min(d, segment_distance(px, py, x + s.x0 * w, y + s.y0 * h, x + s.x1 * w, y + s.y1 * h));
+  return d;
+}
+
+// Colour of one point of a glyph drawn in a w x h cell (24 px tall), or alpha 0 outside it.
+struct Rgba {
+  float r, g, b, a;
+};
+Rgba glyph_point(Glyph glyph, float px, float py, float w, float h) {
+  static constexpr Rgba kClear{0, 0, 0, 0}, kFace{34, 34, 38, 1}, kRim{94, 94, 104, 1}, kInk{236, 236, 242, 1};
+  static constexpr Rgba kSymbol[4] = {{124, 166, 224, 1}, {226, 88, 96, 1}, {226, 140, 200, 1}, {70, 196, 164, 1}};
+  const float s = h / 24, c = h / 2, stroke = 1.15f * s;
+  const float r = std::hypot(px - c, py - c);
+  switch (glyph) {
+    case kCross: case kCircle: case kSquare: case kTriangle: {
+      if (r > 11 * s) return kClear;
+      float d;
+      if (glyph == kCross) {
+        d = std::min(segment_distance(px, py, c - 4.6f * s, c - 4.6f * s, c + 4.6f * s, c + 4.6f * s),
+                     segment_distance(px, py, c + 4.6f * s, c - 4.6f * s, c - 4.6f * s, c + 4.6f * s));
+      } else if (glyph == kCircle) {
+        d = std::fabs(r - 5 * s);
+      } else if (glyph == kSquare) {
+        d = std::fabs(rounded_rect(px, py, c, c, 4.6f * s, 4.6f * s, 0));
+      } else {
+        const float ax = c, ay = c - 5.6f * s, bx = c + 5.4f * s, by = c + 4 * s, cx = c - 5.4f * s;
+        d = std::min({segment_distance(px, py, ax, ay, bx, by), segment_distance(px, py, bx, by, cx, by),
+                      segment_distance(px, py, cx, by, ax, ay)});
+      }
+      if (d < stroke) return kSymbol[glyph - kCross];
+      return r > 9.9f * s ? kRim : kFace;
+    }
+    case kLeftStick: case kRightStick: {  // a thumbstick seen from above, marked L or R
+      if (r > 11 * s) return kClear;
+      if (r > 9.9f * s) return kRim;
+      if (std::fabs(r - 7.6f * s) < 0.7f * s) return kRim;
+      const char* letter = glyph == kLeftStick ? "L" : "R";
+      if (text_distance(px, py, letter, c - 2.6f * s, c - 3.6f * s, 5.2f * s, 7.2f * s, 0) < stroke) return kInk;
+      return kFace;
+    }
+    case kL2: case kR2: case kR1: {  // shoulder button: a rounded bar with its name
+      const float d = rounded_rect(px, py, w / 2, c, w / 2 - 2 * s, 7.5f * s, 6 * s);
+      if (d > 0) return kClear;
+      const char* name = glyph == kL2 ? "L2" : glyph == kR2 ? "R2" : "R1";
+      if (text_distance(px, py, name, w / 2 - 7 * s, c - 4.2f * s, 6 * s, 8.4f * s, 2 * s) < stroke) return kInk;
+      return d > -1.1f * s ? kRim : kFace;
+    }
+    case kDpad: {  // four separate arrow pads
+      float d = 1e9f;
+      d = std::min(d, rounded_rect(px, py, c, c - 6 * s, 3.2f * s, 4.2f * s, 1.2f * s));
+      d = std::min(d, rounded_rect(px, py, c, c + 6 * s, 3.2f * s, 4.2f * s, 1.2f * s));
+      d = std::min(d, rounded_rect(px, py, c - 6 * s, c, 4.2f * s, 3.2f * s, 1.2f * s));
+      d = std::min(d, rounded_rect(px, py, c + 6 * s, c, 4.2f * s, 3.2f * s, 1.2f * s));
+      if (d > 0.9f * s) return kClear;
+      return d > 0 ? kFace : Rgba{200, 200, 208, 1};
+    }
+  }
+  return kClear;
+}
+
+// Our own drawing of a glyph into an atlas cell, 4x4 supersampled.
+void draw_glyph(Glyph glyph, uint8_t* atlas, uint32_t stride, uint32_t w, uint32_t h) {
+  for (uint32_t y = 0; y < h; ++y) {
+    for (uint32_t x = 0; x < w; ++x) {
+      Rgba sum{0, 0, 0, 0};
       for (int sy = 0; sy < 4; ++sy) {
         for (int sx = 0; sx < 4; ++sx) {
-          const float px = float(x) + (float(sx) + 0.5f) / 4, py = float(y) + (float(sy) + 0.5f) / 4;
-          const float r = std::hypot(px - c, py - c);
-          if (r > 11.f * s) continue;
-          body += 1;
-          if (r > 9.9f * s) rim += 1;
-          float d = 1e9f;
-          switch (face) {
-            case kA:  // cross
-              d = std::min(segment_distance(px, py, c - 4.6f * s, c - 4.6f * s, c + 4.6f * s, c + 4.6f * s),
-                           segment_distance(px, py, c + 4.6f * s, c - 4.6f * s, c - 4.6f * s, c + 4.6f * s));
-              break;
-            case kB:  // circle
-              d = std::fabs(r - 5.f * s);
-              break;
-            case kX: {  // square
-              const float h = 4.6f * s;
-              d = std::min({segment_distance(px, py, c - h, c - h, c + h, c - h),
-                            segment_distance(px, py, c + h, c - h, c + h, c + h),
-                            segment_distance(px, py, c + h, c + h, c - h, c + h),
-                            segment_distance(px, py, c - h, c + h, c - h, c - h)});
-              break;
-            }
-            case kY: {  // triangle
-              const float ax = c, ay = c - 5.6f * s, bx = c + 5.4f * s, by = c + 4.f * s, cx = c - 5.4f * s;
-              d = std::min({segment_distance(px, py, ax, ay, bx, by), segment_distance(px, py, bx, by, cx, by),
-                            segment_distance(px, py, cx, by, ax, ay)});
-              break;
-            }
-            default:
-              break;
-          }
-          if (d < stroke) mark += 1;
+          const Rgba c = glyph_point(glyph, float(x) + (float(sx) + 0.5f) / 4, float(y) + (float(sy) + 0.5f) / 4,
+                                     float(w), float(h));
+          sum = {sum.r + c.r * c.a, sum.g + c.g * c.a, sum.b + c.b * c.a, sum.a + c.a};
         }
       }
       uint8_t* p = atlas + (size_t(y) * stride + x) * 4;
-      const float a = body / 16, m = body > 0 ? mark / body : 0, e = body > 0 ? rim / body : 0;
-      for (int ch = 0; ch < 3; ++ch) {
-        const float base = 34 + 60 * e;  // dark face, lighter edge
-        p[ch] = uint8_t(base + (kColors[face][ch] - base) * m);
+      if (sum.a == 0) {
+        p[0] = p[1] = p[2] = p[3] = 0;
+        continue;
       }
-      p[3] = uint8_t(255 * a);
+      p[0] = uint8_t(sum.r / sum.a), p[1] = uint8_t(sum.g / sum.a), p[2] = uint8_t(sum.b / sum.a);
+      p[3] = uint8_t(255 * sum.a / 16);
     }
   }
 }
@@ -151,9 +216,10 @@ void Glyphs::texture_bound(const uint8_t* data, uint32_t width, uint32_t height,
   if (!atlas_ || decoded_ || width != atlas_->width || height != atlas_->height || format != atlas_->format) return;
   if (XXH64(data, size_t(width) * height, 0) != atlas_->texture_hash) return;
   playstation_ = decode_c8(data, width, height, tlut, tlut_format);
-  for (int face = 0; face < kFaces; ++face) {
-    const uint32_t x = atlas_->cells[face][0] * atlas_->cell, y = atlas_->cells[face][1] * atlas_->cell;
-    draw_button(Face(face), &playstation_[(size_t(y) * width + x) * 4], width, atlas_->cell);
+  for (const Cell& cell : atlas_->cells) {
+    const uint32_t x = cell.column * atlas_->cell, y = cell.row * atlas_->cell;
+    draw_glyph(cell.glyph, &playstation_[(size_t(y) * width + x) * 4], width, cell.columns * atlas_->cell,
+               atlas_->cell);
   }
   decoded_ = true;
   frames_ = 0;  // decide at the next frame
@@ -172,7 +238,7 @@ void Glyphs::apply(bool playstation) {
                                         atlas_->format, true};
   if (playstation) {
     aurora::texture::RawTextureReplacement raw{playstation_, atlas_->width, atlas_->height, 1, GX_TF_RGBA8_PC,
-                                               "PlayStation face buttons"};
+                                               "PlayStation button glyphs"};
     registration_ = aurora::texture::register_replacement(key, raw).id;
   } else if (registration_) {
     aurora::texture::unregister_replacement({registration_, key});

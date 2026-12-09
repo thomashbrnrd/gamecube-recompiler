@@ -5,8 +5,8 @@
 #include <vector>
 
 // Button prompts that follow the connected controller. By default the game's own icons are shown; while a
-// PlayStation controller is connected, the face buttons (A, B, X, Y) are redrawn as the glyphs they are mapped
-// to (✕, ○, □, △), through a texture replacement of the game's icon atlas.
+// PlayStation controller is connected, the controller icons (face buttons, shoulders, sticks, D-pad) are redrawn
+// as the PlayStation controls they are mapped to, through a texture replacement of the game's icon atlas.
 // The glyphs are drawn here; the game's atlas is only decoded from emulated RAM, never stored.
 class Glyphs {
  public:
@@ -25,7 +25,7 @@ class Glyphs {
 
   const Atlas* atlas_ = nullptr;  // this game's icon atlas, if known
   bool decoded_ = false;
-  std::vector<uint8_t> playstation_;  // the atlas with PlayStation face buttons, RGBA
+  std::vector<uint8_t> playstation_;  // the atlas with PlayStation glyphs, RGBA
   uint64_t registration_ = 0;         // Aurora replacement id while active
   bool playstation_shown_ = false;
   uint32_t frames_ = 0;

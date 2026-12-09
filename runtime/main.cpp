@@ -13,6 +13,7 @@
 #include "interp.hpp"
 #include "ppc_runtime.h"
 #include "ppc_sem.h"
+#include "control.hpp"
 #include "runtime.hpp"
 #ifdef PPC_RENDER
 #include "render.hpp"
@@ -232,7 +233,10 @@ int usage() {
   std::fprintf(stderr,
                "usage: ppcrun <file.dol> --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n"
                "              [--input FIELD:BUTTONS[:FIELDS],...]   scripted presses on port 0 (SDK button bits)\n"
-               "              [--wav FILE]   record the audio output (16-bit stereo)\n");
+               "              [--wav FILE]   record the audio output (16-bit stereo)\n"
+               "              [--control PIPE]   commands while running: press a+start [fields], stick X Y [fields],\n"
+               "                                 wait fields, speed N (see runtime/control.hpp)\n"
+               "              [--render [--speed N]]   play in a window, N times faster than real time\n");
   return 2;
 }
 
@@ -263,17 +267,23 @@ int main(int argc, char** argv) {
 #endif
   std::vector<Press> script;
   const char* wav_path = nullptr;
+  const char* control_path = nullptr;
+#ifdef PPC_RENDER
+  double speed = 1;
+#endif
   const char* disc = nullptr;
   for (int i = 2; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--interp")) interp = true;
     else if (!std::strcmp(argv[i], "--disc") && i + 1 < argc) disc = argv[++i];
 #ifdef PPC_RENDER
     else if (!std::strcmp(argv[i], "--render")) g_run.quiet = true;
+    else if (!std::strcmp(argv[i], "--speed") && i + 1 < argc) speed = std::strtod(argv[++i], nullptr);
 #endif
     else if (!std::strcmp(argv[i], "--dump-at") && i + 1 < argc) g_run.dump_at = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--max-instr") && i + 1 < argc) g_run.max_instr = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--input") && i + 1 < argc) script = parse_input(argv[++i]);
     else if (!std::strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
+    else if (!std::strcmp(argv[i], "--control") && i + 1 < argc) control_path = argv[++i];
     else if (!std::strcmp(argv[i], "--max-mmio") && i + 1 < argc) g_run.max_mmio = std::strtoull(argv[++i], nullptr, 0);
     else return usage();
   }
@@ -300,12 +310,29 @@ int main(int argc, char** argv) {
     }
     g_run.hw->set_audio_sink([](const int16_t* frames, size_t count, uint32_t rate) { wav.write(frames, count, rate); });
   }
+  // Controller port 0 adds up: the host controller when playing, scripted presses, the control pipe.
+  std::vector<Si::Source> sources;
   if (!script.empty()) {
-    g_run.hw->si().set_source([script, field = uint64_t(0)](uint32_t port, PadInput& pad) mutable {
+    sources.push_back([script, field = uint64_t(0)](uint32_t port, PadInput& pad) mutable {
       if (port != 0) return;
       for (const Press& p : script)
         if (field >= p.field && field < p.field + p.fields) pad.buttons |= p.buttons;
       ++field;
+    });
+  }
+  if (control_path) {
+    static Control control;
+    if (!control.open(control_path, [](double factor) {
+          g_run.hw->set_speed(factor);
+#ifdef PPC_RENDER
+          set_playback_speed(factor);
+#endif
+        })) {
+      std::fprintf(stderr, "error: cannot open control pipe %s\n", control_path);
+      return 1;
+    }
+    sources.push_back([](uint32_t port, PadInput& pad) {
+      if (port == 0) control.apply(pad);
     });
   }
   if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram.get(), &error)) {
@@ -317,11 +344,17 @@ int main(int argc, char** argv) {
   if (g_run.quiet) {
     renderer = start_renderer(ram.get(), argc, argv);
     g_run.hw->gx().set_sink(renderer.get());
-    g_run.hw->si().set_source(read_controller);
-    g_run.hw->set_realtime(true);
+    sources.insert(sources.begin(), read_controller);
+    g_run.hw->set_speed(speed);
+    set_playback_speed(speed);
     g_run.hw->set_audio_sink(play_audio);
   }
 #endif
+  if (!sources.empty()) {
+    g_run.hw->si().set_source([sources](uint32_t port, PadInput& pad) {
+      for (const auto& source : sources) source(port, pad);
+    });
+  }
 
   static const PPCHost host = {.mmio_read = host_mmio_read,
                                .mmio_write = host_mmio_write,

@@ -238,6 +238,10 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
   `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DPPC_GEN_DIR=$PWD/build/gen -DAURORA_DIR=$HOME/dev/_ext/aurora`
   et `cmake --build build/cmake` (Aurora `f77492f`, cloné hors du dépôt).
 - Jouer : `build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc "<iso>" --render` (DualSense : ✕ = A).
+- **Jouer soi-même (agent)** : `--render --speed 4 --control /chemin/ctl` puis écrire des commandes dans le tube
+  (`printf 'press a\nwait 240\n' > ctl` ; `press left`, `press a+start 10`, `stick X Y N`, `wait N`, `speed 1`),
+  et capturer l'écran. En ×4 : ~230 images/s, vsync coupée, son accéléré. Chemin vers le jeu : avertissement →
+  vidéo → titre (Start) → carte mémoire absente (A) → « Start anyway? » (gauche puis A).
 - Voir l'écran sans l'utilisateur : `tools/capture_window.sh sortie.png` (autorisation « Enregistrement de
   l'écran » accordée à l'app Claude). Sans appui, l'avertissement passe seul après ~3 600 images, puis la
   vidéo d'intro démarre.

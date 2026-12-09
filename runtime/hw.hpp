@@ -26,8 +26,11 @@ class Hardware {
   uint64_t now() const { return now_; }
   uint32_t decrementer() const;
   Gx& gx() { return gx_; }
-  // Playing: each video field waits for real time to catch up, so the game runs at the console's pace.
-  void set_realtime(bool on) { realtime_ = on; }
+  // Playing: each video field waits for real time (scaled by `factor`, 0 = as fast as possible).
+  void set_speed(double factor) {
+    speed_ = factor;
+    host_start_ticks_ = 0;  // restart pacing from the next field
+  }
   // Receives each audio DMA block as it starts playing: interleaved 16-bit stereo frames at `rate` Hz.
   using AudioSink = std::function<void(const int16_t* frames, size_t count, uint32_t rate)>;
   void set_audio_sink(AudioSink sink) { audio_sink_ = std::move(sink); }
@@ -71,7 +74,7 @@ class Hardware {
   AudioSink audio_sink_;
   void aid_block_start();  // the sample counter was read since the last safe point
   uint64_t now_ = 0;
-  bool realtime_ = false;
+  double speed_ = 0;
   std::chrono::steady_clock::time_point host_start_{};
   uint64_t host_start_ticks_ = 0;
   uint64_t field_start_ = 0;

@@ -14,3 +14,5 @@ void read_controller(uint32_t port, PadInput& pad);
 
 // Plays interleaved 16-bit stereo frames on the default output device.
 void play_audio(const int16_t* frames, size_t count, uint32_t rate);
+// Follows a sped-up game: audio plays `factor` times faster (pitch rises), vsync is off above 1.
+void set_playback_speed(double factor);

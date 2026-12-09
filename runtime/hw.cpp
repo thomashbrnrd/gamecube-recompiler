@@ -199,7 +199,8 @@ void Hardware::flush_pipe() {
 void Hardware::pace() {
   using namespace std::chrono;
   const auto host_now = steady_clock::now();
-  const auto due = host_start_ + nanoseconds((field_start_ - host_start_ticks_) * 1000000000ull / kTicksPerSecond);
+  const auto due = host_start_ + duration_cast<steady_clock::duration>(duration<double>(
+                                     double(field_start_ - host_start_ticks_) / kTicksPerSecond / speed_));
   // Too far behind (loading, a slow frame): restart from here rather than rush to catch up.
   if (host_start_ticks_ == 0 || host_now - due > milliseconds(100)) {
     host_start_ = host_now;
@@ -238,7 +239,7 @@ void Hardware::run_events() {
       if (hi & kDiEnable) hi |= kDiInt;
     }
     si_.poll();  // controllers report once per field
-    if (realtime_) pace();
+    if (speed_ > 0) pace();
   }
   while (aid_end_ <= now_) {
     dsp_.aid_block_done();

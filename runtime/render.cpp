@@ -6,6 +6,7 @@
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
+#include <aurora/gfx.h>
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/gx/GXCommandList.h>
 #include <dolphin/pad.h>
@@ -284,15 +285,28 @@ void read_controller(uint32_t port, PadInput& pad) {
   pad.r = s.triggerRight;
 }
 
+namespace {
+SDL_AudioStream* g_stream = nullptr;
+uint32_t g_stream_rate = 0;
+double g_audio_speed = 1;
+}  // namespace
+
+void set_playback_speed(double factor) {
+  aurora_enable_vsync(factor <= 1);
+  g_audio_speed = factor;
+  if (g_stream) SDL_SetAudioStreamFrequencyRatio(g_stream, float(factor));
+}
+
 void play_audio(const int16_t* frames, size_t count, uint32_t rate) {
-  static SDL_AudioStream* stream = nullptr;
-  static uint32_t stream_rate = 0;
+  SDL_AudioStream*& stream = g_stream;
+  uint32_t& stream_rate = g_stream_rate;
   if (!stream) {
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
     const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, int(rate)};
     stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (!stream) return;
     stream_rate = rate;
+    SDL_SetAudioStreamFrequencyRatio(stream, float(g_audio_speed));
     SDL_ResumeAudioStreamDevice(stream);
   }
   if (rate != stream_rate) {

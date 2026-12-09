@@ -1,0 +1,31 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+
+// DSP interface registers (0xCC005000) and ARAM with its DMA, after YAGCD. The DSP itself is high-level:
+// it only answers the mails the OS waits for.
+class Dsp {
+ public:
+  static constexpr uint32_t kAramSize = 16 * 1024 * 1024;
+
+  explicit Dsp(uint8_t* ram);
+
+  // `offset` is relative to 0xCC005000 and 16-bit aligned.
+  uint16_t read16(uint32_t offset);
+  void write16(uint32_t offset, uint16_t value);
+
+  // DSP and ARAM interrupt lines towards the processor interface (CSR interrupt bits and their masks).
+  bool interrupt_pending() const;
+
+  uint8_t* aram() { return aram_.get(); }
+
+ private:
+  void start_aram_dma();
+  void send_mail(uint32_t mail);
+
+  uint8_t* ram_;
+  std::unique_ptr<uint8_t[]> aram_;
+  uint16_t regs_[0x20] = {};  // 16-bit registers by offset / 2
+  uint32_t mail_to_cpu_ = 0;  // bit 31: unread
+};

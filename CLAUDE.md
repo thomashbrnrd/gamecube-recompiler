@@ -169,9 +169,15 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   2 fois moins coûteuse en CPU, code machine 16 % plus gros (voir `docs/comparaison.md`, à tenir à jour à
   chaque étape). Le natif et
   l'interpréteur donnent des traces identiques (accès matériels, registres, RAM) sur tout le démarrage.
-  Limite connue : `rfi` est traduit en `return`, les changements de contexte (threads de l'OS) devront
-  être gérés par le runtime.
+  `rfi` est traduit en saut indirect vers SRR0 (l'OS s'en sert pour passer en mode réel et changer de
+  thread) ; le code hors DOL ou en adresse physique s'exécute dans l'interpréteur.
+- DSP et ARAM (`runtime/dsp.cpp`, d'après YAGCD) : registres, DMA ARAM instantané, courrier `8071FEED` au
+  redémarrage du DSP. Le démarrage passe l'init audio, VI, PI, MI, PE et commence à écrire dans le FIFO GX
+  (~980 accès matériels, 6,8 M instructions), puis tous les threads attendent : l'ordonnanceur de l'OS boucle
+  en `8021316C` sur le masque des threads prêts. Il manque les **interruptions** (VI, décrémenteur, DVD…)
+  et, côté natif, les **changements de thread** (une pile native par thread de l'OS).
+- `ppcrun` : `--max-mmio`, `--max-instr` (interpréteur), `--dump-at N` (tous les registres) pour trouver la
+  première divergence entre natif et interpréteur.
 Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
-Prochaine étape : les premiers périphériques (DSP/ARAM, VI, PI) et les threads de l'OS pour avancer dans le
-démarrage. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
+Prochaine étape : interruptions et threads de l'OS (modèle à décider), pour sortir de la boucle d'attente. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.

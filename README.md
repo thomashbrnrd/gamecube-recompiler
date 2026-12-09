@@ -17,7 +17,10 @@ Recompilateur (en cours) :
 ```
 cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/cmake
 build/cmake/recomp/ppcrecomp functions build/GFEP01.dol build/functions.tsv
-build/cmake/recomp/ppcrecomp run build/GFEP01.dol        # interpreter, logs hardware accesses
+build/cmake/runtime/ppcrun build/GFEP01.dol               # interpreter, logs hardware accesses
+build/cmake/recomp/ppcrecomp emit build/GFEP01.dol build/gen
+cmake -S . -B build/cmake -DPPC_GEN_DIR=$PWD/build/gen && cmake --build build/cmake
+build/cmake/runtime/ppcrun_native build/GFEP01.dol        # recompiled code, same log format as ppcrun
 ctest --test-dir build/cmake                              # semantics tests
 ```
 

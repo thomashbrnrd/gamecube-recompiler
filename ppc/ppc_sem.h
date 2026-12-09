@@ -283,9 +283,13 @@ PPC_SEM void ppc_op_bclr(PPCState* s, uint32_t w) {
 }
 
 /* BO must not decrement CTR here (invalid form); CTR is read as-is. */
-PPC_SEM void ppc_op_bcctr(PPCState* s, uint32_t w) {
+PPC_SEM int ppc_bcctr_taken(PPCState* s, uint32_t w) {
   uint32_t bo = ppc_bo(w);
-  if ((bo & 16) || ppc_cr_bit(s, ppc_bi(w)) == ((bo >> 3) & 1)) s->npc = s->ctr & ~3u;
+  return (bo & 16) || ppc_cr_bit(s, ppc_bi(w)) == ((bo >> 3) & 1);
+}
+
+PPC_SEM void ppc_op_bcctr(PPCState* s, uint32_t w) {
+  if (ppc_bcctr_taken(s, w)) s->npc = s->ctr & ~3u;
   if (ppc_lk(w)) s->lr = s->pc + 4;
 }
 

@@ -160,9 +160,16 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
 - sémantique de toutes les instructions écrite une fois, en C, dans `ppc/ppc_sem.h` (`ppc_op_<nom>(state,
   mot)`), partagée par l'interpréteur de référence (`ppc/interp.cpp`) et le futur code généré ; état et accès
   mémoire big-endian dans `ppc/ppc_state.h` ; tests ciblés dans `tests/test_sem.cpp` (`ctest`) ;
-- `ppcrecomp run <dol>` interprète le jeu depuis son point d'entrée (~230 M instructions/s) : l'init de l'OS
-  passe (296 000 instructions), puis le jeu attend la fin d'un DMA ARAM (0xCC0050xx), matériel absent.
+- `ppcrun <dol>` interprète le jeu depuis son point d'entrée (~230 M instructions/s) : l'init de l'OS
+  passe (296 000 instructions), puis le jeu attend la fin d'un DMA ARAM (0xCC0050xx), matériel absent ;
+- émetteur C (`ppcrecomp emit <dol> <dir>`) : une fonction C par fonction du jeu, branchements locaux en
+  `goto`, `bl` en appel natif, `blr` en `return`, tables de `switch` en `switch`, le reste via `ppc_call`
+  (`ppc/dispatch.cpp`, repli sur l'interpréteur pour le code hors DOL comme le vecteur 0xC00). Jeu entier :
+  22 Mo de C en 0,3 s, compilés en 1 min 53 s (`-DPPC_GEN_DIR=…` → `ppcrun_native`). Le natif et
+  l'interpréteur donnent des traces identiques (accès matériels, registres, RAM) sur tout le démarrage.
+  Limite connue : `rfi` est traduit en `return`, les changements de contexte (threads de l'OS) devront
+  être gérés par le runtime.
 Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
-Prochaine étape : l'émetteur C par fonction, puis les premiers périphériques (DSP/ARAM, VI, PI) pour avancer
-dans le démarrage. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
+Prochaine étape : les premiers périphériques (DSP/ARAM, VI, PI) et les threads de l'OS pour avancer dans le
+démarrage. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.

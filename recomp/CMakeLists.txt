@@ -1,6 +1,7 @@
 add_library(ppcrecomp_core STATIC
     src/dol.cpp
     src/analysis.cpp
+    src/emit_c.cpp
 )
 target_include_directories(ppcrecomp_core PUBLIC src)
 target_link_libraries(ppcrecomp_core PUBLIC ppc)

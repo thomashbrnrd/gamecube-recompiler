@@ -6,6 +6,7 @@
 
 #include "dsp.hpp"
 #include "dvd.hpp"
+#include "exi.hpp"
 #include "gx.hpp"
 #include "si.hpp"
 #include "ppc_state.h"
@@ -17,7 +18,9 @@ class Hardware {
  public:
   static constexpr uint64_t kTicksPerSecond = 40500000;  // timebase: bus clock / 4
 
-  explicit Hardware(uint8_t* ram) : ram_(ram), dsp_(ram), dvd_(ram), gx_(ram) {}
+  explicit Hardware(uint8_t* ram) : ram_(ram), dsp_(ram), dvd_(ram), exi_(ram), gx_(ram) {
+    exi_.attach(0, 1, std::make_unique<IplDevice>());
+  }
 
   uint32_t read(uint32_t addr, int size);
   void write(uint32_t addr, uint32_t value, int size);
@@ -36,6 +39,7 @@ class Hardware {
   void set_audio_sink(AudioSink sink) { audio_sink_ = std::move(sink); }
   Dvd& dvd() { return dvd_; }
   Si& si() { return si_; }
+  Exi& exi() { return exi_; }
   void set_decrementer(uint32_t value);
 
   // Exception vector to take now (0x500 external interrupt, 0x900 decrementer) or 0. When `idle`, the CPU is
@@ -60,6 +64,7 @@ class Hardware {
   uint8_t* ram_;
   Dsp dsp_;
   Dvd dvd_;
+  mutable Exi exi_;  // a device raising its line is noticed when the interrupt cause is read
   Si si_;
   Gx gx_;
   uint8_t pipe_[32] = {};  // gather pipe: stores to 0xCC008000 reach the FIFO in 32-byte bursts

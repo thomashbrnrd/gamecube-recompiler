@@ -13,7 +13,7 @@ constexpr uint64_t kTimebaseReadTicks = 100;
 constexpr uint64_t kSafePointTicks = 100;
 
 // PI interrupt cause bits (INTSR / INTMR).
-enum : uint16_t { kPiDi = 1 << 2, kPiSi = 1 << 3, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10 };
+enum : uint16_t { kPiDi = 1 << 2, kPiSi = 1 << 3, kPiExi = 1 << 4, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10 };
 
 // AI control: playing, 32 kHz stream rate (else 48 kHz), interrupt mask and status, counter reset.
 enum : uint32_t { kAiPlay = 1, kAi32k = 2, kAiIntMask = 4, kAiInt = 8, kAiReset = 0x20 };
@@ -30,6 +30,7 @@ constexpr uint16_t kDiInt = 0x8000, kDiEnable = 0x1000;
 // Hardware registers are 16-bit; a 32-bit access covers two of them, high half first.
 uint32_t Hardware::read(uint32_t addr, int size) {
   if ((addr & 0xFFFFFF00) == 0xCC006400 && size == 4) return si_.read32(addr & 0xFF);  // 32-bit registers
+  if ((addr & 0xFFFFFFC0) == 0xCC006800 && size == 4) return exi_.read32(addr & 0x3F);
   if (size == 4) return (uint32_t(read16(addr)) << 16) | read16(addr + 2);
   const uint16_t v = read16(addr & ~1u);
   return size == 2 ? v : (addr & 1 ? v & 0xFF : v >> 8);
@@ -40,6 +41,8 @@ void Hardware::write(uint32_t addr, uint32_t value, int size) {
     gather_pipe(value, size);
   } else if ((addr & 0xFFFFFF00) == 0xCC006400 && size == 4) {
     si_.write32(addr & 0xFF, value, now_);
+  } else if ((addr & 0xFFFFFFC0) == 0xCC006800 && size == 4) {
+    exi_.write32(addr & 0x3F, value);
   } else if (size == 4) {
     write16(addr, uint16_t(value >> 16));
     write16(addr + 2, uint16_t(value));
@@ -122,6 +125,7 @@ uint16_t Hardware::interrupt_cause() const {
   uint16_t cause = 0;
   if (dvd_.interrupt_pending()) cause |= kPiDi;
   if (si_.interrupt_pending()) cause |= kPiSi;
+  if (exi_.interrupt_pending()) cause |= kPiExi;
   if ((ai_[0] & kAiInt) && (ai_[0] & kAiIntMask)) cause |= kPiAi;
   if (dsp_.interrupt_pending()) cause |= kPiDsp;
   if (gx_.token_interrupt()) cause |= kPiPeToken;

@@ -109,6 +109,8 @@ Retenu avec l'utilisateur :
   qu'avec Dolphin** sur le M4 (CPU, chaleur, batterie) ; (2) choix de la résolution ; (3) DualSense reconnue.
 - **Manette** : détecter le type de manette connecté et afficher les glyphes PlayStation (✕ ○ □ △) à la
   place des icônes GameCube. Le mappage GameCube → DualSense doit piloter l'affichage des prompts.
+  Précisé le 2026-12-09 : **modulable**, glyphes d'origine par défaut, glyphes PlayStation seulement quand une
+  manette PS5 est branchée ; dans un premier temps, seulement les boutons de droite (A, B, X, Y ↔ ✕ ○ □ △).
   Piste : SDL3 (type de manette, DualSense en Bluetooth), à vérifier sur macOS.
 
 Constats de recherche (README lus, code non audité ; pages mises en cache en sept.-oct. 2026) :
@@ -212,6 +214,14 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   `0x09`, origine `0x41`/`0x42`), port 0 branché, les autres sans réponse ; interrogation une fois par trame.
   Avec `--render`, l'état vient du module PAD d'Aurora (SDL3) : **la DualSense en Bluetooth fonctionne**
   (✕ = A), elle fait passer l'avertissement et les écrans suivants. Sans rendu, la manette reste au repos.
+- Carte mémoire et EXI (`runtime/exi.cpp`, d'après YAGCD) : trois canaux, transferts immédiats et DMA,
+  interruptions. Carte en slot A (4 Mbit, 59 blocs) : identification, état (`0x41` = prête et déverrouillée,
+  donc pas de déverrouillage par le DSP), lecture, programmation de page, effacement de secteur et de carte ;
+  image disque écrite au fil de l'eau. Puce IPL (canal 0, périphérique 1) : SRAM aux sommes de contrôle
+  valides (sinon le jeu déclare la carte en erreur), horloge fixe (reproductible), ROM vide (polices et code
+  de la console non fournis). **Validé** : formatage, création du fichier « FIREEMBLEM8 », sauvegarde du
+  prologue relue après redémarrage. Avec `--render`, carte par défaut dans
+  `~/Library/Application Support/ppcrecomp/GFEP01/MemoryCardA.raw` ; sinon `--memcard fichier`.
 - Démarrage avec l'ISO : init de l'OS, ARAM, AI, DSP, GX, puis le jeu tourne en boucle de rendu (206
   lectures DVD, deux framebuffers alternés à chaque image, 817 M instructions sur 300 000 accès matériels).
   Natif et interpréteur identiques sur ces 300 000 accès.
@@ -225,7 +235,7 @@ tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : 
   **Face à Dolphin, son compris (180 s jusqu'à l'écran-titre en musique) : 66 s de CPU contre 99 s**, soit un
   tiers de moins (détails, commande Dolphin et limites dans `docs/comparaison.md`).
 Optimisations et améliorations à faire : `docs/optimisations.md` (liste classée, à tenir à jour).
-Prochaine étape : la carte mémoire (EXI) ;
+Prochaine étape :
 les glyphes PlayStation à la place des icônes GameCube ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 

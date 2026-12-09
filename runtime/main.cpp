@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -234,6 +235,8 @@ int usage() {
                "usage: ppcrun <file.dol> --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n"
                "              [--input FIELD:BUTTONS[:FIELDS],...]   scripted presses on port 0 (SDK button bits)\n"
                "              [--wav FILE]   record the audio output (16-bit stereo)\n"
+               "              [--memcard FILE]   memory card in slot A (created blank if missing; with --render the\n"
+               "                                 default is ~/Library/Application Support/ppcrecomp/<game id>/)\n"
                "              [--control PIPE]   commands while running: press a+start [fields], stick X Y [fields],\n"
                "                                 wait fields, speed N (see runtime/control.hpp)\n"
                "              [--render [--speed N]]   play in a window, N times faster than real time\n");
@@ -268,6 +271,7 @@ int main(int argc, char** argv) {
   std::vector<Press> script;
   const char* wav_path = nullptr;
   const char* control_path = nullptr;
+  const char* memcard_path = nullptr;
 #ifdef PPC_RENDER
   double speed = 1;
 #endif
@@ -284,6 +288,7 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--input") && i + 1 < argc) script = parse_input(argv[++i]);
     else if (!std::strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
     else if (!std::strcmp(argv[i], "--control") && i + 1 < argc) control_path = argv[++i];
+    else if (!std::strcmp(argv[i], "--memcard") && i + 1 < argc) memcard_path = argv[++i];
     else if (!std::strcmp(argv[i], "--max-mmio") && i + 1 < argc) g_run.max_mmio = std::strtoull(argv[++i], nullptr, 0);
     else return usage();
   }
@@ -338,6 +343,25 @@ int main(int argc, char** argv) {
   if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram.get(), &error)) {
     std::fprintf(stderr, "error: %s\n", error.c_str());
     return 1;
+  }
+  // Playing without --memcard: slot A holds a card kept in the user's data, one per game.
+  std::string default_card;
+#ifdef PPC_RENDER
+  if (!memcard_path && g_run.quiet && std::getenv("HOME")) {
+    const std::string dir = std::string(std::getenv("HOME")) + "/Library/Application Support/ppcrecomp/" +
+                            std::string(reinterpret_cast<const char*>(ram.get()), 6);
+    std::filesystem::create_directories(dir);
+    default_card = dir + "/MemoryCardA.raw";
+    memcard_path = default_card.c_str();
+  }
+#endif
+  if (memcard_path) {
+    auto card = std::make_unique<MemoryCard>();
+    if (!card->open(memcard_path, &error)) {
+      std::fprintf(stderr, "error: %s\n", error.c_str());
+      return 1;
+    }
+    g_run.hw->exi().attach(0, 0, std::move(card));
   }
 #ifdef PPC_RENDER
   std::unique_ptr<GxSink> renderer;

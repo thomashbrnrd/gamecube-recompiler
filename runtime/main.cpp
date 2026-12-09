@@ -64,7 +64,7 @@ uint64_t register_digest(const PPCState* s) {
     std::fprintf(stderr, "%llu instructions interpreted, pc=%08X lr=%08X\nguest stack:", (unsigned long long)g_run.interpreted,
                  s->pc, s->lr);
     // EABI frames: back chain at 0(r1), saved LR at 4 of the caller's frame.
-    for (uint32_t sp = s->gpr[1], i = 0; sp && i < 16; sp = ppc_read32(s, sp), ++i)
+    for (uint32_t sp = s->gpr[1], i = 0; sp && ppc_ram_ptr(s, sp, 4) && i < 16; sp = ppc_read32(s, sp), ++i)
       std::fprintf(stderr, " %08X", ppc_read32(s, ppc_read32(s, sp) + 4));
     std::fprintf(stderr, "\n");
   }
@@ -128,7 +128,6 @@ void put32(uint8_t* ram, uint32_t off, uint32_t v) {
 
 // Low-memory globals the apploader leaves for the game (YAGCD, "Dolphin OS globals").
 void boot_globals(uint8_t* ram) {
-  std::memcpy(ram, "GFEP01", 6);
   put32(ram, 0x1C, 0xC2339F3D);  // GameCube disc magic
   put32(ram, 0x20, 0x0D15EA5E);  // booted from disc
   put32(ram, 0x24, 1);
@@ -140,8 +139,32 @@ void boot_globals(uint8_t* ram) {
   put32(ram, 0xFC, 486000000);  // CPU clock
 }
 
+// What the apploader loads from the disc: its ID (first 32 bytes of the header) at 0x80000000, and the file
+// system table at the top of MEM1, below which the OS arena ends.
+bool boot_disc(Dvd& dvd, uint8_t* ram, std::string* error) {
+  uint8_t header[0x430];
+  if (!dvd.read(0, header, sizeof header)) {
+    *error = "disc image too small";
+    return false;
+  }
+  std::memcpy(ram, header, 0x20);
+  auto be32 = [&](uint32_t off) {
+    return uint32_t(header[off]) << 24 | uint32_t(header[off + 1]) << 16 | uint32_t(header[off + 2]) << 8 | header[off + 3];
+  };
+  const uint32_t fst_offset = be32(0x424), fst_size = be32(0x428), fst_max = be32(0x42C);
+  const uint32_t fst = (PPC_RAM_SIZE - fst_max) & ~31u;
+  if (fst_size > fst_max || fst_max > PPC_RAM_SIZE / 2 || !dvd.read(fst_offset, ram + fst, fst_size)) {
+    *error = "cannot read the disc's file system table";
+    return false;
+  }
+  put32(ram, 0x34, 0x80000000 | fst);  // arena high
+  put32(ram, 0x38, 0x80000000 | fst);
+  put32(ram, 0x3C, fst_max);
+  return true;
+}
+
 int usage() {
-  std::fprintf(stderr, "usage: ppcrun <file.dol> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n");
+  std::fprintf(stderr, "usage: ppcrun <file.dol> --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n");
   return 2;
 }
 
@@ -170,8 +193,10 @@ int main(int argc, char** argv) {
 #ifdef PPC_NATIVE
   interp = false;
 #endif
+  const char* disc = nullptr;
   for (int i = 2; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--interp")) interp = true;
+    else if (!std::strcmp(argv[i], "--disc") && i + 1 < argc) disc = argv[++i];
     else if (!std::strcmp(argv[i], "--dump-at") && i + 1 < argc) g_run.dump_at = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--max-instr") && i + 1 < argc) g_run.max_instr = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--max-mmio") && i + 1 < argc) g_run.max_mmio = std::strtoull(argv[++i], nullptr, 0);
@@ -191,6 +216,11 @@ int main(int argc, char** argv) {
   for (const auto& sec : dol->sections) std::memcpy(ram.get() + (sec.address & 0x3FFFFFFF), sec.bytes.data(), sec.bytes.size());
   boot_globals(ram.get());
   g_run.hw = std::make_unique<Hardware>(ram.get());
+  if (!disc) return usage();
+  if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram.get(), &error)) {
+    std::fprintf(stderr, "error: %s\n", error.c_str());
+    return 1;
+  }
 
   static const PPCHost host = {.mmio_read = host_mmio_read,
                                .mmio_write = host_mmio_write,

@@ -160,8 +160,7 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
 - sémantique de toutes les instructions écrite une fois, en C, dans `ppc/ppc_sem.h` (`ppc_op_<nom>(state,
   mot)`), partagée par l'interpréteur de référence (`ppc/interp.cpp`) et le futur code généré ; état et accès
   mémoire big-endian dans `ppc/ppc_state.h` ; tests ciblés dans `tests/test_sem.cpp` (`ctest`) ;
-- `ppcrun <dol>` interprète le jeu depuis son point d'entrée (~230 M instructions/s) : l'init de l'OS
-  passe (296 000 instructions), puis le jeu attend la fin d'un DMA ARAM (0xCC0050xx), matériel absent ;
+- `ppcrun <dol> --disc <iso>` interprète le jeu depuis son point d'entrée (~160 M instructions/s) ;
 - émetteur C (`ppcrecomp emit <dol> <dir>`) : une fonction C par fonction du jeu, branchements locaux en
   `goto`, `bl` en appel natif, `blr` en `return`, tables de `switch` en `switch`, le reste via `ppc_call`
   (`ppc/dispatch.cpp`, repli sur l'interpréteur pour le code hors DOL comme le vecteur 0xC00). Jeu entier :
@@ -172,7 +171,13 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   `rfi` est traduit en saut indirect vers SRR0 (l'OS s'en sert pour passer en mode réel et changer de
   thread) ; le code hors DOL ou en adresse physique s'exécute dans l'interpréteur.
 - DSP et ARAM (`runtime/dsp.cpp`, d'après YAGCD) : registres, DMA ARAM instantané, courrier `8071FEED` au
-  redémarrage du DSP.
+  redémarrage du DSP, protocole d'amorçage du microcode (mails `80F3xxxx`, réponse `DCD10000`). Le
+  microcode audio lui-même n'est pas émulé.
+- DVD (`runtime/dvd.cpp`) : registres DI, lecture (`A8`), identification du lecteur, commandes sans effet ;
+  chaque commande se termine 1 ms émulée après son lancement. Au démarrage, comme l'apploader : en-tête du
+  disque en 0x80000000, FST en haut de MEM1 (0x80000038/3C, fin de l'arène).
+- Audio (AI, dans `runtime/hw.cpp`) : compteur d'échantillons à 32 ou 48 kHz et son interruption ; une
+  boucle d'attente qui lit ce compteur n'avance l'horloge que d'un échantillon.
 - Threads et interruptions (décidé le 2026-12-09 : **fibres + points sûrs**) :
   - `runtime/native.cpp` : une fibre (pile native, bascule en assembleur arm64) par thread de l'OS.
     `OSSaveContext` / `OSLoadContext` sont reconnues à leur code ; l'appel à `OSSaveContext` est un point de
@@ -181,19 +186,19 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   - points sûrs : têtes des boucles d'attente active (81, détectées : chargements et comparaisons, aucun
     registre porté d'un tour à l'autre) et après chaque `mtmsr`. Pas de point sûr juste après un `rfi` ;
   - `runtime/hw.cpp` : horloge déterministe (+100 ticks par lecture du timebase et par point sûr `mtmsr`,
-    saut au prochain événement dans une boucle d'attente), PI, décrémenteur, interruptions VI par trame.
+    saut au prochain événement dans une boucle d'attente, sauf si une interruption attend déjà), PI,
+    décrémenteur, interruptions VI par trame.
 - GX (`runtime/gx.cpp`) : canal d'écriture (0xCC008000) vers le FIFO en RAM par rafales de 32 octets, processeur
   de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
   Rien n'est encore dessiné. `PPC_TRACE_GX=1` affiche chaque commande décodée.
-- Démarrage : init audio, VI, PI, MI, PE, EXI, réinitialisation DVD, quatre threads, init GX (jetons
-  0xFEEB et 0xB00B reçus), réglage du VI (framebuffer) après ~10 s émulées ; le thread principal attend
-  ensuite, en boucle sur `OSYieldThread` (8005D4CC), un drapeau posé par le chargement des fichiers : aucune
-  commande DVD n'est encore émise. Natif et interpréteur identiques sur 30 000 accès matériels.
+- Démarrage avec l'ISO : init de l'OS, ARAM, AI, DSP, GX, puis le jeu tourne en boucle de rendu (206
+  lectures DVD, deux framebuffers alternés à chaque image, 817 M instructions sur 300 000 accès matériels).
+  Natif et interpréteur identiques sur ces 300 000 accès.
 - `ppcrun` : `--max-mmio`, `--max-instr` (interpréteur, affiche la pile guest), `--dump-at N` (tous les
   registres) ; le journal contient l'horloge et les exceptions prises ; `PPC_TRACE_CONTEXTS=1` trace les
   reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX. `ppcrecomp spinloops` liste les boucles d'attente.
 Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
-Prochaine étape : le lecteur DVD (interface DI, lecture de l'ISO de l'utilisateur), puis le rendu des
-commandes GX décodées. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
+Prochaine étape : le rendu des commandes GX décodées (voir `docs/rendu-natif.md`) pour voir ce que le jeu
+affiche ; puis le microcode audio (AX) en HLE. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.

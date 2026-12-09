@@ -45,3 +45,6 @@ au-delà du démarrage).
 
 Après le FIFO GX, jusqu'au 30 000e accès matériel (init GX comprise, 1 559 commandes GX décodées) : interpréteur
 1,71 s, natif 0,37 s de CPU (démarrage compris).
+
+Avec le lecteur DVD, jusqu'au 300 000e accès matériel (jeu en boucle de rendu, 817 M instructions guest) :
+interpréteur 5,22 s, natif 0,74 s de CPU (7 fois moins).

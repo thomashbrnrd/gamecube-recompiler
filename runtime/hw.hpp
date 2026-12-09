@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "dsp.hpp"
+#include "dvd.hpp"
 #include "gx.hpp"
 #include "ppc_state.h"
 
@@ -13,7 +14,7 @@ class Hardware {
  public:
   static constexpr uint64_t kTicksPerSecond = 40500000;  // timebase: bus clock / 4
 
-  explicit Hardware(uint8_t* ram) : ram_(ram), dsp_(ram), gx_(ram) {}
+  explicit Hardware(uint8_t* ram) : ram_(ram), dsp_(ram), dvd_(ram), gx_(ram) {}
 
   uint32_t read(uint32_t addr, int size);
   void write(uint32_t addr, uint32_t value, int size);
@@ -22,6 +23,7 @@ class Hardware {
   uint64_t now() const { return now_; }
   uint32_t decrementer() const;
   const Gx& gx() const { return gx_; }
+  Dvd& dvd() { return dvd_; }
   void set_decrementer(uint32_t value);
 
   // Exception vector to take now (0x500 external interrupt, 0x900 decrementer) or 0. When `idle`, the CPU is
@@ -36,15 +38,23 @@ class Hardware {
   uint64_t decrementer_event() const;
   uint16_t interrupt_cause() const;
   void gather_pipe(uint32_t value, int size);
+  uint32_t ai_samples() const;
+  uint64_t ai_event() const;
+  void write_ai(uint32_t reg, uint32_t value);
   void flush_pipe();
 
   uint8_t* ram_;
   Dsp dsp_;
+  Dvd dvd_;
   Gx gx_;
   uint8_t pipe_[32] = {};  // gather pipe: stores to 0xCC008000 reach the FIFO in 32-byte bursts
   uint32_t pipe_len_ = 0;
   uint16_t vi_[0x40] = {};  // 0xCC002000, 16-bit registers
   uint16_t pi_[0x40] = {};  // 0xCC003000
+  uint32_t ai_[4] = {};  // 0xCC006C00, 32-bit: control, volume, sample counter, interrupt timing
+  uint32_t ai_base_ = 0;  // sample counter when ai_start_ was taken
+  uint64_t ai_start_ = 0;
+  bool ai_polled_ = false;  // the sample counter was read since the last safe point
   uint64_t now_ = 0;
   uint64_t field_start_ = 0;
   uint32_t dec_value_ = 0;

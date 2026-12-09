@@ -23,9 +23,11 @@ class Dsp {
  private:
   void start_aram_dma();
   void send_mail(uint32_t mail);
+  void receive_mail(uint32_t mail);
 
   uint8_t* ram_;
   std::unique_ptr<uint8_t[]> aram_;
   uint16_t regs_[0x20] = {};  // 16-bit registers by offset / 2
   uint32_t mail_to_cpu_ = 0;  // bit 31: unread
+  uint32_t boot_command_ = 0;  // task boot mail awaiting its value
 };

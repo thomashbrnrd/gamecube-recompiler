@@ -12,7 +12,10 @@ constexpr uint64_t kTimebaseReadTicks = 100;
 constexpr uint64_t kSafePointTicks = 100;
 
 // PI interrupt cause bits (INTSR / INTMR).
-enum : uint16_t { kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10 };
+enum : uint16_t { kPiDi = 1 << 2, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10 };
+
+// AI control: playing, 32 kHz stream rate (else 48 kHz), interrupt mask and status, counter reset.
+enum : uint32_t { kAiPlay = 1, kAi32k = 2, kAiIntMask = 4, kAiInt = 8, kAiReset = 0x20 };
 
 // PI CPU FIFO: base, end, write pointer (bit 26 is the wrap flag).
 enum : uint32_t { kPiFifoBase = 0x0C, kPiFifoEnd = 0x10, kPiFifoWrite = 0x14 };
@@ -59,6 +62,13 @@ uint16_t Hardware::read16(uint32_t addr) {
       return off < sizeof pi_ ? pi_[off / 2] : 0;
     case 0xCC005000:
       return dsp_.read16(off);
+    case 0xCC006000:
+      if (off >= 0xC00) {
+        const uint32_t r = (off - 0xC00) / 4, v = r == 2 ? ai_samples() : r < 4 ? ai_[r] : 0;
+        if (r == 2) ai_polled_ = true;
+        return off & 2 ? uint16_t(v) : uint16_t(v >> 16);
+      }
+      return dvd_.read16(off);
     default:
       return 0;
   }
@@ -82,17 +92,59 @@ void Hardware::write16(uint32_t addr, uint16_t value) {
     case 0xCC005000:
       dsp_.write16(off, value);
       break;
+    case 0xCC006000:
+      if (off >= 0xC00) {
+        const uint32_t r = (off - 0xC00) / 4;
+        if (r >= 4) break;
+        // 32-bit registers: act once the low half, written last, arrives.
+        const uint32_t v = off & 2 ? (ai_[r] & 0xFFFF0000) | value : (ai_[r] & 0xFFFF) | uint32_t(value) << 16;
+        if (off & 2) write_ai(r, v);
+        else if (r != 0) ai_[r] = v;
+        break;
+      }
+      dvd_.write16(off, value, now_);
+      break;
   }
 }
 
 uint16_t Hardware::interrupt_cause() const {
   uint16_t cause = 0;
+  if (dvd_.interrupt_pending()) cause |= kPiDi;
+  if ((ai_[0] & kAiInt) && (ai_[0] & kAiIntMask)) cause |= kPiAi;
   if (dsp_.interrupt_pending()) cause |= kPiDsp;
   if (gx_.token_interrupt()) cause |= kPiPeToken;
   if (gx_.finish_interrupt()) cause |= kPiPeFinish;
   for (uint32_t i = 0; i < 4; ++i)
     if ((vi_[(kViDi0 + 4 * i) / 2] & (kDiInt | kDiEnable)) == (kDiInt | kDiEnable)) cause |= kPiVi;
   return cause;
+}
+
+uint32_t Hardware::ai_samples() const {
+  if (!(ai_[0] & kAiPlay)) return ai_base_;
+  const uint64_t rate = ai_[0] & kAi32k ? 32000 : 48000;
+  return ai_base_ + uint32_t((now_ - ai_start_) * rate / kTicksPerSecond);
+}
+
+// Time at which the sample counter reaches the interrupt timing register.
+uint64_t Hardware::ai_event() const {
+  if (!(ai_[0] & kAiPlay) || (ai_[0] & kAiInt) || ai_[3] <= ai_samples()) return UINT64_MAX;
+  const uint64_t rate = ai_[0] & kAi32k ? 32000 : 48000;
+  return ai_start_ + ((ai_[3] - ai_base_) * kTicksPerSecond + rate - 1) / rate;
+}
+
+void Hardware::write_ai(uint32_t reg, uint32_t value) {
+  if (reg == 2) return;  // the counter is read-only
+  if (reg == 3) {
+    ai_[3] = value;
+    return;
+  }
+  if (reg == 1) {
+    ai_[1] = value;
+    return;
+  }
+  ai_base_ = value & kAiReset ? 0 : ai_samples();
+  ai_start_ = now_;
+  ai_[0] = (value & ~(kAiReset | kAiInt)) | (ai_[0] & kAiInt & ~value);
 }
 
 void Hardware::gather_pipe(uint32_t value, int size) {
@@ -131,7 +183,9 @@ void Hardware::set_decrementer(uint32_t value) {
 
 uint64_t Hardware::decrementer_event() const { return dec_armed_ ? dec_base_ + dec_value_ + 1 : UINT64_MAX; }
 
-uint64_t Hardware::next_event() const { return std::min(field_start_ + kFieldTicks, decrementer_event()); }
+uint64_t Hardware::next_event() const {
+  return std::min({field_start_ + kFieldTicks, decrementer_event(), dvd_.event(), ai_event()});
+}
 
 void Hardware::run_events() {
   while (field_start_ + kFieldTicks <= now_) {
@@ -142,6 +196,8 @@ void Hardware::run_events() {
       if (hi & kDiEnable) hi |= kDiInt;
     }
   }
+  dvd_.run(now_);
+  if (ai_event() <= now_) ai_[0] |= kAiInt;
   if (decrementer_event() <= now_) {
     dec_armed_ = false;
     dec_pending_ = true;
@@ -149,7 +205,20 @@ void Hardware::run_events() {
 }
 
 uint32_t Hardware::pending_exception(const PPCState* s, bool idle) {
-  now_ = idle ? std::max(now_, next_event()) : now_ + kSafePointTicks;
+  // An interrupt already pending is taken before any time passes.
+  const bool deliverable = (s->msr & 0x8000) && ((interrupt_cause() & pi_[0x06 / 2]) || dec_pending_);
+  if (idle && !deliverable) {
+    uint64_t next = next_event();
+    // A busy wait on the audio sample counter waits for its next sample, not for the next event.
+    if (ai_polled_ && (ai_[0] & kAiPlay)) {
+      const uint64_t rate = ai_[0] & kAi32k ? 32000 : 48000;
+      next = std::min(next, ai_start_ + (uint64_t(ai_samples() - ai_base_ + 1) * kTicksPerSecond + rate - 1) / rate);
+    }
+    now_ = std::max(now_, next);
+  } else if (!idle) {
+    now_ += kSafePointTicks;
+  }
+  ai_polled_ = false;
   run_events();
   if (!(s->msr & 0x8000)) return 0;  // MSR[EE]
   if (interrupt_cause() & pi_[0x06 / 2]) return 0x500;

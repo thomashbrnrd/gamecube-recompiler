@@ -1,5 +1,6 @@
 #include "dsp.hpp"
 
+#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -34,6 +35,7 @@ uint16_t Dsp::read16(uint32_t offset) {
       return lo;
     }
     case kCsr: return regs_[kCsr / 2];
+    case kArMode: return 1;  // ARAM controller initialized
     default: return offset < sizeof regs_ ? regs_[offset / 2] : 0;
   }
 }
@@ -51,6 +53,11 @@ void Dsp::write16(uint32_t offset, uint16_t value) {
   }
   regs_[offset / 2] = value;
   if (offset == kArDmaCntLo) start_aram_dma();
+  if (offset == kMailToDspLo) {
+    // The DSP takes the mail at once: the unread bit clears.
+    regs_[kMailToDspHi / 2] &= 0x7FFF;
+    receive_mail(uint32_t(regs_[kMailToDspHi / 2] | 0x8000) << 16 | value);
+  }
 }
 
 void Dsp::start_aram_dma() {
@@ -70,6 +77,25 @@ void Dsp::start_aram_dma() {
 
 void Dsp::send_mail(uint32_t mail) {
   mail_to_cpu_ = mail | 0x80000000;
+}
+
+// Boot ROM task protocol (YAGCD): 0x80F3xxxx commands, each followed by a value, describe the microcode to load;
+// the last one gives its entry point. The microcode then reports itself running.
+void Dsp::receive_mail(uint32_t mail) {
+  if (boot_command_) {
+    const uint32_t command = boot_command_;
+    boot_command_ = 0;
+    if (command == 0x80F3D001) {
+      send_mail(0xDCD10000);
+      regs_[kCsr / 2] |= kCsrDspInt;
+    }
+    return;
+  }
+  if ((mail >> 16) == 0x80F3) {
+    boot_command_ = mail;
+    return;
+  }
+  std::fprintf(stderr, "dsp: mail %08X\n", mail);
 }
 
 bool Dsp::interrupt_pending() const {

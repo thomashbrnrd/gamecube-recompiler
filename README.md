@@ -1,0 +1,23 @@
+# Path of Radiance — recompilation statique
+
+Projet personnel : recompilation statique de *Fire Emblem: Path of Radiance* (GameCube, version
+européenne `GFEP01`) vers du code natif, dans l'esprit des portages issus de décompilation/recompilation.
+État actuel : extraction du DOL, décodage et découverte des fonctions ; pas encore de génération de code.
+
+Ce dépôt ne contient et ne contiendra **aucun contenu du jeu**. Il faut fournir son propre dump.
+
+## Utilisation
+```
+python3 tools/extract_dol.py "/chemin/vers/Fire Emblem - Path of Radiance (Europe) (En,Fr,De,Es,It).iso" --out build
+```
+Produit `build/GFEP01.dol` et `build/dol_report.json` (ignorés par git). Seuls les ISO GameCube bruts
+sont gérés ; convertir d'abord les RVZ / NKit / CISO.
+
+Recompilateur (en cours) :
+```
+cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/cmake
+build/cmake/recomp/ppcrecomp functions build/GFEP01.dol build/functions.tsv
+```
+
+Voir `CLAUDE.md` pour les constats, l'architecture visée et le jalon 1, et `docs/references.md` pour les
+projets existants à étudier.

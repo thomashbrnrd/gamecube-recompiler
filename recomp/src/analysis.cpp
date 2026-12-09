@@ -1,0 +1,289 @@
+#include "analysis.hpp"
+
+#include <algorithm>
+#include <deque>
+#include <optional>
+
+#include "ppc_decode.hpp"
+
+namespace ppc {
+
+namespace {
+
+constexpr uint32_t kSprCtr = 9;
+
+bool is_code(const Dol& dol, uint32_t addr) {
+  if (addr & 3 || !dol.is_text(addr)) return false;
+  const auto w = dol.read32(addr);
+  return w && *w != 0 && decode(*w) != Op::invalid;
+}
+
+bool branch_always(uint32_t w) { return (bo(w) & 0x14) == 0x14; }
+
+// Register written by an instruction, or -1. Only the ops that matter for jump-table matching.
+int dest_reg(Op op, uint32_t w) {
+  switch (op) {
+    case Op::addi: case Op::addis: case Op::addic: case Op::addic_rc: case Op::subfic: case Op::mulli:
+    case Op::add: case Op::subf: case Op::neg: case Op::mullw: case Op::divw: case Op::divwu:
+    case Op::lbz: case Op::lhz: case Op::lha: case Op::lwz: case Op::lbzx: case Op::lhzx: case Op::lhax:
+    case Op::lwzx: case Op::mfspr:
+      return int(rD(w));
+    case Op::ori: case Op::oris: case Op::xori: case Op::xoris: case Op::andi_rc: case Op::andis_rc:
+    case Op::and_: case Op::andc: case Op::or_: case Op::orc: case Op::xor_: case Op::nand: case Op::nor:
+    case Op::eqv: case Op::extsb: case Op::extsh: case Op::cntlzw: case Op::rlwimi: case Op::rlwinm:
+    case Op::rlwnm: case Op::slw: case Op::srw: case Op::sraw: case Op::srawi:
+      return int(rA(w));
+    default:
+      return -1;
+  }
+}
+
+// MWCC switch pattern, in any instruction order:
+//   cmplwi rI, N ; bgt default ; lis rT, tbl@ha ; addi rT, rT, tbl@l ; slwi rO, rI, 2 ;
+//   lwzx rC, rT, rO ; mtctr rC ; bctr
+std::optional<JumpTable> find_jump_table(const Dol& dol, uint32_t bctr, uint32_t func_start) {
+  constexpr int kWindow = 32;
+  std::vector<uint32_t> back;  // back[0] is the instruction just before bctr
+  for (int i = 1; i <= kWindow && bctr - 4 * i >= func_start; ++i) back.push_back(*dol.read32(bctr - 4 * i));
+
+  // Nearest instruction at or after `from` (going backwards) that writes `reg`.
+  auto def = [&](int reg, size_t from) -> std::optional<size_t> {
+    for (size_t i = from; i < back.size(); ++i)
+      if (dest_reg(decode(back[i]), back[i]) == reg) return i;
+    return std::nullopt;
+  };
+
+  std::optional<size_t> mtctr;
+  for (size_t i = 0; i < back.size() && !mtctr; ++i)
+    if (decode(back[i]) == Op::mtspr && spr(back[i]) == kSprCtr) mtctr = i;
+  if (!mtctr) return std::nullopt;
+  const auto load = def(int(rS(back[*mtctr])), *mtctr + 1);
+  if (!load || decode(back[*load]) != Op::lwzx) return std::nullopt;
+
+  const int ra = int(rA(back[*load])), rb = int(rB(back[*load]));
+  for (auto [base, off] : {std::pair{ra, rb}, std::pair{rb, ra}}) {
+    const auto shift = def(off, *load + 1);
+    if (!shift || decode(back[*shift]) != Op::rlwinm || sh(back[*shift]) != 2) continue;
+    const auto lo = def(base, *load + 1);
+    if (!lo || decode(back[*lo]) != Op::addi) continue;
+    const auto hi = def(int(rA(back[*lo])), *lo + 1);
+    if (!hi || decode(back[*hi]) != Op::addis || rA(back[*hi]) != 0) continue;
+
+    const int idx = int(rS(back[*shift]));
+    std::optional<uint32_t> bound;
+    for (size_t i = 0; i < back.size() && !bound; ++i)
+      if (decode(back[i]) == Op::cmpli && int(rA(back[i])) == idx) bound = uimm(back[i]);
+    if (!bound) continue;
+
+    JumpTable jt{bctr, (uimm(back[*hi]) << 16) + uint32_t(simm(back[*lo])), {}};
+    bool ok = true;
+    for (uint32_t i = 0; i <= *bound && ok; ++i) {
+      const auto t = dol.read32(jt.table + 4 * i);
+      ok = t && is_code(dol, *t);
+      if (ok) jt.targets.push_back(*t);
+    }
+    if (ok) return jt;
+  }
+  return std::nullopt;
+}
+
+class Analyzer {
+ public:
+  explicit Analyzer(const Dol& dol) : dol_(dol) {}
+
+  Analysis run() {
+    seed(dol_.entry, Origin::entry);
+    for (uint32_t a : linear_call_targets()) seed(a, Origin::call);
+    trace_to_fixpoint();
+
+    for (uint32_t a : pointer_candidates())
+      if (!covered(a)) {
+        seed(a, Origin::pointer);
+        trace_to_fixpoint();
+      }
+
+    for (const auto& s : dol_.sections) {
+      if (!s.is_text) continue;
+      for (uint32_t a = s.address; a < s.address + s.size; a += 4)
+        if (!covered(a) && is_code(dol_, a)) {
+          seed(a, Origin::gap);
+          trace_to_fixpoint();
+        }
+    }
+
+    // Final pass: every function sees the complete set of starts, so tail calls are classified consistently.
+    result_.functions.clear();
+    for (const auto& [start, origin] : starts_) result_.functions.emplace(start, trace(start, origin));
+    compute_coverage();
+    return std::move(result_);
+  }
+
+ private:
+  void seed(uint32_t addr, Origin origin) {
+    if (is_code(dol_, addr) && starts_.emplace(addr, origin).second) pending_.push_back(addr);
+  }
+
+  void trace_to_fixpoint() {
+    while (!pending_.empty()) {
+      const uint32_t start = pending_.front();
+      pending_.pop_front();
+      Function f = trace(start, starts_.at(start));
+      for (uint32_t t : f.tail_calls) seed(t, Origin::call);
+      for (uint32_t t : f.calls) seed(t, Origin::call);
+      mark(f);
+      result_.functions[start] = std::move(f);
+    }
+  }
+
+  uint32_t next_start_after(uint32_t start) const {
+    auto it = starts_.upper_bound(start);
+    return it == starts_.end() ? UINT32_MAX : it->first;
+  }
+
+  Function trace(uint32_t start, Origin origin) {
+    Function f{start, start, origin, {}, {}, {}, {}, {}};
+    const uint32_t limit = next_start_after(start);
+    std::set<uint32_t> visited;
+    std::deque<uint32_t> work{start};
+
+    auto jump = [&](uint32_t target) {
+      if (target != start && (target < start || target >= limit)) {
+        f.tail_calls.push_back(target);
+      } else {
+        f.labels.insert(target);
+        work.push_back(target);
+      }
+    };
+
+    while (!work.empty()) {
+      uint32_t a = work.front();
+      work.pop_front();
+      while (!visited.count(a)) {
+        const auto w = dol_.read32(a);
+        if (!w || !dol_.is_text(a) || *w == 0 || decode(*w) == Op::invalid) {
+          f.hit_invalid = true;
+          break;
+        }
+        visited.insert(a);
+        f.end = std::max(f.end, a + 4);
+        const Op op = decode(*w);
+        bool falls_through = true;
+        switch (op) {
+          case Op::b:
+            if (lk(*w)) {
+              f.calls.push_back(branch_target(*w, a));
+            } else {
+              jump(branch_target(*w, a));
+              falls_through = false;
+            }
+            break;
+          case Op::bc:
+            if (lk(*w)) {
+              f.calls.push_back(branch_target(*w, a));
+            } else {
+              jump(branch_target(*w, a));
+              falls_through = !branch_always(*w);
+            }
+            break;
+          case Op::bclr:
+            falls_through = lk(*w) || !branch_always(*w);
+            break;
+          case Op::bcctr:
+            if (lk(*w) || !branch_always(*w)) break;
+            falls_through = false;
+            if (auto jt = find_jump_table(dol_, a, start)) {
+              for (uint32_t t : jt->targets) jump(t);
+              f.jump_tables.push_back(std::move(*jt));
+            } else {
+              f.indirect_jumps.push_back(a);
+            }
+            break;
+          case Op::rfi:
+            falls_through = false;
+            break;
+          default:
+            break;
+        }
+        if (!falls_through) break;
+        a += 4;
+      }
+    }
+    return f;
+  }
+
+  std::vector<uint32_t> linear_call_targets() const {
+    std::vector<uint32_t> out;
+    for (const auto& s : dol_.sections) {
+      if (!s.is_text) continue;
+      for (uint32_t a = s.address; a < s.address + s.size; a += 4) {
+        const uint32_t w = *dol_.read32(a);
+        const Op op = decode(w);
+        if ((op == Op::b || op == Op::bc) && lk(w)) out.push_back(branch_target(w, a));
+      }
+    }
+    return out;
+  }
+
+  // Code addresses stored in data sections or built with lis/addi: function pointers, vtables, callbacks.
+  std::vector<uint32_t> pointer_candidates() const {
+    std::set<uint32_t> out;
+    for (const auto& s : dol_.sections) {
+      for (uint32_t a = s.address; a + 4 <= s.address + s.size; a += 4) {
+        const uint32_t w = *dol_.read32(a);
+        if (!s.is_text) {
+          if (is_code(dol_, w)) out.insert(w);
+          continue;
+        }
+        if (decode(w) != Op::addis || rA(w) != 0) continue;
+        for (int i = 1; i <= 8; ++i) {
+          const auto n = dol_.read32(a + 4 * i);
+          if (!n) break;
+          const Op op = decode(*n);
+          if ((op == Op::addi || op == Op::ori) && rA(*n) == rD(w)) {
+            const uint32_t v = op == Op::addi ? (uimm(w) << 16) + uint32_t(simm(*n)) : (uimm(w) << 16) | uimm(*n);
+            if (is_code(dol_, v)) out.insert(v);
+            break;
+          }
+        }
+      }
+    }
+    return {out.begin(), out.end()};
+  }
+
+  void mark(const Function& f) {
+    for (uint32_t a = f.start; a < f.end; a += 4) covered_.insert(a);
+  }
+
+  bool covered(uint32_t a) const { return covered_.count(a); }
+
+  void compute_coverage() {
+    std::set<uint32_t> words;
+    for (const auto& [_, f] : result_.functions)
+      for (uint32_t a = f.start; a < f.end; a += 4) words.insert(a);
+    result_.covered_words = words.size();
+    for (const auto& s : dol_.sections)
+      if (s.is_text) result_.text_words += s.size / 4;
+  }
+
+  const Dol& dol_;
+  std::map<uint32_t, Origin> starts_;
+  std::deque<uint32_t> pending_;
+  std::set<uint32_t> covered_;
+  Analysis result_;
+};
+
+}  // namespace
+
+Analysis analyze(const Dol& dol) { return Analyzer(dol).run(); }
+
+const char* origin_name(Origin o) {
+  switch (o) {
+    case Origin::entry: return "entry";
+    case Origin::call: return "call";
+    case Origin::pointer: return "pointer";
+    case Origin::gap: return "gap";
+  }
+  return "?";
+}
+
+}  // namespace ppc

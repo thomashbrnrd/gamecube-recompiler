@@ -1,0 +1,88 @@
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <string>
+
+#include "analysis.hpp"
+#include "dol.hpp"
+#include "ppc_decode.hpp"
+
+namespace {
+
+int usage() {
+  std::fprintf(stderr,
+               "usage: ppcrecomp opcodes <file.dol>              opcode histogram of the text sections\n"
+               "       ppcrecomp disasm <file.dol>               one line per text word: address word op\n"
+               "       ppcrecomp functions <file.dol> [out.tsv]  discover functions\n");
+  return 2;
+}
+
+int cmd_opcodes(const ppc::Dol& dol) {
+  std::map<std::string, size_t> counts;
+  for (const auto& s : dol.sections) {
+    if (!s.is_text) continue;
+    for (uint32_t a = s.address; a < s.address + s.size; a += 4) counts[ppc::op_name(ppc::decode(*dol.read32(a)))]++;
+  }
+  for (const auto& [name, n] : counts) std::printf("%s %zu\n", name.c_str(), n);
+  return 0;
+}
+
+int cmd_disasm(const ppc::Dol& dol) {
+  for (const auto& s : dol.sections) {
+    if (!s.is_text) continue;
+    for (uint32_t a = s.address; a < s.address + s.size; a += 4) {
+      const uint32_t w = *dol.read32(a);
+      std::printf("%08X %08X %s\n", a, w, ppc::op_name(ppc::decode(w)));
+    }
+  }
+  return 0;
+}
+
+int cmd_functions(const ppc::Dol& dol, const char* out_path) {
+  const ppc::Analysis an = ppc::analyze(dol);
+  std::map<ppc::Origin, size_t> by_origin;
+  size_t tables = 0, table_targets = 0, unresolved = 0, invalid = 0;
+  for (const auto& [_, f] : an.functions) {
+    by_origin[f.origin]++;
+    tables += f.jump_tables.size();
+    for (const auto& jt : f.jump_tables) table_targets += jt.targets.size();
+    unresolved += f.indirect_jumps.size();
+    invalid += f.hit_invalid;
+  }
+  std::printf("functions: %zu\n", an.functions.size());
+  for (const auto& [o, n] : by_origin) std::printf("  %-8s %zu\n", ppc::origin_name(o), n);
+  std::printf("jump tables: %zu (%zu targets)\n", tables, table_targets);
+  std::printf("unresolved indirect jumps (bctr): %zu\n", unresolved);
+  std::printf("functions running into invalid code: %zu\n", invalid);
+  std::printf("text coverage: %zu / %zu words (%.2f%%)\n", an.covered_words, an.text_words,
+              100.0 * double(an.covered_words) / double(an.text_words));
+
+  if (out_path) {
+    std::ofstream out(out_path);
+    out << "start\tend\torigin\tcalls\tjump_tables\tindirect\tinvalid\n";
+    char buf[128];
+    for (const auto& [_, f] : an.functions) {
+      std::snprintf(buf, sizeof buf, "%08X\t%08X\t%s\t%zu\t%zu\t%zu\t%d\n", f.start, f.end, ppc::origin_name(f.origin),
+                    f.calls.size(), f.jump_tables.size(), f.indirect_jumps.size(), int(f.hit_invalid));
+      out << buf;
+    }
+  }
+  return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 3) return usage();
+  std::string error;
+  auto dol = ppc::Dol::load(argv[2], &error);
+  if (!dol) {
+    std::fprintf(stderr, "error: %s\n", error.c_str());
+    return 1;
+  }
+  if (!std::strcmp(argv[1], "opcodes")) return cmd_opcodes(*dol);
+  if (!std::strcmp(argv[1], "disasm")) return cmd_disasm(*dol);
+  if (!std::strcmp(argv[1], "functions")) return cmd_functions(*dol, argc > 3 ? argv[3] : nullptr);
+  return usage();
+}

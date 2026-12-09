@@ -1,0 +1,20 @@
+# Jamais de contenu du jeu dans le dépôt
+build/
+extracted/
+traces/
+*.iso
+*.rvz
+*.nkit.iso
+*.gcm
+*.ciso
+*.dol
+*.rel
+*.tpl
+*.thp
+*.stm
+*.cmp
+*.pak
+# Divers
+.DS_Store
+__pycache__/
+*.pyc

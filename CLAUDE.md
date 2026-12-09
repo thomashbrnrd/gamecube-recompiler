@@ -1,0 +1,162 @@
+# Path of Radiance — recompilation statique (GameCube → natif)
+
+Contexte pour Claude Code. Échanges en français, code / identifiants / commentaires en anglais (modifiable).
+
+## Objectif
+Recompilateur statique PowerPC (Gekko, compatible Broadway) pour jeux GameCube/Wii, avec un cœur générique
+et un **preset par jeu**. Première cible : **Fire Emblem: Path of Radiance (GameCube, EU, `GFEP01`)**.
+Deuxième preset prévu pour valider la généricité : Fire Emblem: Radiant Dawn (Wii). Monster Hunter Tri
+est envisagé plus tard (il existe déjà un portage Vita, voir `docs/references.md`).
+
+Buts du port, dans l'ordre d'intérêt : prompts et contrôles propres à la manette connectée, résolution /
+widescreen, modding, puis 60 fps si la logique le permet. Les performances brutes sur PC ne sont pas
+l'argument principal (Dolphin tourne déjà très bien sur ce jeu).
+
+## Règles non négociables
+- **Aucun contenu du jeu dans le dépôt** : pas d'ISO, de DOL, de textures, d'audio, de vidéos. Le
+  `.gitignore` les exclut. L'utilisateur fournit son propre dump.
+- Le dump local de l'utilisateur est à : `~/roms/gamecube/Fire Emblem - Path of Radiance (Europe) (En,Fr,De,Es,It).iso`
+  (ISO GameCube brut, 1 459 978 240 octets). Ne jamais le copier dans le dépôt.
+- **Dolphin est GPLv2** : l'utiliser comme référence externe (comparaison, traces). Ne pas recopier son
+  code dans ce dépôt sans décision explicite sur la licence.
+- Pas de marques ni de logos Nintendo dans le nom ou l'interface du projet.
+
+## Ce que l'on sait du jeu (mesuré avec `tools/extract_dol.py`)
+- Disque : `GFEP01`, titre « FIRE EMBLEM GC EU », ISO brut. DOL à `0x20300` dans l'ISO, FST à `0x2d0800`.
+- **Un seul exécutable** : aucun `.rel` / `.rso` / second DOL parmi les 4 795 fichiers → pas de code chargé
+  dynamiquement.
+- DOL : 2 819 232 octets, point d'entrée `0x80003154`. Sections de code : `0x80003100` (0x2500 octets) et
+  `0x800056a0` (0x26b140 octets) ≈ 2,43 Mio ≈ **636 304 instructions**. BSS `0x802af6a0`, taille `0xcb394`.
+- Comptes d'opcodes bruts (ordres de grandeur, pas un désassemblage) :
+  - `mflr r0` 6 674 ; `blr` 10 240 → grosso modo 7 000 à 10 000 fonctions
+  - `bctr/bctrl` 2 293 → tables de saut et pointeurs de fonction à résoudre
+  - paired singles (opcode 4) 2 809 ; `psq_l/st` 4 246 ; écritures GQR 71 → **les paired singles et la
+    quantification sont réellement utilisés**, il faut les implémenter fidèlement
+  - arithmétique flottante (59/63) 18 983 ; `sc` 3 (sans doute des faux positifs)
+- Assets : 1 208 `.tpl` (textures), 1 132 `.ga`, 822 `.cmp` (archives compressées, format documenté par
+  la communauté de modding FE9), 754 `.cms`, 300 `.pak`, 81 `.stm` (~259 Mo, flux audio), 8 `.thp`
+  (~622 Mo, vidéos) → il faudra un décodeur THP et un chemin audio. 5 langues (en, fr, de, es, it).
+
+## Architecture visée
+1. `tools/` : extraction de l'ISO, analyse (fait : `extract_dol.py`).
+2. **Recompilateur** : charge le DOL, découvre les fonctions, résout les sauts indirects, génère le code natif (voir « Décisions »).
+   Config par jeu en TOML (limites de fonctions manuelles, tables de saut, hooks, patches).
+3. **Runtime** : mémoire big-endian à partir de `0x80000000` (MEM1), contexte PPC, paired singles + GQR,
+   OS/SDK en HLE (threads, fichiers, timers), rendu GX sur une API moderne, audio, entrées via SDL
+   (type de manette détecté pour choisir les icônes de boutons).
+4. **Presets** : `games/<gameid>/` (config, hooks, mappage des contrôles, extraction des assets).
+5. **Harnais de comparaison avec Dolphin** (voir ci-dessous).
+
+## Comparaison avec Dolphin (méthode de validation)
+Niveaux, du plus fin au plus large :
+1. Test instruction par instruction contre l'interpréteur de Dolphin, sur des états aléatoires
+   (priorité : paired singles, GQR, XER/CR/FPSCR, arrondis).
+2. Test fonction par fonction : enregistrer entrées/sorties dans Dolphin (registres r3-r10, f1-f13,
+   mémoire écrite), rejouer sur la version recompilée.
+3. Jeu complet depuis une savestate : comparer hashes mémoire, flux de commandes GX et images, trouver
+   la **première divergence**.
+4. Les traces dynamiques servent aussi à alimenter l'analyse statique (cibles de `bctr/bctrl`, entrées
+   de fonctions manquantes).
+
+Limites connues : la couverture d'une trace est celle de ce qui a été joué ; le non-déterminisme (timers,
+ordre des threads, RNG, chargements disque) crée de fausses divergences → prévoir un mode déterministe.
+**À vérifier** : la build macOS de Dolphin installée (`/Applications/Dolphin.app`) permet-elle de tracer ?
+Sinon, compiler une build instrumentée.
+
+## Jalon 1
+1. Extraction ISO → DOL et loader (extraction : fait).
+2. Recompiler tout le DOL (détection des fonctions, tables de saut).
+3. Harnais de trace Dolphin minimal.
+4. Runtime minimal jusqu'à l'écran-titre, puis rendu GX, puis manette via SDL.
+
+## Questions ouvertes
+- Réutiliser un recompilateur existant (DolRecomp, gcrecomp, moteur de Wii Party Recomp) ou écrire le
+  nôtre ? Leur code n'a pas encore été lu, seulement des README.
+- Aurora (couche GX du port de Twilight Princess) est-elle réutilisable ?
+- ffmpeg sait-il lire les `.thp` du jeu ? À tester.
+- Le son passe-t-il par AX/DSP ? À vérifier dans les appels SDK.
+
+## Décisions (2026-12-09)
+Retenu avec l'utilisateur :
+- **Outil public, accessible aux non-techniciens** : une application, on choisit son disque, on joue. Aucun
+  compilateur ni outil de développement requis chez l'utilisateur.
+- **Aucun code recompilé ni asset distribué** : la traduction du code se fait sur la machine de l'utilisateur,
+  à partir de son propre disque, au premier lancement ; le résultat est mis en cache localement.
+  (Ce n'est pas un avis juridique ; le risque côté Nintendo n'est pas nul.)
+
+Direction proposée par Claude, **à confirmer** :
+- **Rust** pour le recompilateur, le runtime et le lanceur : un seul binaire multiplateforme, sans compilateur
+  externe. Génération de code machine intégrée à l'application ; piste : **Cranelift**. À valider par un
+  benchmark (vitesse du code produit, durée de la traduction au premier lancement) avant de s'engager.
+- Python réservé à l'outillage et au harnais de comparaison avec Dolphin (ne pas prototyper le recompilateur
+  en Python : il serait jeté).
+- Envisager une représentation intermédiaire avec un **interpréteur de référence** (tests différentiels contre
+  Dolphin) et, si utile, un backend C lisible pour déboguer.
+- **Portabilité** : adresses 32 bits, accès mémoire via des macros / fonctions dédiées, pas d'astuces
+  d'allocation virtuelle propres au natif → garde la porte ouverte à une cible WebAssembly plus tard.
+- Formats de disque à gérer à terme : ISO brut (fait), **RVZ** (format de Dolphin, déjà présent chez
+  l'utilisateur), NKit, CISO. Aujourd'hui, seul l'ISO brut est supporté par `tools/extract_dol.py`.
+- Distribution macOS grand public : prévoir signature et notarisation.
+- Rappel : face à Dolphin, le différenciateur est le confort (zéro réglage) et les améliorations par jeu
+  (prompts selon la manette, résolution, modding), pas la performance brute.
+
+## Phase 1 — natif sur MacBook M4 (2026-12-09)
+Retenu avec l'utilisateur :
+- **Objectif immédiat** : faire tourner Path of Radiance **nativement sur son MacBook M4** (macOS arm64),
+  avec une **manette PS5 (DualSense) en Bluetooth**.
+- Natif d'abord, navigateur plus tard ; pas de refonte des assets.
+- **Ordre des objectifs (précisé le 2026-12-09)** : (1) le jeu démarre, en tournant **plus efficacement
+  qu'avec Dolphin** sur le M4 (CPU, chaleur, batterie) ; (2) choix de la résolution ; (3) DualSense reconnue.
+- **Manette** : détecter le type de manette connecté et afficher les glyphes PlayStation (✕ ○ □ △) à la
+  place des icônes GameCube. Le mappage GameCube → DualSense doit piloter l'affichage des prompts.
+  Piste : SDL3 (type de manette, DualSense en Bluetooth), à vérifier sur macOS.
+
+Constats de recherche (README lus, code non audité ; pages mises en cache en sept.-oct. 2026) :
+- **DolRecomp** (ExpansionPak) : recompilateur CPU seul, surtout en C (~29 000 lignes C/C++), **GPL-3.0**,
+  dernier commit vu le 2026-10-10 (PR externes). Backend C et backend LLVM 19/20 (modules natifs pour
+  ModernGekko, avec traitement des paired singles). macOS et Linux supportés.
+- **ModernGekko-Template** : assemble DolRecomp + le runtime **ModernGekko** (« Dolphin-derived core for
+  video/audio/HLE », **GPL-3.0-or-later**). `make run ISO=...` extrait l'ISO, recompile `main.dol`, compile
+  et lance. Manettes : pas d'interface, fichiers `Config/GCPadNew.ini` au format Dolphin à écrire à la main.
+  Le support **Apple Silicon n'est pas mentionné** dans le README.
+- Précédent rapporté sur GBAtemp : un jeu Wii recompilé sur **macOS Apple Silicon** avec DolRecomp +
+  ModernGekko + LLVM 20 + CMake + Ninja + Apple Clang (module ARM64 chargé par le runtime), packagé en .app.
+- Autres références GameCube : Metal Gear Solid: The Twin Snakes (DolRecomp → C, runtime SDK écrit de zéro
+  sur SDL3 et Vulkan), gcrecomp (Ikaruga, Wind Waker).
+
+Chemin le plus court **proposé, à valider** : réutiliser DolRecomp + ModernGekko pour obtenir Path of
+Radiance à l'écran sur le M4, puis décider ce que l'on réécrit soi-même (phase 2 : Rust / Cranelift /
+navigateur). Conséquences : (1) le runtime ModernGekko dérive de Dolphin, donc **tout projet qui s'appuie
+dessus doit être GPL-compatible** (publication en open source GPL, pas de code propriétaire) ; (2) on
+dépend de projets jeunes.
+
+Fait le 2026-12-09 (détails dans `docs/essai-dolrecomp.md`) : DolRecomp (backend C) traduit tout le DOL
+en 0,57 s, sans aucune instruction inconnue. Les 150 Mo de C produits compilent avec clang -O2 sur le M4,
+en 69 s. Le backend LLVM, avec `llvm@20`, produit 12 687 objets natifs arm64 (192 Mo) en 9 min 21 s,
+sans aucune instruction qui retombe sur l'interpréteur. Trois de ses tests échouent sur macOS arm64.
+**Avec ModernGekko-Template (`~/dev/_ext/ModernGekko-Template`), le jeu démarre sur le M4** : écran
+Dolby, création de la sauvegarde, vidéo d'intro, à 60 fps et environ 1 cœur de CPU. Il faut passer
+`--graphics Metal` (Vulkan est absent sur macOS). Défaut à suivre : rayures horizontales sur la vidéo THP.
+**Face à Dolphin, le port n'est pas encore plus efficace** : avec l'attente active désactivée
+(`Core.PrecisionFrameTiming=False`), il consomme 62 s de CPU sur 90 s contre 44 s pour Dolphin. Causes :
+le code C généré est environ 2 fois plus lent que le JIT, et l'envoi des commandes à Metal coûte trop cher
+dans le runtime ModernGekko. Détails dans `docs/essai-dolrecomp.md`.
+
+**Décision (2026-12-09) : viser un rendu natif.** Le flux GX du jeu est envoyé à une couche de rendu moderne,
+au lieu d'émuler le GPU comme Dolphin. Piste : Aurora (MIT), avec un adaptateur entre le FIFO du jeu et
+Aurora. Plan et constats dans `docs/rendu-natif.md` ; premier jalon proposé : rejouer une trace FIFO de
+Dolphin.
+
+**Décision (2026-12-09) : recompilateur maison en C++** (`recomp/`, outil `ppcrecomp`), qui remplacera
+DolRecomp. Le C++ est choisi pour partager le langage d'Aurora et du runtime ; il remplace la piste
+Rust/Cranelift. DolRecomp reste une référence de comparaison tant que le nôtre n'a pas fait ses preuves.
+Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/cmake`.
+État au 2026-12-09 :
+- chargeur DOL et décodeur Gekko complet, identique à DolRecomp sur les 636 304 mots (1 650 mots de
+  données dans le code) ;
+- découverte des fonctions en 0,3 s : 9 422 fonctions (4 815 appelées, 4 511 par pointeur, 95 dans des
+  trous), 162 tables de `switch` résolues, 2 sauts indirects dynamiques, 99,74 % du code couvert.
+
+Prochaine étape : sémantique des instructions (partagée entre un interpréteur de référence et le code
+généré), puis l'émetteur. DolRecomp est cloné hors du dépôt, dans
+`~/dev/_ext/DolRecomp`.

@@ -173,7 +173,8 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
 - DSP et ARAM (`runtime/dsp.cpp`, d'après YAGCD) : registres, DMA ARAM instantané, courrier `8071FEED` au
   redémarrage du DSP, protocole d'amorçage du microcode (mails `80F3xxxx`, réponse `DCD10000`). Microcode
   AX : chaque liste de commandes (`BABExxxx` puis son adresse) reçoit la réponse `DCD10001`, ce qui fait
-  tourner la boucle audio de 5 ms ; **le mixage des voix AX n'est pas encore fait** (musique, bruitages).
+  tourner la boucle audio de 5 ms. **Mixage AX en HLE** (`runtime/ax.cpp`, format relevé dans `docs/audio.md`) :
+  voix ADPCM/PCM depuis l'ARAM, volumes, bus aux, sortie dans le tampon du DMA audio. **Musique et bruitages validés à l'écoute** par l'utilisateur (2026-12-09).
 - DVD (`runtime/dvd.cpp`) : registres DI, lecture (`A8`), identification du lecteur, commandes sans effet ;
   chaque commande se termine 1 ms émulée après son lancement. Au démarrage, comme l'apploader : en-tête du
   disque en 0x80000000, FST en haut de MEM1 (0x80000038/3C, fin de l'arène).
@@ -181,7 +182,8 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   boucle d'attente qui lit ce compteur n'avance l'horloge que d'un échantillon. DMA audio (AID) : chaque bloc
   dure ce qu'il faut pour le jouer en stéréo 16 bits, puis lève AIDINT (le lecteur THP se cale dessus). Le bit 6
   de l'AICR choisit 32 kHz (trames AX de 160 échantillons). Avec `--render`, chaque bloc part vers SDL3 : **le
-  son des vidéos THP est joué** (le lecteur THP le mixe lui-même dans le tampon de sortie).
+  son des vidéos THP est joué** (le lecteur THP le mixe lui-même dans le tampon de sortie) ; écouté par
+  l'utilisateur le 2026-12-09 : propre, bonne vitesse.
 - Cache verrouillé : DMA entre la RAM et le cache (`DMA_U`/`DMA_L`, instantané), utilisé par le décodeur
   JPEG des vidéos THP.
 - Threads et interruptions (décidé le 2026-12-09 : **fibres + points sûrs**) :
@@ -214,15 +216,16 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   lectures DVD, deux framebuffers alternés à chaque image, 817 M instructions sur 300 000 accès matériels).
   Natif et interpréteur identiques sur ces 300 000 accès.
 - `ppcrun` : `--max-mmio`, `--max-instr` (interpréteur, affiche la pile guest), `--dump-at N` (tous les
-  registres) ; le journal contient l'horloge et les exceptions prises ; `PPC_TRACE_CONTEXTS=1` trace les
-  reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX. `ppcrecomp spinloops` liste les boucles d'attente.
+  registres), `--input TRAME:BOUTONS[:DURÉE],…` (appuis programmés, reproductibles : `0x100` = A, `0x1000` =
+  Start), `--wav fichier` (enregistre le son) ; le journal contient l'horloge et les exceptions prises ; `PPC_TRACE_CONTEXTS=1` trace les
+  reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX, `PPC_TRACE_TEX=1` les textures liées, `PPC_TRACE_AX=1` les listes AX. `ppcrecomp spinloops` liste les boucles d'attente.
 Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
 - Cadence : avec `--render`, chaque trame vidéo attend le temps réel (`Hardware::pace`) → 60 images/s.
   **Face à Dolphin (90 s, avertissement + vidéo d'intro) : 32 s de CPU contre 44 s**, mais sans son ni carte
   mémoire chez nous (détails et limites dans `docs/comparaison.md`).
 Optimisations et améliorations à faire : `docs/optimisations.md` (liste classée, à tenir à jour).
-Prochaine étape : le mixage AX en HLE (musique, bruitages) puis refaire la mesure ; la carte mémoire (EXI) ;
+Prochaine étape : refaire la mesure face à Dolphin avec le son ; la carte mémoire (EXI) ;
 les glyphes PlayStation à la place des icônes GameCube ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 
@@ -238,6 +241,8 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
 - Voir l'écran sans l'utilisateur : `tools/capture_window.sh sortie.png` (autorisation « Enregistrement de
   l'écran » accordée à l'app Claude). Sans appui, l'avertissement passe seul après ~3 600 images, puis la
   vidéo d'intro démarre.
+- Atteindre les menus sans manette : `--input "$(python3 -c "print(','.join(f'{300+90*k}:0x100' for k in range(80)))")"`
+  (A toutes les 1,5 s) ; vérifier le son avec `--wav` puis un spectrogramme ffmpeg.
 - Valider un changement du runtime : `ppcrun` et `ppcrun_native` avec `--max-mmio 300000` (sans `--render`)
   doivent produire des journaux identiques (`diff`) ; `ctest --test-dir build/cmake`.
 - Comparer à chaque étape avec DolRecomp / Dolphin à options égales (`docs/comparaison.md`).

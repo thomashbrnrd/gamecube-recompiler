@@ -1,6 +1,7 @@
 #include "dsp.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace {
@@ -24,7 +25,7 @@ constexpr uint32_t kMailDspInit = 0x8071FEED;
 
 }  // namespace
 
-Dsp::Dsp(uint8_t* ram) : ram_(ram), aram_(new uint8_t[kAramSize]()) {}
+Dsp::Dsp(uint8_t* ram) : ram_(ram), aram_(new uint8_t[kAramSize]()), ax_(ram, aram_.get()) {}
 
 uint16_t Dsp::read16(uint32_t offset) {
   switch (offset) {
@@ -95,14 +96,24 @@ void Dsp::receive_mail(uint32_t mail) {
     boot_command_ = mail;
     return;
   }
-  // AX microcode: 0xBABE0000 | list size, then the list address. The mixing itself is not done yet; the
-  // microcode's "resume" mail tells the AX library the frame is processed, so its 5 ms loop goes on.
+  // AX microcode: 0xBABE0000 | list size, then the list address. The list runs at once; the microcode's
+  // "resume" mail then tells the AX library the frame is processed.
   if ((mail >> 16) == 0xBABE) {
     ax_list_next_ = true;
+    ax_list_size_ = mail & 0xFFFF;
     return;
   }
   if (ax_list_next_) {
     ax_list_next_ = false;
+    static const bool trace = std::getenv("PPC_TRACE_AX") != nullptr;
+    if (trace) {
+      const uint32_t addr = mail & 0x01FFFFFF;
+      std::fprintf(stderr, "ax list %08X:", mail);
+      for (uint32_t i = 0; i < ax_list_size_ && addr + i + 1 < 0x01800000; i += 2)
+        std::fprintf(stderr, " %04X", ram_[addr + i] << 8 | ram_[addr + i + 1]);
+      std::fprintf(stderr, "\n");
+    }
+    ax_.run_list(mail, ax_list_size_);
     send_mail(0xDCD10001);
     regs_[kCsr / 2] |= kCsrDspInt;
     return;

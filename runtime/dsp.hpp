@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <memory>
 
+#include "ax.hpp"
+
 // DSP interface registers (0xCC005000) and ARAM with its DMA, after YAGCD. The DSP itself is high-level:
 // it only answers the mails the OS waits for.
 class Dsp {
@@ -37,4 +39,6 @@ class Dsp {
   uint32_t mail_to_cpu_ = 0;  // bit 31: unread
   uint32_t boot_command_ = 0;  // task boot mail awaiting its value
   bool ax_list_next_ = false;  // the next mail is the address of an AX command list
+  uint32_t ax_list_size_ = 0;
+  AxMixer ax_;
 };

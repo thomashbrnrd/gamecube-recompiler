@@ -1,0 +1,230 @@
+#include "ax.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+#include "dsp.hpp"
+#include "ppc_state.h"
+
+namespace {
+
+// PB fields, in 16-bit words (see docs/audio.md).
+enum : uint32_t {
+  kNext = 0, kSrcSelect = 4, kState = 7, kType = 8,
+  kMix = 9,          // 9 buses: volume, then per-sample delta
+  kUpdNum = 34,      // updates per millisecond (5), then their list address
+  kUpdData = 39,
+  kVeVolume = 50, kVeDelta = 51,
+  kLoopFlag = 55, kFormat = 56, kLoopAddr = 57, kEndAddr = 59, kCurAddr = 61,
+  kCoefs = 63, kPredScale = 80, kYn1 = 81, kYn2 = 82,
+  kRatio = 83, kFrac = 85, kLast = 86,
+  kLoopPredScale = 90, kLoopYn1 = 91, kLoopYn2 = 92,
+  kWords = 96,
+};
+enum : uint16_t { kFormatAdpcm = 0x00, kFormatPcm16 = 0x0A, kFormatPcm8 = 0x19 };
+
+uint32_t phys(uint32_t addr) { return addr & 0x01FFFFFF; }
+
+uint16_t be16(const uint8_t* p) { return uint16_t(p[0] << 8 | p[1]); }
+uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
+void put16(uint8_t* p, uint16_t v) {
+  p[0] = uint8_t(v >> 8);
+  p[1] = uint8_t(v);
+}
+void put32(uint8_t* p, uint32_t v) {
+  put16(p, uint16_t(v >> 16));
+  put16(p + 2, uint16_t(v));
+}
+
+uint32_t get32(const uint16_t* pb, uint32_t at) { return uint32_t(pb[at]) << 16 | pb[at + 1]; }
+void set32(uint16_t* pb, uint32_t at, uint32_t v) {
+  pb[at] = uint16_t(v >> 16);
+  pb[at + 1] = uint16_t(v);
+}
+
+int16_t clamp16(int32_t v) { return int16_t(std::clamp(v, -32768, 32767)); }
+
+}  // namespace
+
+void AxMixer::run_list(uint32_t addr, uint32_t size) {
+  const uint8_t* p = ram_ + phys(addr);
+  const uint8_t* end = p + size;
+  auto arg32 = [&] {
+    const uint32_t v = be32(p);
+    p += 4;
+    return v;
+  };
+  while (p + 2 <= end) {
+    const uint16_t cmd = be16(p);
+    p += 2;
+    switch (cmd) {
+      case 0x00:  // setup: buses start silent (the game's initial values seen so far are all zero)
+        arg32();
+        std::memset(buses_, 0, sizeof buses_);
+        break;
+      case 0x02:  // voice list
+        pb_list_ = arg32();
+        break;
+      case 0x03:  // process the voice list
+        process_voices();
+        break;
+      case 0x04: {  // aux A: send to the CPU's effect callback, return its previous output into the main mix
+        const uint32_t write = arg32(), read = arg32();
+        write_buses(write, kAuxAL, 3);
+        mix_into_main(read);
+        break;
+      }
+      case 0x10: {  // aux B, the same
+        const uint32_t write = arg32(), read = arg32();
+        write_buses(write, kAuxBL, 3);
+        mix_into_main(read);
+        break;
+      }
+      case 0x06:  // main mix to RAM for the CPU
+        write_buses(arg32(), kMainL, 3);
+        break;
+      case 0x09:  // To validate: argument only (main mix address again)
+      case 0x11:  // To validate: argument only (surround buffer)
+        arg32();
+        break;
+      case 0x0E: {  // output: surround buffer, then the 16-bit stereo block the audio DMA plays
+        arg32();
+        output(arg32());
+        break;
+      }
+      case 0x0F:
+        return;
+      default:
+        std::fprintf(stderr, "ax: unknown command %04X, list dropped\n", cmd);
+        return;
+    }
+  }
+}
+
+void AxMixer::process_voices() {
+  for (uint32_t pb = phys(pb_list_), n = 0; pb && pb + 2 * kWords <= PPC_RAM_SIZE && n < 256; ++n) {
+    process_voice(pb);
+    pb = phys(be32(ram_ + pb + 2 * kNext));
+  }
+}
+
+// One sample from ARAM at the voice's current address, advancing it; loops or stops at the end address.
+int16_t AxMixer::next_sample(uint16_t* pb) {
+  uint32_t cur = get32(pb, kCurAddr);
+  int16_t sample = 0;
+  switch (pb[kFormat]) {
+    case kFormatAdpcm: {
+      // 8-byte frames: a header byte (predictor, scale) then 14 four-bit samples; addresses count nibbles.
+      if ((cur & 15) == 0) {
+        pb[kPredScale] = aram_[(cur >> 1) & (Dsp::kAramSize - 1)];
+        cur += 2;
+      }
+      const uint8_t byte = aram_[(cur >> 1) & (Dsp::kAramSize - 1)];
+      int32_t nibble = cur & 1 ? byte & 0xF : byte >> 4;
+      if (nibble >= 8) nibble -= 16;
+      const uint32_t pred = (pb[kPredScale] >> 4) & 7, scale = pb[kPredScale] & 0xF;
+      const int32_t c1 = int16_t(pb[kCoefs + 2 * pred]), c2 = int16_t(pb[kCoefs + 2 * pred + 1]);
+      const int32_t yn1 = int16_t(pb[kYn1]), yn2 = int16_t(pb[kYn2]);
+      sample = clamp16(((nibble * (1 << scale)) * 2048 + c1 * yn1 + c2 * yn2 + 1024) >> 11);
+      pb[kYn2] = pb[kYn1];
+      pb[kYn1] = uint16_t(sample);
+      break;
+    }
+    case kFormatPcm16: {
+      const uint32_t at = (cur * 2) & (Dsp::kAramSize - 2);
+      sample = int16_t(be16(aram_ + at));
+      break;
+    }
+    case kFormatPcm8:
+      sample = int16_t(int8_t(aram_[cur & (Dsp::kAramSize - 1)]) * 256);
+      break;
+    default:
+      return 0;
+  }
+  if (cur >= get32(pb, kEndAddr)) {
+    if (pb[kLoopFlag]) {
+      cur = get32(pb, kLoopAddr);
+      if (pb[kFormat] == kFormatAdpcm) {
+        pb[kPredScale] = pb[kLoopPredScale];
+        if (pb[kType] == 0) {  // streams keep their history across the loop
+          pb[kYn1] = pb[kLoopYn1];
+          pb[kYn2] = pb[kLoopYn2];
+        }
+      }
+    } else {
+      pb[kState] = 0;  // played to the end: the voice stops
+    }
+  } else {
+    ++cur;
+  }
+  set32(pb, kCurAddr, cur);
+  return sample;
+}
+
+void AxMixer::process_voice(uint32_t addr) {
+  uint8_t* raw = ram_ + addr;
+  uint16_t pb[kWords];
+  for (uint32_t i = 0; i < kWords; ++i) pb[i] = be16(raw + 2 * i);
+  if (pb[kState] != 1) return;
+
+  // Parameter updates the CPU queued for each millisecond (32 samples): (word offset, value) pairs.
+  const uint8_t* updates = ram_ + phys(get32(pb, kUpdData));
+  const uint32_t ratio = get32(pb, kRatio);
+  uint32_t frac = pb[kFrac];
+  int32_t prev = int16_t(pb[kLast + 2]), next = int16_t(pb[kLast + 3]);
+
+  for (int ms = 0; ms < 5; ++ms) {
+    for (uint32_t u = 0; u < pb[kUpdNum + ms] && phys(get32(pb, kUpdData)); ++u, updates += 4) {
+      const uint16_t at = be16(updates);
+      if (at < kWords) pb[at] = be16(updates + 2);
+    }
+    for (int i = ms * 32; i < ms * 32 + 32; ++i) {
+      if (pb[kState] != 1) break;
+      // Linear resampling: the ratio is 16.16 input samples per output sample.
+      frac += pb[kSrcSelect] == 2 ? 0x10000 : ratio;
+      while (frac >= 0x10000) {
+        frac -= 0x10000;
+        prev = next;
+        next = next_sample(pb);
+      }
+      int32_t s = prev + (((next - prev) * int32_t(frac)) >> 16);
+      s = (s * int32_t(pb[kVeVolume])) >> 15;
+      pb[kVeVolume] = uint16_t(std::clamp<int32_t>(pb[kVeVolume] + int16_t(pb[kVeDelta]), 0, 0x7FFF));
+      for (int bus = 0; bus < kBuses; ++bus) {
+        uint16_t& volume = pb[kMix + 2 * bus];
+        if (!volume && !pb[kMix + 2 * bus + 1]) continue;
+        buses_[bus][i] += (s * int32_t(volume)) >> 15;
+        volume = uint16_t(std::clamp<int32_t>(volume + int16_t(pb[kMix + 2 * bus + 1]), 0, 0x7FFF));
+      }
+    }
+  }
+  pb[kFrac] = uint16_t(frac);
+  pb[kLast + 2] = uint16_t(prev);
+  pb[kLast + 3] = uint16_t(next);
+  for (uint32_t i = 0; i < kWords; ++i) put16(raw + 2 * i, pb[i]);
+}
+
+void AxMixer::write_buses(uint32_t addr, Bus first, int count) {
+  uint8_t* p = ram_ + phys(addr);
+  if (phys(addr) + uint32_t(count) * kSamples * 4 > PPC_RAM_SIZE) return;
+  for (int b = 0; b < count; ++b)
+    for (int i = 0; i < kSamples; ++i, p += 4) put32(p, uint32_t(buses_[first + b][i]));
+}
+
+// Effect returns (left, right, surround) are added to the main mix.
+void AxMixer::mix_into_main(uint32_t addr) {
+  const uint8_t* p = ram_ + phys(addr);
+  if (phys(addr) + 3 * kSamples * 4 > PPC_RAM_SIZE) return;
+  for (int b = 0; b < 3; ++b)
+    for (int i = 0; i < kSamples; ++i, p += 4) buses_[kMainL + b][i] += int32_t(be32(p));
+}
+
+void AxMixer::output(uint32_t addr) {
+  uint8_t* p = ram_ + phys(addr);
+  if (phys(addr) + kSamples * 4 > PPC_RAM_SIZE) return;
+  for (int i = 0; i < kSamples; ++i, p += 4) {
+    put16(p, uint16_t(clamp16(buses_[kMainL][i])));
+    put16(p + 2, uint16_t(clamp16(buses_[kMainR][i])));
+  }
+}

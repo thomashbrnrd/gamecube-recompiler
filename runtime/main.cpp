@@ -6,6 +6,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "analysis.hpp"
 #include "dol.hpp"
@@ -184,8 +185,54 @@ bool boot_disc(Dvd& dvd, uint8_t* ram, std::string* error) {
   return true;
 }
 
+// Scripted input: presses held from a video field for a number of fields (default 6), for reproducible runs.
+struct Press {
+  uint64_t field, fields;
+  uint16_t buttons;
+};
+
+std::vector<Press> parse_input(const char* text) {
+  std::vector<Press> presses;
+  for (const char* p = text; *p;) {
+    char* end;
+    Press press{std::strtoull(p, &end, 0), 6, 0};
+    if (*end != ':') break;
+    press.buttons = uint16_t(std::strtoul(end + 1, &end, 0));
+    if (*end == ':') press.fields = std::strtoull(end + 1, &end, 0);
+    presses.push_back(press);
+    p = *end == ',' ? end + 1 : end;
+  }
+  return presses;
+}
+
+// Audio recording: a WAV header whose sizes are patched after every block, so the file is valid at any time.
+struct Wav {
+  std::FILE* f = nullptr;
+  uint32_t bytes = 0;
+
+  bool open(const char* path) { return (f = std::fopen(path, "wb")) != nullptr; }
+  void write(const int16_t* frames, size_t count, uint32_t rate) {
+    const uint32_t size = uint32_t(count * 4);
+    bytes += size;
+    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };  // little-endian host, as WAV wants
+    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fseek(f, 0, SEEK_SET);
+    std::fwrite("RIFF", 1, 4, f);
+    u32(36 + bytes);
+    std::fwrite("WAVEfmt ", 1, 8, f);
+    u32(16), u16(1), u16(2), u32(rate), u32(rate * 4), u16(4), u16(16);
+    std::fwrite("data", 1, 4, f);
+    u32(bytes);
+    std::fseek(f, 0, SEEK_END);
+    std::fwrite(frames, 2, count * 2, f);
+  }
+};
+
 int usage() {
-  std::fprintf(stderr, "usage: ppcrun <file.dol> --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n");
+  std::fprintf(stderr,
+               "usage: ppcrun <file.dol> --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n"
+               "              [--input FIELD:BUTTONS[:FIELDS],...]   scripted presses on port 0 (SDK button bits)\n"
+               "              [--wav FILE]   record the audio output (16-bit stereo)\n");
   return 2;
 }
 
@@ -214,6 +261,8 @@ int main(int argc, char** argv) {
 #ifdef PPC_NATIVE
   interp = false;
 #endif
+  std::vector<Press> script;
+  const char* wav_path = nullptr;
   const char* disc = nullptr;
   for (int i = 2; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--interp")) interp = true;
@@ -223,6 +272,8 @@ int main(int argc, char** argv) {
 #endif
     else if (!std::strcmp(argv[i], "--dump-at") && i + 1 < argc) g_run.dump_at = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--max-instr") && i + 1 < argc) g_run.max_instr = std::strtoull(argv[++i], nullptr, 0);
+    else if (!std::strcmp(argv[i], "--input") && i + 1 < argc) script = parse_input(argv[++i]);
+    else if (!std::strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
     else if (!std::strcmp(argv[i], "--max-mmio") && i + 1 < argc) g_run.max_mmio = std::strtoull(argv[++i], nullptr, 0);
     else return usage();
   }
@@ -241,6 +292,22 @@ int main(int argc, char** argv) {
   boot_globals(ram.get());
   g_run.hw = std::make_unique<Hardware>(ram.get());
   if (!disc) return usage();
+  if (wav_path) {
+    static Wav wav;
+    if (!wav.open(wav_path)) {
+      std::fprintf(stderr, "error: cannot write %s\n", wav_path);
+      return 1;
+    }
+    g_run.hw->set_audio_sink([](const int16_t* frames, size_t count, uint32_t rate) { wav.write(frames, count, rate); });
+  }
+  if (!script.empty()) {
+    g_run.hw->si().set_source([script, field = uint64_t(0)](uint32_t port, PadInput& pad) mutable {
+      if (port != 0) return;
+      for (const Press& p : script)
+        if (field >= p.field && field < p.field + p.fields) pad.buttons |= p.buttons;
+      ++field;
+    });
+  }
   if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram.get(), &error)) {
     std::fprintf(stderr, "error: %s\n", error.c_str());
     return 1;

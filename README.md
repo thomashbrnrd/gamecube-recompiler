@@ -17,6 +17,8 @@ Recompilateur (en cours) :
 ```
 cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/cmake
 build/cmake/recomp/ppcrecomp functions build/GFEP01.dol build/functions.tsv
+build/cmake/recomp/ppcrecomp run build/GFEP01.dol        # interpreter, logs hardware accesses
+ctest --test-dir build/cmake                              # semantics tests
 ```
 
 Voir `CLAUDE.md` pour les constats, l'architecture visée et le jalon 1, et `docs/references.md` pour les

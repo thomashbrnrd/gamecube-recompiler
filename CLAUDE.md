@@ -157,6 +157,12 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
 - découverte des fonctions en 0,3 s : 9 422 fonctions (4 815 appelées, 4 511 par pointeur, 95 dans des
   trous), 162 tables de `switch` résolues, 2 sauts indirects dynamiques, 99,74 % du code couvert.
 
-Prochaine étape : sémantique des instructions (partagée entre un interpréteur de référence et le code
-généré), puis l'émetteur. DolRecomp est cloné hors du dépôt, dans
-`~/dev/_ext/DolRecomp`.
+- sémantique de toutes les instructions écrite une fois, en C, dans `ppc/ppc_sem.h` (`ppc_op_<nom>(state,
+  mot)`), partagée par l'interpréteur de référence (`ppc/interp.cpp`) et le futur code généré ; état et accès
+  mémoire big-endian dans `ppc/ppc_state.h` ; tests ciblés dans `tests/test_sem.cpp` (`ctest`) ;
+- `ppcrecomp run <dol>` interprète le jeu depuis son point d'entrée (~230 M instructions/s) : l'init de l'OS
+  passe (296 000 instructions), puis le jeu attend la fin d'un DMA ARAM (0xCC0050xx), matériel absent.
+Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
+tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
+Prochaine étape : l'émetteur C par fonction, puis les premiers périphériques (DSP/ARAM, VI, PI) pour avancer
+dans le démarrage. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.

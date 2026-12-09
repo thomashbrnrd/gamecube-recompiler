@@ -231,13 +231,13 @@ constexpr Op kPrimary[64] = {
 }  // namespace
 
 Op decode(uint32_t w) {
-  switch (opcd(w)) {
+  switch (ppc_opcd(w)) {
     case 4: return decode_4(w);
     case 19: return decode_19(w);
     case 31: return decode_31(w);
     case 59: return decode_59(w);
     case 63: return decode_63(w);
-    default: return kPrimary[opcd(w)];
+    default: return kPrimary[ppc_opcd(w)];
   }
 }
 

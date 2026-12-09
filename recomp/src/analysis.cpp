@@ -18,7 +18,7 @@ bool is_code(const Dol& dol, uint32_t addr) {
   return w && *w != 0 && decode(*w) != Op::invalid;
 }
 
-bool branch_always(uint32_t w) { return (bo(w) & 0x14) == 0x14; }
+bool branch_always(uint32_t w) { return (ppc_bo(w) & 0x14) == 0x14; }
 
 // Register written by an instruction, or -1. Only the ops that matter for jump-table matching.
 int dest_reg(Op op, uint32_t w) {
@@ -27,12 +27,12 @@ int dest_reg(Op op, uint32_t w) {
     case Op::add: case Op::subf: case Op::neg: case Op::mullw: case Op::divw: case Op::divwu:
     case Op::lbz: case Op::lhz: case Op::lha: case Op::lwz: case Op::lbzx: case Op::lhzx: case Op::lhax:
     case Op::lwzx: case Op::mfspr:
-      return int(rD(w));
+      return int(ppc_rD(w));
     case Op::ori: case Op::oris: case Op::xori: case Op::xoris: case Op::andi_rc: case Op::andis_rc:
     case Op::and_: case Op::andc: case Op::or_: case Op::orc: case Op::xor_: case Op::nand: case Op::nor:
     case Op::eqv: case Op::extsb: case Op::extsh: case Op::cntlzw: case Op::rlwimi: case Op::rlwinm:
     case Op::rlwnm: case Op::slw: case Op::srw: case Op::sraw: case Op::srawi:
-      return int(rA(w));
+      return int(ppc_rA(w));
     default:
       return -1;
   }
@@ -55,27 +55,27 @@ std::optional<JumpTable> find_jump_table(const Dol& dol, uint32_t bctr, uint32_t
 
   std::optional<size_t> mtctr;
   for (size_t i = 0; i < back.size() && !mtctr; ++i)
-    if (decode(back[i]) == Op::mtspr && spr(back[i]) == kSprCtr) mtctr = i;
+    if (decode(back[i]) == Op::mtspr && ppc_spr(back[i]) == kSprCtr) mtctr = i;
   if (!mtctr) return std::nullopt;
-  const auto load = def(int(rS(back[*mtctr])), *mtctr + 1);
+  const auto load = def(int(ppc_rS(back[*mtctr])), *mtctr + 1);
   if (!load || decode(back[*load]) != Op::lwzx) return std::nullopt;
 
-  const int ra = int(rA(back[*load])), rb = int(rB(back[*load]));
+  const int ra = int(ppc_rA(back[*load])), rb = int(ppc_rB(back[*load]));
   for (auto [base, off] : {std::pair{ra, rb}, std::pair{rb, ra}}) {
     const auto shift = def(off, *load + 1);
-    if (!shift || decode(back[*shift]) != Op::rlwinm || sh(back[*shift]) != 2) continue;
+    if (!shift || decode(back[*shift]) != Op::rlwinm || ppc_sh(back[*shift]) != 2) continue;
     const auto lo = def(base, *load + 1);
     if (!lo || decode(back[*lo]) != Op::addi) continue;
-    const auto hi = def(int(rA(back[*lo])), *lo + 1);
-    if (!hi || decode(back[*hi]) != Op::addis || rA(back[*hi]) != 0) continue;
+    const auto hi = def(int(ppc_rA(back[*lo])), *lo + 1);
+    if (!hi || decode(back[*hi]) != Op::addis || ppc_rA(back[*hi]) != 0) continue;
 
-    const int idx = int(rS(back[*shift]));
+    const int idx = int(ppc_rS(back[*shift]));
     std::optional<uint32_t> bound;
     for (size_t i = 0; i < back.size() && !bound; ++i)
-      if (decode(back[i]) == Op::cmpli && int(rA(back[i])) == idx) bound = uimm(back[i]);
+      if (decode(back[i]) == Op::cmpli && int(ppc_rA(back[i])) == idx) bound = ppc_uimm(back[i]);
     if (!bound) continue;
 
-    JumpTable jt{bctr, (uimm(back[*hi]) << 16) + uint32_t(simm(back[*lo])), {}};
+    JumpTable jt{bctr, (ppc_uimm(back[*hi]) << 16) + uint32_t(ppc_simm(back[*lo])), {}};
     bool ok = true;
     for (uint32_t i = 0; i <= *bound && ok; ++i) {
       const auto t = dol.read32(jt.table + 4 * i);
@@ -170,26 +170,26 @@ class Analyzer {
         bool falls_through = true;
         switch (op) {
           case Op::b:
-            if (lk(*w)) {
-              f.calls.push_back(branch_target(*w, a));
+            if (ppc_lk(*w)) {
+              f.calls.push_back(ppc_branch_target(*w, a));
             } else {
-              jump(branch_target(*w, a));
+              jump(ppc_branch_target(*w, a));
               falls_through = false;
             }
             break;
           case Op::bc:
-            if (lk(*w)) {
-              f.calls.push_back(branch_target(*w, a));
+            if (ppc_lk(*w)) {
+              f.calls.push_back(ppc_branch_target(*w, a));
             } else {
-              jump(branch_target(*w, a));
+              jump(ppc_branch_target(*w, a));
               falls_through = !branch_always(*w);
             }
             break;
           case Op::bclr:
-            falls_through = lk(*w) || !branch_always(*w);
+            falls_through = ppc_lk(*w) || !branch_always(*w);
             break;
           case Op::bcctr:
-            if (lk(*w) || !branch_always(*w)) break;
+            if (ppc_lk(*w) || !branch_always(*w)) break;
             falls_through = false;
             if (auto jt = find_jump_table(dol_, a, start)) {
               for (uint32_t t : jt->targets) jump(t);
@@ -218,7 +218,7 @@ class Analyzer {
       for (uint32_t a = s.address; a < s.address + s.size; a += 4) {
         const uint32_t w = *dol_.read32(a);
         const Op op = decode(w);
-        if ((op == Op::b || op == Op::bc) && lk(w)) out.push_back(branch_target(w, a));
+        if ((op == Op::b || op == Op::bc) && ppc_lk(w)) out.push_back(ppc_branch_target(w, a));
       }
     }
     return out;
@@ -234,13 +234,13 @@ class Analyzer {
           if (is_code(dol_, w)) out.insert(w);
           continue;
         }
-        if (decode(w) != Op::addis || rA(w) != 0) continue;
+        if (decode(w) != Op::addis || ppc_rA(w) != 0) continue;
         for (int i = 1; i <= 8; ++i) {
           const auto n = dol_.read32(a + 4 * i);
           if (!n) break;
           const Op op = decode(*n);
-          if ((op == Op::addi || op == Op::ori) && rA(*n) == rD(w)) {
-            const uint32_t v = op == Op::addi ? (uimm(w) << 16) + uint32_t(simm(*n)) : (uimm(w) << 16) | uimm(*n);
+          if ((op == Op::addi || op == Op::ori) && ppc_rA(*n) == ppc_rD(w)) {
+            const uint32_t v = op == Op::addi ? (ppc_uimm(w) << 16) + uint32_t(ppc_simm(*n)) : (ppc_uimm(w) << 16) | ppc_uimm(*n);
             if (is_code(dol_, v)) out.insert(v);
             break;
           }

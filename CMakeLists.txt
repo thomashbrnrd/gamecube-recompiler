@@ -7,4 +7,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_compile_options(-Wall -Wextra)
 
+add_subdirectory(ppc)
 add_subdirectory(recomp)
+
+enable_testing()
+add_subdirectory(tests)

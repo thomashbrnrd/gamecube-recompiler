@@ -1,10 +1,9 @@
+/* Gekko instruction list and field accessors, shared by the recompiler, the interpreter and generated code. */
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 
-namespace ppc {
-
-// Every Gekko (PowerPC 750CL) instruction. Record (Rc) and overflow (OE) bits are fields, not separate ops.
+/* Every Gekko (PowerPC 750CL) instruction. Record (Rc) and overflow (OE) bits are fields, not separate ops. */
 #define PPC_OPS(X)                                                                                   \
   X(invalid)                                                                                         \
   /* integer arithmetic */                                                                           \
@@ -43,40 +42,30 @@ namespace ppc {
   X(ps_merge00) X(ps_merge01) X(ps_merge10) X(ps_merge11)                                            \
   X(ps_cmpu0) X(ps_cmpu1) X(ps_cmpo0) X(ps_cmpo1)
 
-enum class Op : uint16_t {
-#define PPC_ENUM(name) name,
-  PPC_OPS(PPC_ENUM)
-#undef PPC_ENUM
-      count
-};
+/* Field accessors. PowerPC numbers bits from the MSB; these use shifts on the raw word. */
+static inline uint32_t ppc_opcd(uint32_t w) { return w >> 26; }
+static inline uint32_t ppc_rD(uint32_t w) { return (w >> 21) & 31; }
+static inline uint32_t ppc_rS(uint32_t w) { return (w >> 21) & 31; }
+static inline uint32_t ppc_rA(uint32_t w) { return (w >> 16) & 31; }
+static inline uint32_t ppc_rB(uint32_t w) { return (w >> 11) & 31; }
+static inline uint32_t ppc_rC(uint32_t w) { return (w >> 6) & 31; }
+static inline int32_t ppc_simm(uint32_t w) { return (int16_t)(w & 0xFFFF); }
+static inline uint32_t ppc_uimm(uint32_t w) { return w & 0xFFFF; }
+static inline int ppc_rc(uint32_t w) { return w & 1; }
+static inline int ppc_oe(uint32_t w) { return (w >> 10) & 1; }
+static inline int ppc_lk(uint32_t w) { return w & 1; }
+static inline int ppc_aa(uint32_t w) { return (w >> 1) & 1; }
+static inline uint32_t ppc_bo(uint32_t w) { return (w >> 21) & 31; }
+static inline uint32_t ppc_bi(uint32_t w) { return (w >> 16) & 31; }
+static inline uint32_t ppc_crfD(uint32_t w) { return (w >> 23) & 7; }
+static inline uint32_t ppc_crfS(uint32_t w) { return (w >> 18) & 7; }
+static inline uint32_t ppc_spr(uint32_t w) { return ((w >> 6) & 0x3E0) | ((w >> 16) & 0x1F); }
+static inline uint32_t ppc_sh(uint32_t w) { return (w >> 11) & 31; }
+static inline uint32_t ppc_mb(uint32_t w) { return (w >> 6) & 31; }
+static inline uint32_t ppc_me(uint32_t w) { return (w >> 1) & 31; }
 
-Op decode(uint32_t w);
-const char* op_name(Op op);
-
-// Instruction fields (PowerPC bit numbering is big-endian; these use shifts on the raw word).
-inline uint32_t opcd(uint32_t w) { return w >> 26; }
-inline uint32_t rD(uint32_t w) { return (w >> 21) & 31; }
-inline uint32_t rS(uint32_t w) { return (w >> 21) & 31; }
-inline uint32_t rA(uint32_t w) { return (w >> 16) & 31; }
-inline uint32_t rB(uint32_t w) { return (w >> 11) & 31; }
-inline uint32_t rC(uint32_t w) { return (w >> 6) & 31; }
-inline int32_t simm(uint32_t w) { return int16_t(w & 0xFFFF); }
-inline uint32_t uimm(uint32_t w) { return w & 0xFFFF; }
-inline bool rc(uint32_t w) { return w & 1; }
-inline bool oe(uint32_t w) { return (w >> 10) & 1; }
-inline bool lk(uint32_t w) { return w & 1; }
-inline bool aa(uint32_t w) { return (w >> 1) & 1; }
-inline uint32_t bo(uint32_t w) { return (w >> 21) & 31; }
-inline uint32_t bi(uint32_t w) { return (w >> 16) & 31; }
-inline uint32_t spr(uint32_t w) { return ((w >> 6) & 0x3E0) | ((w >> 16) & 0x1F); }
-inline uint32_t sh(uint32_t w) { return (w >> 11) & 31; }
-inline uint32_t mb(uint32_t w) { return (w >> 6) & 31; }
-inline uint32_t me(uint32_t w) { return (w >> 1) & 31; }
-
-// Target of b / bc, given the instruction address.
-inline uint32_t branch_target(uint32_t w, uint32_t pc) {
-  int32_t disp = opcd(w) == 18 ? int32_t(w << 6) >> 6 & ~3 : int32_t(int16_t(w & 0xFFFC));
-  return aa(w) ? uint32_t(disp) : pc + uint32_t(disp);
+/* Target of b / bc, given the instruction address. */
+static inline uint32_t ppc_branch_target(uint32_t w, uint32_t pc) {
+  int32_t disp = ppc_opcd(w) == 18 ? ((int32_t)(w << 6) >> 6) & ~3 : (int32_t)(int16_t)(w & 0xFFFC);
+  return ppc_aa(w) ? (uint32_t)disp : pc + (uint32_t)disp;
 }
-
-}  // namespace ppc

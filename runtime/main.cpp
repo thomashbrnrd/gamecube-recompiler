@@ -114,8 +114,24 @@ uint64_t host_timebase(PPCState*) { return g_run.hw->read_timebase(); }
 
 uint32_t host_spr_read(PPCState*, uint32_t) { return g_run.hw->decrementer(); }
 
+// Locked cache DMA (Gekko user manual): DMA_U holds the memory address and the length's high bits, DMA_L the
+// locked cache address, direction (load into the cache), length's low bits and the trigger. Done at once.
+void locked_cache_dma(PPCState* s) {
+  const uint32_t u = s->spr[PPC_SPR_DMAU], l = s->spr[PPC_SPR_DMAL];
+  if (!(l & 2)) return;
+  uint32_t lines = ((u & 0x1F) << 2) | ((l >> 2) & 3);
+  if (!lines) lines = 128;
+  const uint32_t mem = u & 0x01FFFFE0, cache = (l & 0xFFFFFFE0) - PPC_L2C_BASE, size = lines * 32;
+  if (mem + size <= PPC_RAM_SIZE && cache + size <= PPC_L2C_SIZE) {
+    if (l & 0x10) std::memcpy(s->l2c + cache, s->ram + mem, size);
+    else std::memcpy(s->ram + mem, s->l2c + cache, size);
+  }
+  s->spr[PPC_SPR_DMAL] = l & ~2u;  // trigger bit clears when the transfer is done
+}
+
 void host_spr_written(PPCState* s, uint32_t spr) {
   if (spr == PPC_SPR_DEC) g_run.hw->set_decrementer(s->spr[PPC_SPR_DEC]);
+  if (spr == PPC_SPR_DMAL) locked_cache_dma(s);
 }
 
 // Interpreter only: takes a pending exception before the instruction at s->pc.

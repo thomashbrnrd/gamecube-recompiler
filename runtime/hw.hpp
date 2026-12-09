@@ -42,6 +42,7 @@ class Hardware {
   void gather_pipe(uint32_t value, int size);
   uint32_t ai_samples() const;
   uint64_t ai_event() const;
+  uint64_t aid_block_ticks() const;
   void write_ai(uint32_t reg, uint32_t value);
   void flush_pipe();
 
@@ -57,7 +58,8 @@ class Hardware {
   uint32_t ai_[4] = {};  // 0xCC006C00, 32-bit: control, volume, sample counter, interrupt timing
   uint32_t ai_base_ = 0;  // sample counter when ai_start_ was taken
   uint64_t ai_start_ = 0;
-  bool ai_polled_ = false;  // the sample counter was read since the last safe point
+  bool ai_polled_ = false;
+  uint64_t aid_end_ = UINT64_MAX;  // end of the audio DMA block being played  // the sample counter was read since the last safe point
   uint64_t now_ = 0;
   uint64_t field_start_ = 0;
   uint32_t dec_value_ = 0;

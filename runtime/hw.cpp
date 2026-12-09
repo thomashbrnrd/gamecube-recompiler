@@ -94,6 +94,10 @@ void Hardware::write16(uint32_t addr, uint16_t value) {
       break;
     case 0xCC005000:
       dsp_.write16(off, value);
+      if (off == 0x36) {
+        if (!dsp_.aid_enabled()) aid_end_ = UINT64_MAX;
+        else if (aid_end_ == UINT64_MAX) aid_end_ = now_ + aid_block_ticks();
+      }
       break;
     case 0xCC006000:
       if (off >= 0xC00) {
@@ -130,6 +134,12 @@ uint32_t Hardware::ai_samples() const {
 }
 
 // Time at which the sample counter reaches the interrupt timing register.
+// Stereo 16-bit samples at the DSP rate. To validate: AICR bit 6 taken as 48 kHz, else 32 kHz.
+uint64_t Hardware::aid_block_ticks() const {
+  const uint64_t rate = ai_[0] & 0x40 ? 48000 : 32000;
+  return std::max<uint64_t>(dsp_.aid_bytes(), 32) / 4 * kTicksPerSecond / rate;
+}
+
 uint64_t Hardware::ai_event() const {
   if (!(ai_[0] & kAiPlay) || (ai_[0] & kAiInt) || ai_[3] <= ai_samples()) return UINT64_MAX;
   const uint64_t rate = ai_[0] & kAi32k ? 32000 : 48000;
@@ -188,7 +198,7 @@ void Hardware::set_decrementer(uint32_t value) {
 uint64_t Hardware::decrementer_event() const { return dec_armed_ ? dec_base_ + dec_value_ + 1 : UINT64_MAX; }
 
 uint64_t Hardware::next_event() const {
-  return std::min({field_start_ + kFieldTicks, decrementer_event(), dvd_.event(), ai_event(), si_.event()});
+  return std::min({field_start_ + kFieldTicks, decrementer_event(), dvd_.event(), ai_event(), si_.event(), aid_end_});
 }
 
 void Hardware::run_events() {
@@ -200,6 +210,10 @@ void Hardware::run_events() {
       if (hi & kDiEnable) hi |= kDiInt;
     }
     si_.poll();  // controllers report once per field
+  }
+  while (aid_end_ <= now_) {
+    dsp_.aid_block_done();
+    aid_end_ = dsp_.aid_enabled() ? aid_end_ + aid_block_ticks() : UINT64_MAX;
   }
   dvd_.run(now_);
   si_.run(now_);

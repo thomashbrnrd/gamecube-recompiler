@@ -20,6 +20,11 @@ class Dsp {
 
   uint8_t* aram() { return aram_.get(); }
 
+  // Audio DMA towards the AI: length in 32-byte blocks and enable bit at 0x36; each finished block raises AIDINT.
+  bool aid_enabled() const { return regs_[0x36 / 2] & 0x8000; }
+  uint32_t aid_bytes() const { return (regs_[0x36 / 2] & 0x7FFF) * 32; }
+  void aid_block_done();
+
  private:
   void start_aram_dma();
   void send_mail(uint32_t mail);

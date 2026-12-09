@@ -98,6 +98,8 @@ void Dsp::receive_mail(uint32_t mail) {
   std::fprintf(stderr, "dsp: mail %08X\n", mail);
 }
 
+void Dsp::aid_block_done() { regs_[kCsr / 2] |= kCsrAidInt; }
+
 bool Dsp::interrupt_pending() const {
   const uint16_t csr = regs_[kCsr / 2];
   return ((csr & kCsrAidInt) && (csr & kCsrAidMask)) || ((csr & kCsrArInt) && (csr & kCsrArMask)) ||

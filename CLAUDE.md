@@ -177,7 +177,11 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   chaque commande se termine 1 ms émulée après son lancement. Au démarrage, comme l'apploader : en-tête du
   disque en 0x80000000, FST en haut de MEM1 (0x80000038/3C, fin de l'arène).
 - Audio (AI, dans `runtime/hw.cpp`) : compteur d'échantillons à 32 ou 48 kHz et son interruption ; une
-  boucle d'attente qui lit ce compteur n'avance l'horloge que d'un échantillon.
+  boucle d'attente qui lit ce compteur n'avance l'horloge que d'un échantillon. DMA audio (AID) : chaque bloc
+  dure ce qu'il faut pour le jouer en stéréo 16 bits, puis lève AIDINT (le lecteur THP se cale dessus). Le son
+  n'est pas encore produit.
+- Cache verrouillé : DMA entre la RAM et le cache (`DMA_U`/`DMA_L`, instantané), utilisé par le décodeur
+  JPEG des vidéos THP.
 - Threads et interruptions (décidé le 2026-12-09 : **fibres + points sûrs**) :
   - `runtime/native.cpp` : une fibre (pile native, bascule en assembleur arm64) par thread de l'OS.
     `OSSaveContext` / `OSLoadContext` sont reconnues à leur code ; l'appel à `OSSaveContext` est un point de
@@ -191,13 +195,15 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
 - GX (`runtime/gx.cpp`) : canal d'écriture (0xCC008000) vers le FIFO en RAM par rafales de 32 octets, processeur
   de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
-  Rien n'est encore dessiné. `PPC_TRACE_GX=1` affiche chaque commande décodée.
+  `PPC_TRACE_GX=1` affiche chaque commande décodée.
 - Rendu (`runtime/render.cpp`, `ppcrun_native --render`, build avec `-DAURORA_DIR=~/dev/_ext/aurora`) : le flux
   GX décodé part vers Aurora, qui lit lui-même les registres CP/XF/BP. L'adaptateur ajoute ce qu'un flux
   matériel ne donne pas : pointeurs vers la RAM émulée pour les tableaux de sommets, textures, palettes et
   copies ; scissor et viewport débarrassés du biais matériel de 342 ; plage de profondeur ramenée dans
   [0, 1] (le jeu met near < 0). Une copie vers l'écran termine l'image. **Premier affichage** : l'écran
-  d'avertissement santé et sécurité, correct (palettes comprises), ~17 % d'un cœur à ~117 images/s.
+  d'avertissement santé et sécurité, correct (palettes comprises), ~17 % d'un cœur à ~117 images/s. **La
+  vidéo d'intro (THP) est correcte**, sans les rayures du portage ModernGekko. Les adresses physiques sont
+  bornées à 24 Mio et non masquées (24 Mio n'est pas une puissance de 2).
 - Manette (`runtime/si.cpp`, d'après YAGCD) : interface série, transferts (type `0x00` → manette standard
   `0x09`, origine `0x41`/`0x42`), port 0 branché, les autres sans réponse ; interrogation une fois par trame.
   Avec `--render`, l'état vient du module PAD d'Aurora (SDL3) : **la DualSense en Bluetooth fonctionne**
@@ -212,3 +218,19 @@ Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
 Prochaine étape : cadence à 60 images/s (le jeu tourne aujourd'hui sans limite), puis mesure face à
 Dolphin sur la même scène ; microcode audio (AX) en HLE ; glyphes PlayStation à la place des icônes GameCube. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
+
+## Reprendre le travail (mémo de continuité)
+Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de
+l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
+- Extraire le DOL : `python3 tools/extract_dol.py "<iso>" --out build` → `build/GFEP01.dol`.
+- Générer le C puis compiler le natif avec le rendu :
+  `build/cmake/recomp/ppcrecomp emit build/GFEP01.dol build/gen`, puis
+  `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DPPC_GEN_DIR=$PWD/build/gen -DAURORA_DIR=$HOME/dev/_ext/aurora`
+  et `cmake --build build/cmake` (Aurora `f77492f`, cloné hors du dépôt).
+- Jouer : `build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc "<iso>" --render` (DualSense : ✕ = A).
+- Voir l'écran sans l'utilisateur : `tools/capture_window.sh sortie.png` (autorisation « Enregistrement de
+  l'écran » accordée à l'app Claude). Sans appui, l'avertissement passe seul après ~3 600 images, puis la
+  vidéo d'intro démarre.
+- Valider un changement du runtime : `ppcrun` et `ppcrun_native` avec `--max-mmio 300000` (sans `--render`)
+  doivent produire des journaux identiques (`diff`) ; `ctest --test-dir build/cmake`.
+- Comparer à chaque étape avec DolRecomp / Dolphin à options égales (`docs/comparaison.md`).

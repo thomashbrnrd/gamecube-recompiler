@@ -59,7 +59,12 @@ class AuroraSink final : public GxSink {
   }
 
  private:
-  const void* host(uint32_t phys) const { return ram_ + (phys & (PPC_RAM_SIZE - 1)); }
+  // Physical addresses are 26 bits; MEM1 (24 MiB) is not a power of two, so it is bounded, not masked.
+  static uint32_t physical(uint32_t addr) {
+    addr &= 0x03FFFFFF;
+    return addr < PPC_RAM_SIZE ? addr : 0;
+  }
+  const void* host(uint32_t addr) const { return ram_ + physical(addr); }
 
   static void aurora(uint16_t sub) {
     fifo::write_u8(GX_AURORA);
@@ -114,7 +119,7 @@ class AuroraSink final : public GxSink {
   }
 
   void cp(uint8_t reg, uint32_t value) {
-    const uint32_t phys = value & (PPC_RAM_SIZE - 1);
+    const uint32_t phys = physical(value);
     aurora(uint16_t(GX_AURORA_LOAD_ARRAYBASE + (reg - 0xA0)));
     fifo::write_u64(reinterpret_cast<uint64_t>(host(phys)));
     fifo::write_u32(PPC_RAM_SIZE - phys);
@@ -125,6 +130,7 @@ class AuroraSink final : public GxSink {
   void bp(uint32_t value) {
     const uint32_t reg = value >> 24, v = value & 0xFFFFFF;
     bp_[reg] = v;
+    if (trace_ && reg >= 0x60 && reg <= 0x65) std::fprintf(stderr, "bp %02X %06X\n", reg, v);
     if (reg == 0x52) {
       copy(v);
       return;
@@ -161,6 +167,10 @@ class AuroraSink final : public GxSink {
         fifo::write_u32(0);
       }
       ++textures_;
+      if (trace_)
+        std::fprintf(stderr, "tex map %u fmt %u %ux%u at %08X image1 %06X mode0 %06X mode1 %06X tlut %06X\n", map,
+                     format, (image0 & 0x3FF) + 1, ((image0 >> 10) & 0x3FF) + 1, image3 << 5, bp_[base + 0x0C], mode0,
+                     bp_[base + 0x04], tlut);
       const uint32_t min_filter = (mode0 >> 5) & 7;
       aurora(GX_AURORA_LOAD_TEXOBJ);
       fifo::write_u8(uint8_t(map));
@@ -236,6 +246,7 @@ class AuroraSink final : public GxSink {
   Tlut tluts_[kSlots];
   uint32_t tlut_tmem_[kSlots] = {};
   uint32_t tlut_count_ = 0;
+  const bool trace_ = std::getenv("PPC_TRACE_TEX") != nullptr;
   uint32_t frames_ = 0, draws_ = 0, textures_ = 0, copies_ = 0;
 };
 

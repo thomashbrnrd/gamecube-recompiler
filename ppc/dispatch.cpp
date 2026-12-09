@@ -1,7 +1,6 @@
 #include <climits>
 #include <vector>
 
-#include "interp.hpp"
 #include "ppc_runtime.h"
 
 namespace {
@@ -26,15 +25,4 @@ extern "C" void ppc_register_functions(const PPCFuncEntry* list, size_t count) {
 extern "C" PPCFunc ppc_lookup(uint32_t addr) {
   const uint32_t i = (addr - g_base) >> 2;
   return !(addr & 3) && i < g_table.size() ? g_table[i] : nullptr;
-}
-
-extern "C" void ppc_call(PPCState* s, uint32_t target, uint32_t return_pc) {
-  if (PPCFunc fn = ppc_lookup(target)) {
-    fn(s);
-    return;
-  }
-  // The stack pointer check keeps a recursive call through the same return address from stopping early.
-  const uint32_t sp = s->gpr[1];
-  s->pc = target;
-  while (!(s->pc == return_pc && s->gpr[1] >= sp)) ppc::execute(s, ppc_read32(s, s->pc));
 }

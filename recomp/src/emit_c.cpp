@@ -27,8 +27,9 @@ bool always_taken(uint32_t w) { return (ppc_bo(w) & 0x14) == 0x14; }
 
 class FunctionEmitter {
  public:
-  FunctionEmitter(const Dol& dol, const Analysis& an, const Function& f, EmitStats& stats, std::string& out)
-      : dol_(dol), an_(an), f_(f), stats_(stats), out_(out) {}
+  FunctionEmitter(const Dol& dol, const Analysis& an, const std::set<uint32_t>& spin_loops, const Function& f,
+                  EmitStats& stats, std::string& out)
+      : dol_(dol), an_(an), spin_loops_(spin_loops), f_(f), stats_(stats), out_(out) {}
 
   void run() {
     collect_labels();
@@ -37,6 +38,7 @@ class FunctionEmitter {
     for (uint32_t a = f_.start; a < f_.end; a += 4) {
       const uint32_t w = *dol_.read32(a);
       if (labels_.count(a)) put(out_, "L_%08X:\n", a);
+      if (spin_loops_.count(a)) put(out_, "  ppc_safepoint(s, 0x%08Xu, 1);\n", a);
       falls_through = emit(a, w);
       ++stats_.instructions;
     }
@@ -64,7 +66,9 @@ class FunctionEmitter {
 
   // Calls `target` as a function that returns to `ret` (a C expression).
   void transfer(uint32_t target, const char* ret) {
-    if (an_.functions.count(target)) {
+    if (target == an_.os.load_context) {
+      put(out_, "  ppc_load_context(s);\n");
+    } else if (an_.functions.count(target)) {
       put(out_, "  f_%08X(s);\n", target);
     } else {
       ++stats_.dynamic_transfers;
@@ -96,8 +100,12 @@ class FunctionEmitter {
         const uint32_t t = ppc_branch_target(w, a);
         if (ppc_lk(w)) {
           put(out_, "  s->lr = 0x%08Xu;\n", a + 4);
+          if (t == an_.os.save_context) {
+            put(out_, "  if (!_setjmp(*ppc_save_point(s, 0x%08Xu))) f_%08X(s);\n", a + 4, t);
+            return true;
+          }
           transfer(t, "s->lr");
-          return true;
+          return t != an_.os.load_context;
         }
         jump(t);
         return false;
@@ -167,6 +175,9 @@ class FunctionEmitter {
         ++stats_.dynamic_transfers;
         put(out_, "  ppc_op_rfi(s, 0x%08Xu);\n  ppc_call(s, s->npc, s->lr);\n  return;\n", w);
         return false;
+      case Op::mtmsr:
+        put(out_, "  ppc_op_mtmsr(s, 0x%08Xu);\n  ppc_safepoint(s, 0x%08Xu, 0);\n", w, a + 4);
+        return true;
       case Op::tw:
       case Op::twi:
       case Op::invalid:
@@ -180,6 +191,7 @@ class FunctionEmitter {
 
   const Dol& dol_;
   const Analysis& an_;
+  const std::set<uint32_t>& spin_loops_;
   const Function& f_;
   EmitStats& stats_;
   std::string& out_;
@@ -220,16 +232,22 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
     return ok;
   };
 
+  const std::set<uint32_t> spin_loops(an.spin_loops.begin(), an.spin_loops.end());
   for (const auto& [start, f] : an.functions) {
     put(funcs, "void f_%08X(PPCState* s);\n", start);
     put(table, "  {0x%08Xu, f_%08X},\n", start, start);
-    FunctionEmitter(dol, an, f, *stats, chunk).run();
+    FunctionEmitter(dol, an, spin_loops, f, *stats, chunk).run();
     ++stats->functions;
     in_chunk += (f.end - f.start) / 4;
     if (in_chunk >= kInstructionsPerFile && !flush()) return false;
   }
   if (!flush()) return false;
-  put(table, "};\nconst size_t ppc_gen_function_count = %zu;\n", an.functions.size());
+  put(table, "};\nconst size_t ppc_gen_function_count = %zu;\n\nconst uint32_t ppc_gen_spin_loops[] = {\n",
+      an.functions.size());
+  for (uint32_t a : an.spin_loops) put(table, "  0x%08Xu,\n", a);
+  put(table, "};\nconst size_t ppc_gen_spin_loop_count = %zu;\n", an.spin_loops.size());
+  put(table, "const uint32_t ppc_gen_save_context = 0x%08Xu;\nconst uint32_t ppc_gen_load_context = 0x%08Xu;\n",
+      an.os.save_context, an.os.load_context);
   return write_file(fs::path(dir) / "funcs.h", funcs, error) && write_file(fs::path(dir) / "table.c", table, error);
 }
 

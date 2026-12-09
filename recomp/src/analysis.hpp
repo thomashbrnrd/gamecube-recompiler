@@ -34,10 +34,20 @@ struct Function {
   bool hit_invalid = false;
 };
 
+// OS functions the runtime takes over, recognised by their code rather than by address. 0 when absent.
+struct OsFunctions {
+  uint32_t save_context = 0;  // OSSaveContext: returns 0, and 1 when the context is resumed
+  uint32_t load_context = 0;  // OSLoadContext: restores a context and jumps to it with rfi
+};
+
 struct Analysis {
   std::map<uint32_t, Function> functions;
   size_t text_words = 0;
   size_t covered_words = 0;
+  // Heads of busy-wait loops (only loads, compares and arithmetic): where pending interrupts are delivered
+  // and where the clock may jump to the next hardware event.
+  std::vector<uint32_t> spin_loops;
+  OsFunctions os;
 };
 
 Analysis analyze(const Dol& dol);

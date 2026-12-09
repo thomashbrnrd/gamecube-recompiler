@@ -29,3 +29,16 @@ Lecture :
   d'aucun côté. Ce surplus n'est un problème que si la vitesse d'exécution en souffre.
 - La vitesse d'exécution, seule mesure qui compte pour le joueur, reste à faire dès que le jeu dépasse
   l'attente du DMA ARAM.
+
+## Exécution : natif contre notre interpréteur (2026-12-09)
+
+Même parcours déterministe : démarrage jusqu'au 20 000e accès matériel, 249 millions d'instructions guest, dont
+1,3 million de changements de contexte (une boucle `OSYieldThread`). Temps CPU, démarrage du programme déduit
+(analyse du DOL 0,27 s pour l'interpréteur, 0,03 s pour le natif).
+
+| | Interpréteur | Natif |
+|---|---|---|
+| Temps CPU | 1,43 s | 0,32 s (4,5 fois moins) |
+
+Pas encore de comparaison avec DolRecomp ni Dolphin : il faut un parcours qu'ils exécutent aussi (le jeu
+au-delà du démarrage).

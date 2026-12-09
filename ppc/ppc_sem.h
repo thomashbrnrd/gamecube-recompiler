@@ -387,6 +387,7 @@ PPC_SEM void ppc_op_mfspr(PPCState* s, uint32_t w) {
     case PPC_SPR_CTR: v = s->ctr; break;
     case PPC_SPR_TBL: v = ppc_timebase_part(s, 0); break;
     case PPC_SPR_TBU: v = ppc_timebase_part(s, 1); break;
+    case PPC_SPR_DEC: v = s->host && s->host->spr_read ? s->host->spr_read(s, n) : s->spr[n]; break;
     default: v = s->spr[n]; break;
   }
   s->gpr[ppc_rD(w)] = v;

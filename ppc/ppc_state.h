@@ -28,7 +28,8 @@ typedef struct PPCState PPCState;
 typedef struct PPCHost {
   uint32_t (*mmio_read)(PPCState* s, uint32_t addr, int size);
   void (*mmio_write)(PPCState* s, uint32_t addr, uint32_t value, int size);
-  void (*spr_written)(PPCState* s, uint32_t spr);  /* after the value is stored: DMA, decrementer, ... */
+  uint32_t (*spr_read)(PPCState* s, uint32_t spr);  /* decrementer only */
+  void (*spr_written)(PPCState* s, uint32_t spr);   /* after the value is stored: DMA, decrementer, ... */
   uint64_t (*timebase)(PPCState* s);
   void (*trap)(PPCState* s);
   void (*msr_written)(PPCState* s);

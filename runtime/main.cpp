@@ -1,4 +1,4 @@
-// Boots a DOL either in the reference interpreter or as recompiled code (ppcrun_native), with no hardware yet.
+// Boots a DOL either in the reference interpreter or as recompiled code (ppcrun_native).
 // Both log hardware accesses and a state digest in the same format, so their outputs can be diffed.
 #include <cstdint>
 #include <cstdio>
@@ -7,15 +7,18 @@
 #include <memory>
 #include <string>
 
+#include "analysis.hpp"
 #include "dol.hpp"
-#include "dsp.hpp"
 #include "interp.hpp"
 #include "ppc_runtime.h"
-#include "ppc_state.h"
+#include "ppc_sem.h"
+#include "runtime.hpp"
 
 #ifdef PPC_NATIVE
 extern "C" const PPCFuncEntry ppc_gen_functions[];
 extern "C" const size_t ppc_gen_function_count;
+extern "C" const uint32_t ppc_gen_spin_loops[];
+extern "C" const size_t ppc_gen_spin_loop_count;
 #endif
 
 namespace {
@@ -23,11 +26,11 @@ namespace {
 struct Run {
   uint64_t mmio_accesses = 0;
   uint64_t max_mmio = 200;
-  uint64_t timebase = 0;
   uint64_t interpreted = 0;
   uint64_t max_instr = UINT64_MAX;  // interpreter only
   uint64_t dump_at = UINT64_MAX;    // hardware access at which to print every register
-  std::unique_ptr<Dsp> dsp;
+  std::unique_ptr<Hardware> hw;
+  std::vector<uint8_t> spin_bitmap;  // one bit per word of MEM1
 };
 
 Run g_run;
@@ -57,8 +60,14 @@ uint64_t register_digest(const PPCState* s) {
   uint64_t h = fnv(register_digest(s), s->spr, sizeof s->spr);
   h = fnv(h, s->ram, PPC_RAM_SIZE);
   std::printf("stop: %s\nstate digest %016llX\n", why, (unsigned long long)h);
-  if (g_run.interpreted)
-    std::fprintf(stderr, "%llu instructions interpreted, pc=%08X lr=%08X\n", (unsigned long long)g_run.interpreted, s->pc, s->lr);
+  if (g_run.interpreted) {
+    std::fprintf(stderr, "%llu instructions interpreted, pc=%08X lr=%08X\nguest stack:", (unsigned long long)g_run.interpreted,
+                 s->pc, s->lr);
+    // EABI frames: back chain at 0(r1), saved LR at 4 of the caller's frame.
+    for (uint32_t sp = s->gpr[1], i = 0; sp && i < 16; sp = ppc_read32(s, sp), ++i)
+      std::fprintf(stderr, " %08X", ppc_read32(s, ppc_read32(s, sp) + 4));
+    std::fprintf(stderr, "\n");
+  }
   std::fflush(stdout);
   std::exit(0);
 }
@@ -73,42 +82,21 @@ void dump_registers(const PPCState* s) {
 }
 
 void log_mmio(PPCState* s, char kind, uint32_t addr, uint32_t value, int size) {
-  std::printf("%6llu %c%-2d %08X = %08X  regs %016llX\n", (unsigned long long)g_run.mmio_accesses, kind, size * 8, addr,
-              value, (unsigned long long)register_digest(s));
+  std::printf("%6llu %c%-2d %08X = %08X  regs %016llX  t %llu\n", (unsigned long long)g_run.mmio_accesses, kind, size * 8,
+              addr, value, (unsigned long long)register_digest(s), (unsigned long long)g_run.hw->now());
   if (g_run.mmio_accesses == g_run.dump_at) dump_registers(s);
   if (++g_run.mmio_accesses == g_run.max_mmio) finish(s, "hardware access limit");
 }
 
-// Hardware registers are 16-bit; a 32-bit access covers two of them, high half first.
-uint32_t hw_read(uint32_t addr, int size) {
-  if ((addr & 0xFFFFF000) == 0xCC005000) {
-    const uint32_t off = addr & 0xFFE;
-    return size == 4 ? (uint32_t(g_run.dsp->read16(off)) << 16) | g_run.dsp->read16(off + 2) : g_run.dsp->read16(off);
-  }
-  return 0;
-}
-
-void hw_write(uint32_t addr, uint32_t value, int size) {
-  if ((addr & 0xFFFFF000) == 0xCC005000) {
-    const uint32_t off = addr & 0xFFE;
-    if (size == 4) {
-      g_run.dsp->write16(off, uint16_t(value >> 16));
-      g_run.dsp->write16(off + 2, uint16_t(value));
-    } else {
-      g_run.dsp->write16(off, uint16_t(value));
-    }
-  }
-}
-
 uint32_t host_mmio_read(PPCState* s, uint32_t addr, int size) {
-  const uint32_t value = hw_read(addr, size);
+  const uint32_t value = g_run.hw->read(addr, size);
   log_mmio(s, 'R', addr, value, size);
   return value;
 }
 
 void host_mmio_write(PPCState* s, uint32_t addr, uint32_t value, int size) {
   log_mmio(s, 'W', addr, value, size);
-  hw_write(addr, value, size);
+  g_run.hw->write(addr, value, size);
 }
 
 void host_trap(PPCState* s) {
@@ -117,8 +105,22 @@ void host_trap(PPCState* s) {
   finish(s, why);
 }
 
-// Deterministic, so that both modes read the same clock.
-uint64_t host_timebase(PPCState*) { return g_run.timebase += 1000; }
+uint64_t host_timebase(PPCState*) { return g_run.hw->read_timebase(); }
+
+uint32_t host_spr_read(PPCState*, uint32_t) { return g_run.hw->decrementer(); }
+
+void host_spr_written(PPCState* s, uint32_t spr) {
+  if (spr == PPC_SPR_DEC) g_run.hw->set_decrementer(s->spr[PPC_SPR_DEC]);
+}
+
+// Interpreter only: takes a pending exception before the instruction at s->pc.
+void take_exception(PPCState* s, bool idle) {
+  if (const uint32_t vector = g_run.hw->pending_exception(s, idle)) {
+    log_exception(vector, s->pc);
+    ppc_exception(s, vector, s->pc);
+    s->pc = s->npc;
+  }
+}
 
 void put32(uint8_t* ram, uint32_t off, uint32_t v) {
   for (int i = 0; i < 4; ++i) ram[off + i] = uint8_t(v >> (24 - 8 * i));
@@ -144,6 +146,23 @@ int usage() {
 }
 
 }  // namespace
+
+Hardware& hardware() { return *g_run.hw; }
+
+void log_exception(uint32_t vector, uint32_t pc) { std::printf("       exception %03X at %08X\n", vector, pc); }
+
+void set_spin_loops(const uint32_t* heads, size_t count) {
+  g_run.spin_bitmap.assign(PPC_RAM_SIZE / 32, 0);
+  for (size_t i = 0; i < count; ++i) {
+    const uint32_t w = (heads[i] & 0x01FFFFFF) >> 2;
+    g_run.spin_bitmap[w >> 3] |= uint8_t(1 << (w & 7));
+  }
+}
+
+bool is_spin_loop(uint32_t pc) {
+  const uint32_t w = (pc - 0x80000000u) >> 2;
+  return w < g_run.spin_bitmap.size() * 8 && (g_run.spin_bitmap[w >> 3] >> (w & 7)) & 1;
+}
 
 int main(int argc, char** argv) {
   if (argc < 2) return usage();
@@ -171,9 +190,14 @@ int main(int argc, char** argv) {
   std::memset(l2c.get(), 0, PPC_L2C_SIZE);
   for (const auto& sec : dol->sections) std::memcpy(ram.get() + (sec.address & 0x3FFFFFFF), sec.bytes.data(), sec.bytes.size());
   boot_globals(ram.get());
-  g_run.dsp = std::make_unique<Dsp>(ram.get());
+  g_run.hw = std::make_unique<Hardware>(ram.get());
 
-  static const PPCHost host = {host_mmio_read, host_mmio_write, nullptr, host_timebase, host_trap, nullptr, nullptr};
+  static const PPCHost host = {.mmio_read = host_mmio_read,
+                               .mmio_write = host_mmio_write,
+                               .spr_read = host_spr_read,
+                               .spr_written = host_spr_written,
+                               .timebase = host_timebase,
+                               .trap = host_trap};
   auto s = std::make_unique<PPCState>();
   s->ram = ram.get();
   s->l2c = l2c.get();
@@ -182,10 +206,20 @@ int main(int argc, char** argv) {
   s->pc = dol->entry;
 
   if (interp) {
-    for (; g_run.interpreted < g_run.max_instr; ++g_run.interpreted) ppc::execute(s.get(), ppc_read32(s.get(), s->pc));
+    const auto spin_loops = ppc::analyze(*dol).spin_loops;
+    set_spin_loops(spin_loops.data(), spin_loops.size());
+    bool after_rfi = false;
+    for (; g_run.interpreted < g_run.max_instr; ++g_run.interpreted) {
+      if (!after_rfi && is_spin_loop(s->pc)) take_exception(s.get(), true);
+      const uint32_t w = ppc_read32(s.get(), s->pc);
+      ppc::execute(s.get(), w);
+      if (is_mtmsr(w)) take_exception(s.get(), false);
+      after_rfi = is_rfi(w);
+    }
     finish(s.get(), "instruction limit");
   }
 #ifdef PPC_NATIVE
+  set_spin_loops(ppc_gen_spin_loops, ppc_gen_spin_loop_count);
   ppc_register_functions(ppc_gen_functions, ppc_gen_function_count);
   ppc_call(s.get(), dol->entry, 0);
   finish(s.get(), "entry point returned");

@@ -16,6 +16,7 @@ int usage() {
                "usage: ppcrecomp opcodes <file.dol>              opcode histogram of the text sections\n"
                "       ppcrecomp disasm <file.dol>               one line per text word: address word op\n"
                "       ppcrecomp functions <file.dol> [out.tsv]  discover functions\n"
+               "       ppcrecomp spinloops <file.dol>            heads of the busy-wait loops\n"
                "       ppcrecomp emit <file.dol> <dir>           generate C code, one function per guest function\n");
   return 2;
 }
@@ -57,6 +58,8 @@ int cmd_functions(const ppc::Dol& dol, const char* out_path) {
   std::printf("jump tables: %zu (%zu targets)\n", tables, table_targets);
   std::printf("unresolved indirect jumps (bctr): %zu\n", unresolved);
   std::printf("functions running into invalid code: %zu\n", invalid);
+  std::printf("busy-wait loops: %zu\n", an.spin_loops.size());
+  std::printf("OSSaveContext %08X, OSLoadContext %08X\n", an.os.save_context, an.os.load_context);
   std::printf("text coverage: %zu / %zu words (%.2f%%)\n", an.covered_words, an.text_words,
               100.0 * double(an.covered_words) / double(an.text_words));
 
@@ -98,6 +101,10 @@ int main(int argc, char** argv) {
   }
   if (!std::strcmp(argv[1], "opcodes")) return cmd_opcodes(*dol);
   if (!std::strcmp(argv[1], "disasm")) return cmd_disasm(*dol);
+  if (!std::strcmp(argv[1], "spinloops")) {
+    for (uint32_t a : ppc::analyze(*dol).spin_loops) std::printf("%08X\n", a);
+    return 0;
+  }
   if (!std::strcmp(argv[1], "emit") && argc > 3) return cmd_emit(*dol, argv[3]);
   if (!std::strcmp(argv[1], "functions")) return cmd_functions(*dol, argc > 3 ? argv[3] : nullptr);
   return usage();

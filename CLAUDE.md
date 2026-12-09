@@ -198,6 +198,10 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   copies ; scissor et viewport débarrassés du biais matériel de 342 ; plage de profondeur ramenée dans
   [0, 1] (le jeu met near < 0). Une copie vers l'écran termine l'image. **Premier affichage** : l'écran
   d'avertissement santé et sécurité, correct (palettes comprises), ~17 % d'un cœur à ~117 images/s.
+- Manette (`runtime/si.cpp`, d'après YAGCD) : interface série, transferts (type `0x00` → manette standard
+  `0x09`, origine `0x41`/`0x42`), port 0 branché, les autres sans réponse ; interrogation une fois par trame.
+  Avec `--render`, l'état vient du module PAD d'Aurora (SDL3) : **la DualSense en Bluetooth fonctionne**
+  (✕ = A), elle fait passer l'avertissement et les écrans suivants. Sans rendu, la manette reste au repos.
 - Démarrage avec l'ISO : init de l'OS, ARAM, AI, DSP, GX, puis le jeu tourne en boucle de rendu (206
   lectures DVD, deux framebuffers alternés à chaque image, 817 M instructions sur 300 000 accès matériels).
   Natif et interpréteur identiques sur ces 300 000 accès.
@@ -206,5 +210,5 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX. `ppcrecomp spinloops` liste les boucles d'attente.
 Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
-Prochaine étape : la manette (interface SI, SDL3, DualSense) pour passer l'écran « Press any button » ;
-cadence à 60 images/s (le jeu tourne aujourd'hui sans limite) ; puis le microcode audio (AX) en HLE. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
+Prochaine étape : cadence à 60 images/s (le jeu tourne aujourd'hui sans limite), puis mesure face à
+Dolphin sur la même scène ; microcode audio (AX) en HLE ; glyphes PlayStation à la place des icônes GameCube. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.

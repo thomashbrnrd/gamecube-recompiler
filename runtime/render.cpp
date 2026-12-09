@@ -8,6 +8,7 @@
 #include <aurora/event.h>
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/gx/GXCommandList.h>
+#include <dolphin/pad.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -251,6 +252,22 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, int argc, char** argv) {
   config.logLevel = std::getenv("PPC_AURORA_DEBUG") ? LOG_DEBUG : LOG_WARNING;
   config.gxProcessingMode = GX_PROCESSING_DRAIN;
   aurora_initialize(argc, argv, &config);
+  PADInit();
   aurora_begin_frame();
   return std::make_unique<AuroraSink>(ram);
+}
+
+void read_controller(uint32_t port, PadInput& pad) {
+  PADStatus status[PAD_CHANMAX];
+  PADRead(status);
+  const PADStatus& s = status[port];
+  if (s.err != PAD_ERR_NONE) return;  // nothing plugged: neutral
+  // The SDK reads buttons as the serial report's top 16 bits and subtracts the 0x80 origin from the sticks.
+  pad.buttons = s.button;
+  pad.stick_x = uint8_t(s.stickX + 0x80);
+  pad.stick_y = uint8_t(s.stickY + 0x80);
+  pad.c_x = uint8_t(s.substickX + 0x80);
+  pad.c_y = uint8_t(s.substickY + 0x80);
+  pad.l = s.triggerLeft;
+  pad.r = s.triggerRight;
 }

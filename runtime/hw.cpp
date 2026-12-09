@@ -12,7 +12,7 @@ constexpr uint64_t kTimebaseReadTicks = 100;
 constexpr uint64_t kSafePointTicks = 100;
 
 // PI interrupt cause bits (INTSR / INTMR).
-enum : uint16_t { kPiDi = 1 << 2, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10 };
+enum : uint16_t { kPiDi = 1 << 2, kPiSi = 1 << 3, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10 };
 
 // AI control: playing, 32 kHz stream rate (else 48 kHz), interrupt mask and status, counter reset.
 enum : uint32_t { kAiPlay = 1, kAi32k = 2, kAiIntMask = 4, kAiInt = 8, kAiReset = 0x20 };
@@ -28,6 +28,7 @@ constexpr uint16_t kDiInt = 0x8000, kDiEnable = 0x1000;
 
 // Hardware registers are 16-bit; a 32-bit access covers two of them, high half first.
 uint32_t Hardware::read(uint32_t addr, int size) {
+  if ((addr & 0xFFFFFF00) == 0xCC006400 && size == 4) return si_.read32(addr & 0xFF);  // 32-bit registers
   if (size == 4) return (uint32_t(read16(addr)) << 16) | read16(addr + 2);
   const uint16_t v = read16(addr & ~1u);
   return size == 2 ? v : (addr & 1 ? v & 0xFF : v >> 8);
@@ -36,6 +37,8 @@ uint32_t Hardware::read(uint32_t addr, int size) {
 void Hardware::write(uint32_t addr, uint32_t value, int size) {
   if ((addr & 0xFFFFF000) == 0xCC008000) {
     gather_pipe(value, size);
+  } else if ((addr & 0xFFFFFF00) == 0xCC006400 && size == 4) {
+    si_.write32(addr & 0xFF, value, now_);
   } else if (size == 4) {
     write16(addr, uint16_t(value >> 16));
     write16(addr + 2, uint16_t(value));
@@ -110,6 +113,7 @@ void Hardware::write16(uint32_t addr, uint16_t value) {
 uint16_t Hardware::interrupt_cause() const {
   uint16_t cause = 0;
   if (dvd_.interrupt_pending()) cause |= kPiDi;
+  if (si_.interrupt_pending()) cause |= kPiSi;
   if ((ai_[0] & kAiInt) && (ai_[0] & kAiIntMask)) cause |= kPiAi;
   if (dsp_.interrupt_pending()) cause |= kPiDsp;
   if (gx_.token_interrupt()) cause |= kPiPeToken;
@@ -184,7 +188,7 @@ void Hardware::set_decrementer(uint32_t value) {
 uint64_t Hardware::decrementer_event() const { return dec_armed_ ? dec_base_ + dec_value_ + 1 : UINT64_MAX; }
 
 uint64_t Hardware::next_event() const {
-  return std::min({field_start_ + kFieldTicks, decrementer_event(), dvd_.event(), ai_event()});
+  return std::min({field_start_ + kFieldTicks, decrementer_event(), dvd_.event(), ai_event(), si_.event()});
 }
 
 void Hardware::run_events() {
@@ -195,8 +199,10 @@ void Hardware::run_events() {
       uint16_t& hi = vi_[(kViDi0 + 4 * i) / 2];
       if (hi & kDiEnable) hi |= kDiInt;
     }
+    si_.poll();  // controllers report once per field
   }
   dvd_.run(now_);
+  si_.run(now_);
   if (ai_event() <= now_) ai_[0] |= kAiInt;
   if (decrementer_event() <= now_) {
     dec_armed_ = false;

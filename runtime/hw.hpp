@@ -5,6 +5,7 @@
 #include "dsp.hpp"
 #include "dvd.hpp"
 #include "gx.hpp"
+#include "si.hpp"
 #include "ppc_state.h"
 
 // Hardware registers, interrupts and the clock (registers after YAGCD).
@@ -24,6 +25,7 @@ class Hardware {
   uint32_t decrementer() const;
   Gx& gx() { return gx_; }
   Dvd& dvd() { return dvd_; }
+  Si& si() { return si_; }
   void set_decrementer(uint32_t value);
 
   // Exception vector to take now (0x500 external interrupt, 0x900 decrementer) or 0. When `idle`, the CPU is
@@ -46,6 +48,7 @@ class Hardware {
   uint8_t* ram_;
   Dsp dsp_;
   Dvd dvd_;
+  Si si_;
   Gx gx_;
   uint8_t pipe_[32] = {};  // gather pipe: stores to 0xCC008000 reach the FIFO in 32-byte bursts
   uint32_t pipe_len_ = 0;

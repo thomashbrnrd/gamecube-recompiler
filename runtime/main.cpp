@@ -234,6 +234,7 @@ int main(int argc, char** argv) {
   if (g_run.quiet) {
     renderer = start_renderer(ram.get(), argc, argv);
     g_run.hw->gx().set_sink(renderer.get());
+    g_run.hw->si().set_source(read_controller);
   }
 #endif
 

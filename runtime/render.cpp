@@ -10,13 +10,16 @@
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/gx/GXCommandList.h>
 #include <dolphin/pad.h>
+#include <dolphin/vi.h>
 #include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
+#include "glyphs.hpp"
 #include "gx/fifo.hpp"  // Aurora internal: raw FIFO writes
 #include "ppc_state.h"
 
@@ -34,7 +37,7 @@ void log_callback(AuroraLogLevel level, const char* module, const char* message,
 
 class AuroraSink final : public GxSink {
  public:
-  explicit AuroraSink(uint8_t* ram) : ram_(ram) {}
+  explicit AuroraSink(uint8_t* ram) : ram_(ram), glyphs_(std::string(reinterpret_cast<const char*>(ram), 6)) {}
 
   void command(const uint8_t* p, size_t size) override {
     const uint8_t op = p[0];
@@ -184,6 +187,9 @@ class AuroraSink final : public GxSink {
       fifo::write_u8(min_filter == 1 || min_filter == 2 || min_filter == 5 || min_filter == 6);
       fifo::write_u32(0);
       fifo::write_u32(0);
+      glyphs_.texture_bound(static_cast<const uint8_t*>(host(image3 << 5)), (image0 & 0x3FF) + 1,
+                            ((image0 >> 10) & 0x3FF) + 1, format, static_cast<const uint8_t*>(host(tluts_[slot].addr)),
+                            (tlut >> 10) & 3);
     }
   }
 
@@ -225,6 +231,7 @@ class AuroraSink final : public GxSink {
 
   void next_frame() {
     aurora_end_frame();
+    glyphs_.update();
     if (++frames_ % 60 == 0) {
       std::fprintf(stderr, "frame %u: %u draws, %u texture binds, %u texture copies\n", frames_, draws_, textures_, copies_);
       draws_ = textures_ = copies_ = 0;
@@ -243,6 +250,7 @@ class AuroraSink final : public GxSink {
     uint32_t addr = 0, entries = 16;
   };
   uint8_t* ram_;
+  Glyphs glyphs_;
   uint32_t bp_[0x100] = {};
   bool pending_tex_[8] = {};
   Tlut tluts_[kSlots];
@@ -256,7 +264,8 @@ class AuroraSink final : public GxSink {
 
 std::unique_ptr<GxSink> start_renderer(uint8_t* ram, int argc, char** argv) {
   AuroraConfig config{};
-  config.appName = "Path of Radiance (recompiled)";
+  config.appName = "ppcrecomp";  // also names the cache folder; no game or console marks in our interface
+  config.allowTextureDumps = std::getenv("PPC_DUMP_TEXTURES") != nullptr;  // <cache>/texture_dumps, by hash
   config.emulateXfb = true;
   config.vsync = true;
   config.windowWidth = 1280;
@@ -265,6 +274,8 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, int argc, char** argv) {
   config.logLevel = std::getenv("PPC_AURORA_DEBUG") ? LOG_DEBUG : LOG_WARNING;
   config.gxProcessingMode = GX_PROCESSING_DRAIN;
   aurora_initialize(argc, argv, &config);
+  const std::string title = "ppcrecomp — " + std::string(reinterpret_cast<const char*>(ram), 6);  // game ID
+  VISetWindowTitle(title.c_str());
   PADInit();
   aurora_begin_frame();
   return std::make_unique<AuroraSink>(ram);

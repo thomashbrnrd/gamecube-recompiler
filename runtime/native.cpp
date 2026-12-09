@@ -50,7 +50,7 @@ asm(".text\n.p2align 2\n.globl " FIBER_SYM(fiber_switch) "\n" FIBER_SYM(fiber_sw
 extern "C" void fiber_switch(void** from_sp, void* to_sp);
 extern "C" void fiber_entry();
 
-constexpr size_t kFiberStack = 1 << 20;
+constexpr size_t kFiberStack = 8 << 20;  // the renderer (Metal through WebGPU) runs on the game thread that draws
 
 struct Fiber {
   void* sp = nullptr;

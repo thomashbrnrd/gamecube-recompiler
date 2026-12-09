@@ -184,9 +184,10 @@ size_t Gx::command(const uint8_t* p, size_t n) {
   if (n < size) return 0;
   if (std::getenv("PPC_TRACE_GX")) {
     std::fprintf(stderr, "gx %02X", op);
-    for (size_t i = 1; i < size && i < 13; ++i) std::fprintf(stderr, " %02X", p[i]);
-    std::fprintf(stderr, size > 13 ? " ... (%zu)\n" : "\n", size);
+    for (size_t i = 1; i < size && i < 64; ++i) std::fprintf(stderr, " %02X", p[i]);
+    std::fprintf(stderr, size > 64 ? " ... (%zu)\n" : "\n", size);
   }
   ++stats_.commands;
+  if (sink_ && op != 0x40) sink_->command(p, size);
   return size;
 }

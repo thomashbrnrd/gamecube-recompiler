@@ -63,3 +63,15 @@ le DOL.
 - Licence : le code généré par DolRecomp inclut ses en-têtes runtime (GPL-3.0). Tant qu'on en dépend, le
   port reste GPL. Aurora (MIT) n'ajoute pas de contrainte.
 - Le gain réel face à Dolphin n'est pas mesuré : il le sera au jalon 2.
+
+## Branchement en direct (2026-12-09)
+Fait sans passer par une trace Dolphin : notre runtime décode déjà le FIFO, et `runtime/render.cpp` transmet
+chaque commande à Aurora (`aurora::gx::fifo::write_data`, en-tête interne), listes d'affichage dépliées.
+Écarts entre un flux matériel et ce qu'Aurora attend, corrigés dans l'adaptateur :
+- bases des tableaux (CP `0xA0`–`0xAF`) → `GX_AURORA_LOAD_ARRAYBASE` (pointeur dans la RAM émulée) ;
+- textures → `GX_AURORA_LOAD_TEXOBJ` après l'image3 ou la référence TLUT ; palettes → `GX_AURORA_LOAD_TLUT`,
+  les décalages TMEM étant ramenés à ses 20 emplacements ; contenu haché par Aurora (pas d'identifiant) ;
+- copies EFB : source, destination et format vers les commandes `GX_AURORA_LOAD_COPY_*` ;
+- scissor (BP `0x20`, `0x21`, `0x59`) : le matériel ajoute 342, Aurora attend des coordonnées brutes ;
+- viewport : biais 342 au lieu de 340, et plage de profondeur hors de [0, 1] refusée par WebGPU.
+Premier écran correct : avertissement santé et sécurité.

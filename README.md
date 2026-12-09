@@ -22,6 +22,9 @@ build/cmake/recomp/ppcrecomp emit build/GFEP01.dol build/gen
 cmake -S . -B build/cmake -DPPC_GEN_DIR=$PWD/build/gen && cmake --build build/cmake
 build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc <game.iso>  # recompiled code, same log format
 ctest --test-dir build/cmake                              # semantics tests
+# Rendering with Aurora (MIT, checkout outside the repository):
+cmake -S . -B build/cmake -DAURORA_DIR=<aurora checkout> && cmake --build build/cmake --target ppcrun_native
+build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc <game.iso> --render
 ```
 
 Voir `CLAUDE.md` pour les constats, l'architecture visée et le jalon 1, et `docs/references.md` pour les

@@ -13,6 +13,9 @@
 #include "ppc_runtime.h"
 #include "ppc_sem.h"
 #include "runtime.hpp"
+#ifdef PPC_RENDER
+#include "render.hpp"
+#endif
 
 #ifdef PPC_NATIVE
 extern "C" const PPCFuncEntry ppc_gen_functions[];
@@ -29,6 +32,7 @@ struct Run {
   uint64_t interpreted = 0;
   uint64_t max_instr = UINT64_MAX;  // interpreter only
   uint64_t dump_at = UINT64_MAX;    // hardware access at which to print every register
+  bool quiet = false;               // no hardware access log, no limit (playing)
   std::unique_ptr<Hardware> hw;
   std::vector<uint8_t> spin_bitmap;  // one bit per word of MEM1
 };
@@ -82,6 +86,7 @@ void dump_registers(const PPCState* s) {
 }
 
 void log_mmio(PPCState* s, char kind, uint32_t addr, uint32_t value, int size) {
+  if (g_run.quiet) return;
   std::printf("%6llu %c%-2d %08X = %08X  regs %016llX  t %llu\n", (unsigned long long)g_run.mmio_accesses, kind, size * 8,
               addr, value, (unsigned long long)register_digest(s), (unsigned long long)g_run.hw->now());
   if (g_run.mmio_accesses == g_run.dump_at) dump_registers(s);
@@ -197,6 +202,9 @@ int main(int argc, char** argv) {
   for (int i = 2; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--interp")) interp = true;
     else if (!std::strcmp(argv[i], "--disc") && i + 1 < argc) disc = argv[++i];
+#ifdef PPC_RENDER
+    else if (!std::strcmp(argv[i], "--render")) g_run.quiet = true;
+#endif
     else if (!std::strcmp(argv[i], "--dump-at") && i + 1 < argc) g_run.dump_at = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--max-instr") && i + 1 < argc) g_run.max_instr = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--max-mmio") && i + 1 < argc) g_run.max_mmio = std::strtoull(argv[++i], nullptr, 0);
@@ -221,6 +229,13 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "error: %s\n", error.c_str());
     return 1;
   }
+#ifdef PPC_RENDER
+  std::unique_ptr<GxSink> renderer;
+  if (g_run.quiet) {
+    renderer = start_renderer(ram.get(), argc, argv);
+    g_run.hw->gx().set_sink(renderer.get());
+  }
+#endif
 
   static const PPCHost host = {.mmio_read = host_mmio_read,
                                .mmio_write = host_mmio_write,

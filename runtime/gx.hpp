@@ -3,6 +3,13 @@
 #include <cstdint>
 #include <vector>
 
+// Receives every decoded command, display lists expanded in place of their call.
+class GxSink {
+ public:
+  virtual ~GxSink() = default;
+  virtual void command(const uint8_t* bytes, size_t size) = 0;
+};
+
 // Graphics command processor (CP, 0xCC000000) and pixel engine (PE, 0xCC001000), after YAGCD.
 // Commands written through the gather pipe are decoded as soon as they are complete. Nothing is drawn yet:
 // the decoder keeps the state needed to size every command and signals draw sync tokens and draw done.
@@ -25,6 +32,7 @@ class Gx {
   bool token_interrupt() const;
   bool finish_interrupt() const;
   const Stats& stats() const { return stats_; }
+  void set_sink(GxSink* sink) { sink_ = sink; }
 
  private:
   // Decodes one command at `p` (at most `n` bytes); returns its size, or 0 if it is not complete yet.
@@ -39,5 +47,6 @@ class Gx {
   uint32_t cp_regs_[0x100] = {};  // LOAD_CP_REG state: vertex descriptor and attribute formats
   std::vector<uint8_t> pending_;  // FIFO bytes not yet decoded
   bool desynced_ = false;
+  GxSink* sink_ = nullptr;
   Stats stats_;
 };

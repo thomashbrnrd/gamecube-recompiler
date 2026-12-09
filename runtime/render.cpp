@@ -1,0 +1,256 @@
+// Draws the game's GX command stream with Aurora (MIT, Metal through WebGPU).
+// Aurora decodes raw CP/XF/BP commands itself; what it cannot know from a hardware stream are host pointers.
+// This adapter forwards every command and adds Aurora's own commands for vertex arrays, textures, palettes and
+// copy destinations, pointing into the emulated RAM. A copy to the display ends the frame.
+#include "render.hpp"
+
+#include <aurora/aurora.h>
+#include <aurora/event.h>
+#include <dolphin/gx/GXAurora.h>
+#include <dolphin/gx/GXCommandList.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "gx/fifo.hpp"  // Aurora internal: raw FIFO writes
+#include "ppc_state.h"
+
+namespace fifo = aurora::gx::fifo;
+
+namespace {
+
+uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
+
+void log_callback(AuroraLogLevel level, const char* module, const char* message, unsigned int) {
+  if (level < (std::getenv("PPC_AURORA_DEBUG") ? LOG_DEBUG : LOG_WARNING)) return;
+  std::fprintf(stderr, "[aurora %s] %s\n", module, message);
+  if (level == LOG_FATAL) std::abort();
+}
+
+class AuroraSink final : public GxSink {
+ public:
+  explicit AuroraSink(uint8_t* ram) : ram_(ram) {}
+
+  void command(const uint8_t* p, size_t size) override {
+    const uint8_t op = p[0];
+    if (op == 0x61) bp(be32(p + 1));
+    if (op >= 0x80 && op < 0xC0) {
+      flush_textures();
+      ++draws_;
+    }
+    // Array bases are physical addresses: Aurora only takes them as host pointers.
+    if (op == 0x08 && p[1] >= 0xA0 && p[1] <= 0xAF) {
+      cp(p[1], be32(p + 2));
+      return;
+    }
+    if (op == 0x10) {
+      xf(p, size);
+      return;
+    }
+    if (op == 0x61 && (p[1] == 0x20 || p[1] == 0x21 || p[1] == 0x59)) {
+      scissor(be32(p + 1));
+      return;
+    }
+    fifo::write_data(p, uint32_t(size));
+    if (op == 0x61 && (p[1] == 0x52) && (be32(p + 1) & (1u << 14))) next_frame();
+  }
+
+ private:
+  const void* host(uint32_t phys) const { return ram_ + (phys & (PPC_RAM_SIZE - 1)); }
+
+  static void aurora(uint16_t sub) {
+    fifo::write_u8(GX_AURORA);
+    fifo::write_u16(sub);
+  }
+
+  // The hardware clamps window depth; WebGPU rejects a viewport whose depth range leaves [0, 1].
+  // The game sets zRange > farZ (near below 0), so the range is clamped to start at 0.
+  void xf(const uint8_t* p, size_t size) {
+    uint8_t copy[5 + 4 * 64];
+    const uint32_t first = be32(p + 1) & 0xFFFF;
+    const uint32_t count = uint32_t(size - 5) / 4;
+    if (first > 0x101A || first + count < 0x1020 || size > sizeof copy) {
+      fifo::write_data(p, uint32_t(size));
+      return;
+    }
+    std::memcpy(copy, p, size);
+    uint8_t* sz = copy + 5 + 4 * (0x101C - first);
+    const uint8_t* oz = copy + 5 + 4 * (0x101F - first);
+    float range, far;
+    const uint32_t range_bits = be32(sz), far_bits = be32(oz);
+    std::memcpy(&range, &range_bits, 4);
+    std::memcpy(&far, &far_bits, 4);
+    if (range > far) std::memcpy(sz, oz, 4);
+    // Viewport origins carry the hardware's 342 bias; Aurora removes 340.
+    for (uint32_t reg : {0x101Du, 0x101Eu}) {
+      uint8_t* o = copy + 5 + 4 * (reg - first);
+      uint32_t bits = be32(o);
+      float origin;
+      std::memcpy(&origin, &bits, 4);
+      origin -= 2.0f;
+      std::memcpy(&bits, &origin, 4);
+      for (int i = 0; i < 4; ++i) o[i] = uint8_t(bits >> (24 - 8 * i));
+    }
+    fifo::write_data(copy, uint32_t(size));
+  }
+
+  // The hardware biases scissor coordinates by 342 and stores the box offset as (offset + 342) / 2; Aurora
+  // takes both unbiased.
+  void scissor(uint32_t value) {
+    const uint32_t reg = value >> 24;
+    uint32_t v = value & 0xFFFFFF;
+    if (reg == 0x59) {
+      const uint32_t x = ((v & 0x3FF) - 171) & 0x3FF, y = (((v >> 10) & 0x3FF) - 171) & 0x3FF;
+      v = x | y << 10;
+    } else {
+      const uint32_t a = v & 0x7FF, b = (v >> 12) & 0x7FF;
+      v = (a >= 342 ? a - 342 : 0) | (b >= 342 ? b - 342 : 0) << 12;
+    }
+    const uint8_t bytes[5] = {0x61, uint8_t(reg), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v)};
+    fifo::write_data(bytes, 5);
+  }
+
+  void cp(uint8_t reg, uint32_t value) {
+    const uint32_t phys = value & (PPC_RAM_SIZE - 1);
+    aurora(uint16_t(GX_AURORA_LOAD_ARRAYBASE + (reg - 0xA0)));
+    fifo::write_u64(reinterpret_cast<uint64_t>(host(phys)));
+    fifo::write_u32(PPC_RAM_SIZE - phys);
+    fifo::write_u8(0);  // big-endian
+  }
+
+  // Runs before the BP write is forwarded, so Aurora sees the pointers when the register acts.
+  void bp(uint32_t value) {
+    const uint32_t reg = value >> 24, v = value & 0xFFFFFF;
+    bp_[reg] = v;
+    if (reg == 0x52) {
+      copy(v);
+      return;
+    }
+    if (reg == 0x65) {
+      const uint32_t slot = tlut_slot(v & 0x3FF);
+      tluts_[slot] = {bp_[0x64] << 5, std::max<uint32_t>((v >> 10) & 0x7FF, 1) * 16};
+      return;
+    }
+    // Texture registers: 0x80 + kind * 4 + map for maps 0-3, the same from 0xA0 for maps 4-7.
+    if ((reg >= 0x80 && reg < 0xA0) || (reg >= 0xA0 && reg < 0xC0)) {
+      const uint32_t idx = reg & 0x1F, kind = idx / 4, map = (idx & 3) + (reg >= 0xA0 ? 4 : 0);
+      if (kind == 5 || kind == 6) pending_tex_[map] = true;  // image3 or TLUT reference
+    }
+  }
+
+  // Texture state is complete once its image address (and, for palettes, its TLUT reference) has been sent.
+  void flush_textures() {
+    for (uint32_t map = 0; map < 8; ++map) {
+      if (!pending_tex_[map]) continue;
+      pending_tex_[map] = false;
+      const uint32_t base = map < 4 ? 0x80 + map : 0xA0 + map - 4;
+      const uint32_t mode0 = bp_[base], image0 = bp_[base + 0x08], image3 = bp_[base + 0x14],
+                     tlut = bp_[base + 0x18];
+      const uint32_t format = (image0 >> 20) & 0xF;
+      const uint32_t slot = tlut_slot(tlut & 0x3FF);
+      if (format >= 8 && format <= 10) {  // C4, C8, C14X2
+        aurora(GX_AURORA_LOAD_TLUT);
+        fifo::write_u8(uint8_t(slot));
+        fifo::write_u64(reinterpret_cast<uint64_t>(host(tluts_[slot].addr)));
+        fifo::write_u32((tlut >> 10) & 3);
+        fifo::write_u16(uint16_t(tluts_[slot].entries));
+        fifo::write_u32(0);  // no object id: Aurora hashes the contents
+        fifo::write_u32(0);
+      }
+      ++textures_;
+      const uint32_t min_filter = (mode0 >> 5) & 7;
+      aurora(GX_AURORA_LOAD_TEXOBJ);
+      fifo::write_u8(uint8_t(map));
+      fifo::write_u64(reinterpret_cast<uint64_t>(host(image3 << 5)));
+      fifo::write_u32((image0 & 0x3FF) + 1);
+      fifo::write_u32(((image0 >> 10) & 0x3FF) + 1);
+      fifo::write_u32(format);
+      fifo::write_u32(slot);
+      fifo::write_u8(min_filter == 1 || min_filter == 2 || min_filter == 5 || min_filter == 6);
+      fifo::write_u32(0);
+      fifo::write_u32(0);
+    }
+  }
+
+  // TMEM palette offsets are mapped to Aurora's few TLUT slots.
+  uint32_t tlut_slot(uint32_t tmem) {
+    for (uint32_t i = 0; i < tlut_count_; ++i)
+      if (tlut_tmem_[i] == tmem) return i;
+    const uint32_t i = tlut_count_ < kSlots ? tlut_count_++ : tmem % kSlots;
+    tlut_tmem_[i] = tmem;
+    return i;
+  }
+
+  void copy(uint32_t v) {
+    const uint32_t src = bp_[0x49], size = bp_[0x4A];
+    const int32_t x = src & 0x3FF, y = (src >> 10) & 0x3FF, w = (size & 0x3FF) + 1, h = ((size >> 10) & 0x3FF) + 1;
+    if (v & (1u << 14)) {
+      aurora(GX_AURORA_LOAD_DISP_COPY_SRC);
+    } else {
+      // Texture copy: destination format from the rotated field, colour formats unless intensity is asked.
+      const uint32_t field = (v >> 3) & 0xF, format = (field >> 1) | (field & 1) << 3;
+      const bool intensity = v & (1u << 15);
+      const uint32_t tex_format = intensity || (format >= 4 && format <= 6) ? format : format | 0x20;
+      const bool half = v & (1u << 9);
+      ++copies_;
+      aurora(GX_AURORA_LOAD_COPY_DST);
+      fifo::write_u32(uint32_t(half ? w / 2 : w));
+      fifo::write_u32(uint32_t(half ? h / 2 : h));
+      fifo::write_u32(tex_format);
+      fifo::write_u8(0);
+      aurora(GX_AURORA_LOAD_COPY_DEST);
+      fifo::write_u64(reinterpret_cast<uint64_t>(host(bp_[0x4B] << 5)));
+      aurora(GX_AURORA_LOAD_COPY_SRC);
+    }
+    fifo::write_u32(uint32_t(x));
+    fifo::write_u32(uint32_t(y));
+    fifo::write_u32(uint32_t(w));
+    fifo::write_u32(uint32_t(h));
+  }
+
+  void next_frame() {
+    aurora_end_frame();
+    if (++frames_ % 60 == 0) {
+      std::fprintf(stderr, "frame %u: %u draws, %u texture binds, %u texture copies\n", frames_, draws_, textures_, copies_);
+      draws_ = textures_ = copies_ = 0;
+    }
+    for (const AuroraEvent* e = aurora_update(); e && e->type != AURORA_NONE; ++e) {
+      if (e->type == AURORA_EXIT) {
+        aurora_shutdown();  // joins Aurora's render worker before the process goes away
+        std::_Exit(0);
+      }
+    }
+    aurora_begin_frame();
+  }
+
+  static constexpr uint32_t kSlots = 20;
+  struct Tlut {
+    uint32_t addr = 0, entries = 16;
+  };
+  uint8_t* ram_;
+  uint32_t bp_[0x100] = {};
+  bool pending_tex_[8] = {};
+  Tlut tluts_[kSlots];
+  uint32_t tlut_tmem_[kSlots] = {};
+  uint32_t tlut_count_ = 0;
+  uint32_t frames_ = 0, draws_ = 0, textures_ = 0, copies_ = 0;
+};
+
+}  // namespace
+
+std::unique_ptr<GxSink> start_renderer(uint8_t* ram, int argc, char** argv) {
+  AuroraConfig config{};
+  config.appName = "Path of Radiance (recompiled)";
+  config.emulateXfb = true;
+  config.vsync = true;
+  config.windowWidth = 1280;
+  config.windowHeight = 960;
+  config.logCallback = log_callback;
+  config.logLevel = std::getenv("PPC_AURORA_DEBUG") ? LOG_DEBUG : LOG_WARNING;
+  config.gxProcessingMode = GX_PROCESSING_DRAIN;
+  aurora_initialize(argc, argv, &config);
+  aurora_begin_frame();
+  return std::make_unique<AuroraSink>(ram);
+}

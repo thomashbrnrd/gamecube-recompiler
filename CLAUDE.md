@@ -192,6 +192,12 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
   Rien n'est encore dessiné. `PPC_TRACE_GX=1` affiche chaque commande décodée.
+- Rendu (`runtime/render.cpp`, `ppcrun_native --render`, build avec `-DAURORA_DIR=~/dev/_ext/aurora`) : le flux
+  GX décodé part vers Aurora, qui lit lui-même les registres CP/XF/BP. L'adaptateur ajoute ce qu'un flux
+  matériel ne donne pas : pointeurs vers la RAM émulée pour les tableaux de sommets, textures, palettes et
+  copies ; scissor et viewport débarrassés du biais matériel de 342 ; plage de profondeur ramenée dans
+  [0, 1] (le jeu met near < 0). Une copie vers l'écran termine l'image. **Premier affichage** : l'écran
+  d'avertissement santé et sécurité, correct (palettes comprises), ~17 % d'un cœur à ~117 images/s.
 - Démarrage avec l'ISO : init de l'OS, ARAM, AI, DSP, GX, puis le jeu tourne en boucle de rendu (206
   lectures DVD, deux framebuffers alternés à chaque image, 817 M instructions sur 300 000 accès matériels).
   Natif et interpréteur identiques sur ces 300 000 accès.
@@ -200,5 +206,5 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX. `ppcrecomp spinloops` liste les boucles d'attente.
 Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
-Prochaine étape : le rendu des commandes GX décodées (voir `docs/rendu-natif.md`) pour voir ce que le jeu
-affiche ; puis le microcode audio (AX) en HLE. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
+Prochaine étape : la manette (interface SI, SDL3, DualSense) pour passer l'écran « Press any button » ;
+cadence à 60 images/s (le jeu tourne aujourd'hui sans limite) ; puis le microcode audio (AX) en HLE. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.

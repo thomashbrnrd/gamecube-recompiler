@@ -22,7 +22,7 @@ class Hardware {
   uint64_t read_timebase();
   uint64_t now() const { return now_; }
   uint32_t decrementer() const;
-  const Gx& gx() const { return gx_; }
+  Gx& gx() { return gx_; }
   Dvd& dvd() { return dvd_; }
   void set_decrementer(uint32_t value);
 

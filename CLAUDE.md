@@ -222,10 +222,10 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
 Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
 - Cadence : avec `--render`, chaque trame vidéo attend le temps réel (`Hardware::pace`) → 60 images/s.
-  **Face à Dolphin (90 s, avertissement + vidéo d'intro) : 32 s de CPU contre 44 s**, mais sans son ni carte
-  mémoire chez nous (détails et limites dans `docs/comparaison.md`).
+  **Face à Dolphin, son compris (180 s jusqu'à l'écran-titre en musique) : 66 s de CPU contre 99 s**, soit un
+  tiers de moins (détails, commande Dolphin et limites dans `docs/comparaison.md`).
 Optimisations et améliorations à faire : `docs/optimisations.md` (liste classée, à tenir à jour).
-Prochaine étape : refaire la mesure face à Dolphin avec le son ; la carte mémoire (EXI) ;
+Prochaine étape : la carte mémoire (EXI) ;
 les glyphes PlayStation à la place des icônes GameCube ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 

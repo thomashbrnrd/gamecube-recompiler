@@ -4,8 +4,8 @@ But : la version jouable la plus économe possible sur le M4 (CPU, chaleur, batt
 piste, avec ce qu'elle doit rapporter, ce qu'elle coûte et quand la faire. Mesurer avant et après
 (`docs/comparaison.md`, protocole : 90 s depuis le lancement, temps CPU total du processus).
 
-État au 2026-12-09 : **32 s de CPU sur 90 s, contre 44 s pour Dolphin** au mieux de ses réglages (sans son ni
-carte mémoire chez nous à ce moment-là).
+État au 2026-12-09 : **66 s de CPU sur 180 s, contre 99 s pour Dolphin** au mieux de ses réglages, son compris
+(séquence : avertissement, vidéo, écran-titre en musique).
 
 ## Déjà acquis
 - **Pas d'attente active** : les boucles d'attente du jeu sont repérées à la compilation et l'horloge saute au

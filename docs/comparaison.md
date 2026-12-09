@@ -63,3 +63,20 @@ processus (`ps`). Notre port : `ppcrun_native --render` (code C généré, Auror
 Limites : **pas de son** chez nous (Dolphin émule le DSP, ce qui lui coûte du CPU) ; pas de carte mémoire
 (Dolphin crée la sauvegarde pendant la mesure) ; résolutions internes différentes (Dolphin ×3 en 1920×1080).
 À refaire une fois l'audio en place.
+
+### Avec le son, 180 s (2026-12-09)
+180 s depuis le lancement, sans interaction : avertissement, vidéo d'intro, puis écran-titre **avec sa musique**
+(mixage AX actif). Mesures l'une après l'autre sur le même Mac, `ps` sur le processus.
+Dolphin 2609 : `Dolphin -u <profil neuf> -b -v Metal -C GFX.Settings.InternalResolution=3
+-C Dolphin.Core.PrecisionFrameTiming=False -e <iso>`. Attention : la clé doit être complète
+(`Dolphin.Core.…`) ; avec `Core.PrecisionFrameTiming` elle est ignorée et Dolphin attend activement (183 s de CPU
+sur 180 s).
+
+| Configuration | Temps CPU / 180 s | RAM (fin) |
+|---|---|---|
+| Dolphin, attente active désactivée | 98,7 s | 160 Mo |
+| **Notre port** (son compris) | **66,3 s** | 175 Mo |
+
+Soit **un tiers de CPU en moins que Dolphin** sur la même séquence, son compris. Écarts restants : carte
+mémoire (Dolphin crée la sauvegarde, pas nous), résolution interne (×3 en 1920×1080 chez Dolphin, fenêtre
+1280×960 Retina chez nous).

@@ -11,7 +11,8 @@
 namespace ppc {
 namespace {
 
-constexpr size_t kFunctionsPerFile = 300;
+// About 16 KiB of guest code per file, enough files to keep every core busy.
+constexpr size_t kInstructionsPerFile = 4096;
 
 void put(std::string& out, const char* fmt, ...) {
   char buf[512];
@@ -207,7 +208,7 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
   std::string funcs = "#pragma once\n#include \"ppc_state.h\"\n\n";
   std::string table = "#include \"ppc_runtime.h\"\n#include \"funcs.h\"\n\nconst PPCFuncEntry ppc_gen_functions[] = {\n";
   std::string chunk;
-  size_t in_chunk = 0;
+  size_t in_chunk = 0;  // guest instructions
   auto flush = [&]() {
     if (!in_chunk) return true;
     char name[32];
@@ -223,7 +224,8 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
     put(table, "  {0x%08Xu, f_%08X},\n", start, start);
     FunctionEmitter(dol, an, f, *stats, chunk).run();
     ++stats->functions;
-    if (++in_chunk == kFunctionsPerFile && !flush()) return false;
+    in_chunk += (f.end - f.start) / 4;
+    if (in_chunk >= kInstructionsPerFile && !flush()) return false;
   }
   if (!flush()) return false;
   put(table, "};\nconst size_t ppc_gen_function_count = %zu;\n", an.functions.size());

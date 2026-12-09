@@ -65,24 +65,9 @@ static inline uint8_t* ppc_l2c_ptr(PPCState* s, uint32_t ea, uint32_t size) {
   return off <= PPC_L2C_SIZE - size ? s->l2c + off : 0;
 }
 
-static inline uint32_t ppc_read_slow(PPCState* s, uint32_t ea, int size) {
-  uint8_t* p = ppc_l2c_ptr(s, ea, (uint32_t)size);
-  if (p) {
-    uint32_t v = 0;
-    for (int i = 0; i < size; ++i) v = (v << 8) | p[i];
-    return v;
-  }
-  return s->host && s->host->mmio_read ? s->host->mmio_read(s, ea, size) : 0;
-}
-
-static inline void ppc_write_slow(PPCState* s, uint32_t ea, uint32_t v, int size) {
-  uint8_t* p = ppc_l2c_ptr(s, ea, (uint32_t)size);
-  if (p) {
-    for (int i = size - 1; i >= 0; --i, v >>= 8) p[i] = (uint8_t)v;
-    return;
-  }
-  if (s->host && s->host->mmio_write) s->host->mmio_write(s, ea, v, size);
-}
+/* Locked cache and hardware registers. Out of line: inlining them at every access almost doubles code size. */
+uint32_t ppc_read_slow(PPCState* s, uint32_t ea, int size);
+void ppc_write_slow(PPCState* s, uint32_t ea, uint32_t v, int size);
 
 static inline uint8_t ppc_read8(PPCState* s, uint32_t ea) {
   uint8_t* p = ppc_ram_ptr(s, ea, 1);

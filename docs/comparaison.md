@@ -1,0 +1,31 @@
+# Comparaison avec les recompilateurs existants
+
+Règle : chaque étape du recompilateur est mesurée face à DolRecomp (et à Dolphin quand le jeu tourne),
+**à options égales**, sur des grandeurs comparables. La taille du C généré ne compte pas : nos sémantiques
+sont des fonctions `inline` développées par le compilateur, celles de DolRecomp sont écrites en toutes
+lettres dans le C. Ce qui compte : code machine produit, temps de compilation, vitesse d'exécution.
+
+Protocole de compilation : `clang -c -O2 -w`, 10 compilations en parallèle, MacBook M4. Taille du code machine
+= somme des sections text (`size`) des objets.
+
+## Mesures du 2026-12-09 (GFEP01, DOL entier)
+
+| | DolRecomp `02e27ac` (backend C) | Nôtre `49eab4b` | Nôtre, chemins lents hors ligne + 149 fichiers |
+|---|---|---|---|
+| Traduction | 0,57 s | 0,33 s | 0,33 s |
+| C généré | 150 Mo, 157 fichiers | 21 Mo, 33 fichiers | 22 Mo, 149 fichiers |
+| Compilation (temps réel / CPU) | 51 s / 458 s | 118 s / 463 s | **36 s / 225 s** |
+| Objets | 28 Mo | 52 Mo | 32 Mo |
+| **Code machine** | **21,0 Mo** | **38,9 Mo** | **24,3 Mo** (+16 %) |
+| Vitesse d'exécution | non mesurable (pas de matériel émulé) | idem | idem |
+
+Lecture :
+- En `49eab4b`, `ppc_read_slow` et `ppc_write_slow` étaient recopiés en ligne à chaque accès mémoire. Ils
+  sont désormais dans `ppc/memory.cpp`, et le C est découpé en tranches d'environ 4 096 instructions.
+  La compilation est maintenant 1,4 fois plus rapide que celle de DolRecomp en temps réel et 2 fois plus
+  rapide en CPU.
+- Il reste 16 % de code machine en plus. Notre code fait plus de choses en ligne (paired singles,
+  quantification, flottants) là où DolRecomp appelle son runtime ; ces fonctions du runtime ne sont comptées
+  d'aucun côté. Ce surplus n'est un problème que si la vitesse d'exécution en souffre.
+- La vitesse d'exécution, seule mesure qui compte pour le joueur, reste à faire dès que le jeu dépasse
+  l'attente du DMA ARAM.

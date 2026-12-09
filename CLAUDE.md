@@ -165,7 +165,9 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
 - émetteur C (`ppcrecomp emit <dol> <dir>`) : une fonction C par fonction du jeu, branchements locaux en
   `goto`, `bl` en appel natif, `blr` en `return`, tables de `switch` en `switch`, le reste via `ppc_call`
   (`ppc/dispatch.cpp`, repli sur l'interpréteur pour le code hors DOL comme le vecteur 0xC00). Jeu entier :
-  22 Mo de C en 0,3 s, compilés en 1 min 53 s (`-DPPC_GEN_DIR=…` → `ppcrun_native`). Le natif et
+  21 Mo de C en 0,3 s (`-DPPC_GEN_DIR=…` → `ppcrun_native`). Face à DolRecomp, à options égales, compilation
+  2 fois moins coûteuse en CPU, code machine 16 % plus gros (voir `docs/comparaison.md`, à tenir à jour à
+  chaque étape). Le natif et
   l'interpréteur donnent des traces identiques (accès matériels, registres, RAM) sur tout le démarrage.
   Limite connue : `rfi` est traduit en `return`, les changements de contexte (threads de l'OS) devront
   être gérés par le runtime.

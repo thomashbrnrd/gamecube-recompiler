@@ -1,6 +1,7 @@
 #include "hw.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 namespace {
 
@@ -11,7 +12,10 @@ constexpr uint64_t kTimebaseReadTicks = 100;
 constexpr uint64_t kSafePointTicks = 100;
 
 // PI interrupt cause bits (INTSR / INTMR).
-enum : uint16_t { kPiDsp = 1 << 6, kPiVi = 1 << 8 };
+enum : uint16_t { kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10 };
+
+// PI CPU FIFO: base, end, write pointer (bit 26 is the wrap flag).
+enum : uint32_t { kPiFifoBase = 0x0C, kPiFifoEnd = 0x10, kPiFifoWrite = 0x14 };
 
 // VI display interrupt registers DI0..DI3, high halves: INT status, ENB enable.
 constexpr uint32_t kViDi0 = 0x30;
@@ -27,7 +31,9 @@ uint32_t Hardware::read(uint32_t addr, int size) {
 }
 
 void Hardware::write(uint32_t addr, uint32_t value, int size) {
-  if (size == 4) {
+  if ((addr & 0xFFFFF000) == 0xCC008000) {
+    gather_pipe(value, size);
+  } else if (size == 4) {
     write16(addr, uint16_t(value >> 16));
     write16(addr + 2, uint16_t(value));
   } else if (size == 2) {
@@ -38,6 +44,10 @@ void Hardware::write(uint32_t addr, uint32_t value, int size) {
 uint16_t Hardware::read16(uint32_t addr) {
   const uint32_t off = addr & 0xFFE;
   switch (addr & 0xFFFFF000) {
+    case 0xCC000000:
+      return gx_.read_cp(off);
+    case 0xCC001000:
+      return gx_.read_pe(off);
     case 0xCC002000:
       if (off == 0x2C) {  // current line
         return uint16_t(1 + (now_ - field_start_) * kLinesPerField / kFieldTicks);
@@ -57,6 +67,12 @@ uint16_t Hardware::read16(uint32_t addr) {
 void Hardware::write16(uint32_t addr, uint16_t value) {
   const uint32_t off = addr & 0xFFE;
   switch (addr & 0xFFFFF000) {
+    case 0xCC000000:
+      gx_.write_cp(off, value);
+      break;
+    case 0xCC001000:
+      gx_.write_pe(off, value);
+      break;
     case 0xCC002000:
       if (off < sizeof vi_) vi_[off / 2] = value;
       break;
@@ -72,9 +88,31 @@ void Hardware::write16(uint32_t addr, uint16_t value) {
 uint16_t Hardware::interrupt_cause() const {
   uint16_t cause = 0;
   if (dsp_.interrupt_pending()) cause |= kPiDsp;
+  if (gx_.token_interrupt()) cause |= kPiPeToken;
+  if (gx_.finish_interrupt()) cause |= kPiPeFinish;
   for (uint32_t i = 0; i < 4; ++i)
     if ((vi_[(kViDi0 + 4 * i) / 2] & (kDiInt | kDiEnable)) == (kDiInt | kDiEnable)) cause |= kPiVi;
   return cause;
+}
+
+void Hardware::gather_pipe(uint32_t value, int size) {
+  for (int i = size - 1; i >= 0; --i) {
+    pipe_[pipe_len_++] = uint8_t(value >> (8 * i));
+    if (pipe_len_ == sizeof pipe_) flush_pipe();
+  }
+}
+
+void Hardware::flush_pipe() {
+  pipe_len_ = 0;
+  auto reg32 = [&](uint32_t off) { return uint32_t(pi_[off / 2]) << 16 | pi_[off / 2 + 1]; };
+  const uint32_t base = reg32(kPiFifoBase) & 0x03FFFFE0, end = reg32(kPiFifoEnd) & 0x03FFFFE0;
+  uint32_t write = reg32(kPiFifoWrite);
+  const uint32_t ptr = write & 0x03FFFFE0;
+  if (ptr + sizeof pipe_ <= 0x01800000) std::memcpy(ram_ + ptr, pipe_, sizeof pipe_);
+  write = ptr + sizeof pipe_ >= end ? base | 1u << 26 : (write & (1u << 26)) | (ptr + sizeof pipe_);
+  pi_[kPiFifoWrite / 2] = uint16_t(write >> 16);
+  pi_[kPiFifoWrite / 2 + 1] = uint16_t(write);
+  gx_.fifo_written(pipe_, sizeof pipe_, ptr);
 }
 
 uint64_t Hardware::read_timebase() {

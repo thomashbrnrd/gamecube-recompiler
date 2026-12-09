@@ -1,0 +1,43 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+// Graphics command processor (CP, 0xCC000000) and pixel engine (PE, 0xCC001000), after YAGCD.
+// Commands written through the gather pipe are decoded as soon as they are complete. Nothing is drawn yet:
+// the decoder keeps the state needed to size every command and signals draw sync tokens and draw done.
+class Gx {
+ public:
+  struct Stats {
+    uint64_t commands = 0, draws = 0, vertices = 0, display_lists = 0, unknown = 0;
+  };
+
+  explicit Gx(uint8_t* ram) : ram_(ram) {}
+
+  uint16_t read_cp(uint32_t off) const;
+  void write_cp(uint32_t off, uint16_t value);
+  uint16_t read_pe(uint32_t off) const;
+  void write_pe(uint32_t off, uint16_t value);
+
+  // Bytes the CPU wrote to its FIFO. The command processor reads them only while linked to that FIFO.
+  void fifo_written(const uint8_t* bytes, size_t count, uint32_t addr);
+
+  bool token_interrupt() const;
+  bool finish_interrupt() const;
+  const Stats& stats() const { return stats_; }
+
+ private:
+  // Decodes one command at `p` (at most `n` bytes); returns its size, or 0 if it is not complete yet.
+  size_t command(const uint8_t* p, size_t n);
+  void display_list(uint32_t addr, uint32_t size);
+  void bp_write(uint32_t value);
+  uint32_t vertex_size(uint32_t vat) const;
+
+  uint8_t* ram_;
+  uint16_t cp_[0x40] = {};
+  uint16_t pe_[0x10] = {};
+  uint32_t cp_regs_[0x100] = {};  // LOAD_CP_REG state: vertex descriptor and attribute formats
+  std::vector<uint8_t> pending_;  // FIFO bytes not yet decoded
+  bool desynced_ = false;
+  Stats stats_;
+};

@@ -182,13 +182,18 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
     registre porté d'un tour à l'autre) et après chaque `mtmsr`. Pas de point sûr juste après un `rfi` ;
   - `runtime/hw.cpp` : horloge déterministe (+100 ticks par lecture du timebase et par point sûr `mtmsr`,
     saut au prochain événement dans une boucle d'attente), PI, décrémenteur, interruptions VI par trame.
-- Démarrage : init audio, VI, PI, MI, PE, EXI, réinitialisation DVD, trois threads créés, interruptions VI
-  traitées ; le jeu attend ensuite un jeton du moteur de pixels (registre PE 0xCC00100E) : il faut consommer
-  le FIFO GX. Natif et interpréteur identiques sur 20 000 accès matériels (registres, horloge, RAM).
+- GX (`runtime/gx.cpp`) : canal d'écriture (0xCC008000) vers le FIFO en RAM par rafales de 32 octets, processeur
+  de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
+  d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
+  Rien n'est encore dessiné. `PPC_TRACE_GX=1` affiche chaque commande décodée.
+- Démarrage : init audio, VI, PI, MI, PE, EXI, réinitialisation DVD, quatre threads, init GX (jetons
+  0xFEEB et 0xB00B reçus), réglage du VI (framebuffer) après ~10 s émulées ; le thread principal attend
+  ensuite, en boucle sur `OSYieldThread` (8005D4CC), un drapeau posé par le chargement des fichiers : aucune
+  commande DVD n'est encore émise. Natif et interpréteur identiques sur 30 000 accès matériels.
 - `ppcrun` : `--max-mmio`, `--max-instr` (interpréteur, affiche la pile guest), `--dump-at N` (tous les
   registres) ; le journal contient l'horloge et les exceptions prises ; `PPC_TRACE_CONTEXTS=1` trace les
-  reprises de contexte natives. `ppcrecomp spinloops` liste les boucles d'attente.
+  reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX. `ppcrecomp spinloops` liste les boucles d'attente.
 Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
-Prochaine étape : consommer le FIFO GX (jetons et « draw done » du PE), première brique du rendu natif ;
-puis le lecteur DVD (lecture de l'ISO de l'utilisateur). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
+Prochaine étape : le lecteur DVD (interface DI, lecture de l'ISO de l'utilisateur), puis le rendu des
+commandes GX décodées. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.

@@ -42,3 +42,6 @@ Même parcours déterministe : démarrage jusqu'au 20 000e accès matériel, 249
 
 Pas encore de comparaison avec DolRecomp ni Dolphin : il faut un parcours qu'ils exécutent aussi (le jeu
 au-delà du démarrage).
+
+Après le FIFO GX, jusqu'au 30 000e accès matériel (init GX comprise, 1 559 commandes GX décodées) : interpréteur
+1,71 s, natif 0,37 s de CPU (démarrage compris).

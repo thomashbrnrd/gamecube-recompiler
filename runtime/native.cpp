@@ -146,7 +146,8 @@ extern "C" void ppc_load_context(PPCState* s) {
     if (is_mtmsr(w) && pending_vector(s, false)) fatal("interrupt pending inside OSLoadContext", s->pc);
   }
   auto it = g_resumes.find(ctx);
-  if (std::getenv("PPC_TRACE_CONTEXTS"))
+  static const bool trace = std::getenv("PPC_TRACE_CONTEXTS") != nullptr;  // read once: runs per thread switch
+  if (trace)
     std::fprintf(stderr, "load context %08X srr0 %08X: %s\n", ctx, s->pc,
                  it == g_resumes.end() ? "unknown" : it->second.pc == s->pc ? "resume" : "stale");
   if (it != g_resumes.end() && it->second.pc == s->pc) {

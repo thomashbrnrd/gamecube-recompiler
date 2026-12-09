@@ -48,3 +48,18 @@ Après le FIFO GX, jusqu'au 30 000e accès matériel (init GX comprise, 1 559 co
 
 Avec le lecteur DVD, jusqu'au 300 000e accès matériel (jeu en boucle de rendu, 817 M instructions guest) :
 interpréteur 5,22 s, natif 0,74 s de CPU (7 fois moins).
+
+## Jeu complet face à Dolphin (2026-12-09)
+Même protocole que `docs/essai-dolrecomp.md` : 90 s depuis le lancement, sans interaction, temps CPU total du
+processus (`ps`). Notre port : `ppcrun_native --render` (code C généré, Aurora/Metal, fenêtre 1280×960 sur
+écran Retina, cadence calée sur 60 Hz). Scène : avertissement santé (~60 s) puis vidéo d'intro THP.
+
+| Configuration | Temps CPU / 90 s | RAM (fin) |
+|---|---|---|
+| Dolphin, `PrecisionFrameTiming=False` | 44 s | 140 Mo |
+| DolRecomp + ModernGekko, idem | 62 s | 460 Mo |
+| **Notre port** | **32 s** | 190 Mo |
+
+Limites : **pas de son** chez nous (Dolphin émule le DSP, ce qui lui coûte du CPU) ; pas de carte mémoire
+(Dolphin crée la sauvegarde pendant la mesure) ; résolutions internes différentes (Dolphin ×3 en 1920×1080).
+À refaire une fois l'audio en place.

@@ -1,6 +1,7 @@
 #include "hw.hpp"
 
 #include <algorithm>
+#include <thread>
 #include <cstring>
 
 namespace {
@@ -181,6 +182,19 @@ void Hardware::flush_pipe() {
   gx_.fifo_written(pipe_, sizeof pipe_, ptr);
 }
 
+void Hardware::pace() {
+  using namespace std::chrono;
+  const auto host_now = steady_clock::now();
+  const auto due = host_start_ + nanoseconds((field_start_ - host_start_ticks_) * 1000000000ull / kTicksPerSecond);
+  // Too far behind (loading, a slow frame): restart from here rather than rush to catch up.
+  if (host_start_ticks_ == 0 || host_now - due > milliseconds(100)) {
+    host_start_ = host_now;
+    host_start_ticks_ = field_start_;
+    return;
+  }
+  std::this_thread::sleep_until(due);
+}
+
 uint64_t Hardware::read_timebase() {
   now_ += kTimebaseReadTicks;
   run_events();
@@ -210,6 +224,7 @@ void Hardware::run_events() {
       if (hi & kDiEnable) hi |= kDiInt;
     }
     si_.poll();  // controllers report once per field
+    if (realtime_) pace();
   }
   while (aid_end_ <= now_) {
     dsp_.aid_block_done();

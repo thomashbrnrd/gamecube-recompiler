@@ -216,8 +216,12 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX. `ppcrecomp spinloops` liste les boucles d'attente.
 Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
 tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
-Prochaine étape : cadence à 60 images/s (le jeu tourne aujourd'hui sans limite), puis mesure face à
-Dolphin sur la même scène ; microcode audio (AX) en HLE ; glyphes PlayStation à la place des icônes GameCube. DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
+- Cadence : avec `--render`, chaque trame vidéo attend le temps réel (`Hardware::pace`) → 60 images/s.
+  **Face à Dolphin (90 s, avertissement + vidéo d'intro) : 32 s de CPU contre 44 s**, mais sans son ni carte
+  mémoire chez nous (détails et limites dans `docs/comparaison.md`).
+Prochaine étape : le son (microcode AX en HLE, sortie SDL3) puis refaire la mesure ; la carte mémoire (EXI) ;
+les glyphes PlayStation à la place des icônes GameCube ; profiler le thread principal (~23 % d'un cœur sur
+l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 
 ## Reprendre le travail (mémo de continuité)
 Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 
 #include "dsp.hpp"
@@ -24,6 +25,8 @@ class Hardware {
   uint64_t now() const { return now_; }
   uint32_t decrementer() const;
   Gx& gx() { return gx_; }
+  // Playing: each video field waits for real time to catch up, so the game runs at the console's pace.
+  void set_realtime(bool on) { realtime_ = on; }
   Dvd& dvd() { return dvd_; }
   Si& si() { return si_; }
   void set_decrementer(uint32_t value);
@@ -36,6 +39,7 @@ class Hardware {
   uint16_t read16(uint32_t addr);
   void write16(uint32_t addr, uint16_t value);
   void run_events();
+  void pace();
   uint64_t next_event() const;
   uint64_t decrementer_event() const;
   uint16_t interrupt_cause() const;
@@ -61,6 +65,9 @@ class Hardware {
   bool ai_polled_ = false;
   uint64_t aid_end_ = UINT64_MAX;  // end of the audio DMA block being played  // the sample counter was read since the last safe point
   uint64_t now_ = 0;
+  bool realtime_ = false;
+  std::chrono::steady_clock::time_point host_start_{};
+  uint64_t host_start_ticks_ = 0;
   uint64_t field_start_ = 0;
   uint32_t dec_value_ = 0;
   uint64_t dec_base_ = 0;

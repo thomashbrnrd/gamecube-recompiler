@@ -9,6 +9,7 @@
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/gx/GXCommandList.h>
 #include <dolphin/pad.h>
+#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -281,4 +282,23 @@ void read_controller(uint32_t port, PadInput& pad) {
   pad.c_y = uint8_t(s.substickY + 0x80);
   pad.l = s.triggerLeft;
   pad.r = s.triggerRight;
+}
+
+void play_audio(const int16_t* frames, size_t count, uint32_t rate) {
+  static SDL_AudioStream* stream = nullptr;
+  static uint32_t stream_rate = 0;
+  if (!stream) {
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
+    const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, int(rate)};
+    stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    if (!stream) return;
+    stream_rate = rate;
+    SDL_ResumeAudioStreamDevice(stream);
+  }
+  if (rate != stream_rate) {
+    const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, int(rate)};
+    SDL_SetAudioStreamFormat(stream, &spec, nullptr);
+    stream_rate = rate;
+  }
+  SDL_PutAudioStreamData(stream, frames, int(count * 2 * sizeof(int16_t)));
 }

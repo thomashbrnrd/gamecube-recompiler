@@ -171,15 +171,17 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   `rfi` est traduit en saut indirect vers SRR0 (l'OS s'en sert pour passer en mode réel et changer de
   thread) ; le code hors DOL ou en adresse physique s'exécute dans l'interpréteur.
 - DSP et ARAM (`runtime/dsp.cpp`, d'après YAGCD) : registres, DMA ARAM instantané, courrier `8071FEED` au
-  redémarrage du DSP, protocole d'amorçage du microcode (mails `80F3xxxx`, réponse `DCD10000`). Le
-  microcode audio lui-même n'est pas émulé.
+  redémarrage du DSP, protocole d'amorçage du microcode (mails `80F3xxxx`, réponse `DCD10000`). Microcode
+  AX : chaque liste de commandes (`BABExxxx` puis son adresse) reçoit la réponse `DCD10001`, ce qui fait
+  tourner la boucle audio de 5 ms ; **le mixage des voix AX n'est pas encore fait** (musique, bruitages).
 - DVD (`runtime/dvd.cpp`) : registres DI, lecture (`A8`), identification du lecteur, commandes sans effet ;
   chaque commande se termine 1 ms émulée après son lancement. Au démarrage, comme l'apploader : en-tête du
   disque en 0x80000000, FST en haut de MEM1 (0x80000038/3C, fin de l'arène).
 - Audio (AI, dans `runtime/hw.cpp`) : compteur d'échantillons à 32 ou 48 kHz et son interruption ; une
   boucle d'attente qui lit ce compteur n'avance l'horloge que d'un échantillon. DMA audio (AID) : chaque bloc
-  dure ce qu'il faut pour le jouer en stéréo 16 bits, puis lève AIDINT (le lecteur THP se cale dessus). Le son
-  n'est pas encore produit.
+  dure ce qu'il faut pour le jouer en stéréo 16 bits, puis lève AIDINT (le lecteur THP se cale dessus). Le bit 6
+  de l'AICR choisit 32 kHz (trames AX de 160 échantillons). Avec `--render`, chaque bloc part vers SDL3 : **le
+  son des vidéos THP est joué** (le lecteur THP le mixe lui-même dans le tampon de sortie).
 - Cache verrouillé : DMA entre la RAM et le cache (`DMA_U`/`DMA_L`, instantané), utilisé par le décodeur
   JPEG des vidéos THP.
 - Threads et interruptions (décidé le 2026-12-09 : **fibres + points sûrs**) :
@@ -219,7 +221,8 @@ tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : 
 - Cadence : avec `--render`, chaque trame vidéo attend le temps réel (`Hardware::pace`) → 60 images/s.
   **Face à Dolphin (90 s, avertissement + vidéo d'intro) : 32 s de CPU contre 44 s**, mais sans son ni carte
   mémoire chez nous (détails et limites dans `docs/comparaison.md`).
-Prochaine étape : le son (microcode AX en HLE, sortie SDL3) puis refaire la mesure ; la carte mémoire (EXI) ;
+Optimisations et améliorations à faire : `docs/optimisations.md` (liste classée, à tenir à jour).
+Prochaine étape : le mixage AX en HLE (musique, bruitages) puis refaire la mesure ; la carte mémoire (EXI) ;
 les glyphes PlayStation à la place des icônes GameCube ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 

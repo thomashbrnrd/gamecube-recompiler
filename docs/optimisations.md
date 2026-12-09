@@ -1,0 +1,48 @@
+# Optimisations et améliorations (liste vivante)
+
+But : la version jouable la plus économe possible sur le M4 (CPU, chaleur, batterie). On note ici chaque
+piste, avec ce qu'elle doit rapporter, ce qu'elle coûte et quand la faire. Mesurer avant et après
+(`docs/comparaison.md`, protocole : 90 s depuis le lancement, temps CPU total du processus).
+
+État au 2026-12-09 : **32 s de CPU sur 90 s, contre 44 s pour Dolphin** au mieux de ses réglages (sans son ni
+carte mémoire chez nous à ce moment-là).
+
+## Déjà acquis
+- **Pas d'attente active** : les boucles d'attente du jeu sont repérées à la compilation et l'horloge saute au
+  prochain événement ; la cadence (`Hardware::pace`) dort avec `sleep_until`. Dolphin, par défaut, tourne en
+  boucle entre deux images (`PrecisionFrameTiming`), ce qui lui coûte la moitié de son CPU.
+- **Code compilé à l'avance** par clang `-O2`, fonction par fonction : pas de JIT, pas de cache de blocs à
+  invalider, pas de compteur de cycles mis à jour à chaque bloc (le backend C de DolRecomp le fait).
+- **Rendu natif** : le flux GX va à Aurora (Metal), sans émulation du GPU ni copies EFB émulées pixel à pixel.
+- **Threads** : un changement de thread de l'OS est une bascule de pile native (fibre), pas une
+  ré-interprétation.
+
+## Pistes, par gain attendu
+
+| # | Piste | Gain attendu | Coût | Quand |
+|---|---|---|---|---|
+| 1 | Profil `sample` du thread principal sur une scène de jeu, pour savoir où va le temps | décide de tout le reste | faible | dès qu'on atteint le jeu lui-même |
+| 2 | **Moins d'interpréteur** : `ppc::execute` / `ppc::decode` apparaissent dans les profils. Le code des vecteurs d'exception (0x500, 0x900) et `OSLoadContext` (à chaque changement de thread) sont interprétés. Les traduire (code connu, recopié en RAM au démarrage) ou les traiter en HLE | moyen | moyen | après le profil |
+| 3 | **Registres en variables locales** dans le C généré (CTR, XER, CR, réservation, puis GPR non volatils) au lieu des champs de `PPCState` : clang peut alors les garder en registres. XenonRecomp le propose (`cr_as_local`, `xer_as_local`, `non_volatile_as_local`…), sûr tant que le jeu respecte l'ABI | fort sur le code du jeu | moyen (analyse de vivacité, sorties de fonction) | quand le code du jeu domine le profil |
+| 4 | **Indicateurs paresseux** : ne calculer CR0 / XER[CA] / XER[SO] que s'ils sont lus ensuite (analyse dans l'émetteur) | moyen | moyen | avec la piste 3 |
+| 5 | **Accès mémoire rapides** : aujourd'hui, chaque accès teste la plage et inverse les octets. Une réservation de mémoire virtuelle (`mmap` de 4 Gio, miroirs) supprime les tests ; contraire à la porte WebAssembly (décision de portabilité), donc à garder optionnel | moyen | moyen | à mesurer d'abord |
+| 6 | **Textures** : sans identifiant, Aurora hache le contenu de chaque texture à chaque liaison. Garder un cache par adresse + version, invalidé quand le jeu écrit dans la zone (suivi des écritures ou hachage une fois par image) | moyen côté CPU sur les scènes chargées | moyen | quand les scènes 3D arrivent |
+| 7 | **Rendu sur un autre cœur** : Aurora en `GX_PROCESSING_THREAD` au lieu de `DRAIN`. Libère le thread du jeu ; le CPU total ne baisse pas forcément, mais la latence et la régularité s'améliorent | latence | faible | avec la piste 1 |
+| 8 | **Double copie du FIFO** : nos commandes décodées sont recopiées dans le tampon d'Aurora. Transmettre directement les rafales de 32 octets, ou décoder une seule fois | faible à moyen | moyen | si le profil le montre |
+| 9 | **PGO / LTO** du code généré (clang `-fprofile-instr-generate` sur une partie jouée, puis `-fprofile-instr-use`) | 10 à 20 % habituels sur le code du jeu | faible, mais il faut un parcours de jeu reproductible | plus tard, après les gros gains |
+| 10 | **Mixage audio (AX) en HLE efficace** : décoder ADPCM et mixer en vectoriel (NEON) plutôt qu'échantillon par échantillon | faible à moyen | inclus dans le travail sur l'audio | avec le mixage AX |
+| 11 | **Présentation** : se caler sur l'écran (ProMotion 120 Hz, VRR) plutôt que dormir puis attendre la vsync ; éviter de présenter deux fois la même image | faible (batterie) | faible | après le jeu jouable |
+| 12 | **Compilation au premier lancement** : aujourd'hui 35 s CPU avec clang. Pour le grand public : compiler en parallèle, mettre en cache, ou un backend intégré (piste Cranelift écartée pour l'instant) | confort | fort | avant la distribution |
+
+## Améliorations hors performance (pour mémoire)
+- Glyphes PlayStation à la place des icônes GameCube, selon la manette détectée.
+- Résolution interne et widescreen (Aurora sait le faire).
+- 60 images/s si la logique du jeu le permet.
+
+## Sources consultées
+- XenonRecomp, options de génération de registres locaux : <https://github.com/bitedits/XenonRecomp>,
+  <https://cdn.jsdelivr.net/gh/hedge-dev/XenonRecomp@main/README.md>
+- ReXGlue (dérivé de XenonRecomp) : <https://www.mintlify.com/rexglue/rexglue-sdk/concepts/recompilation>
+- N64Recomp (traduction littérale, registres dans une structure de contexte) : <https://github.com/N64Recomp/N64Recomp>
+- Dynarec de mupen64plus (allocation de registres par vivacité) :
+  <https://sources.debian.org/src/mupen64plus-core/2.6.0-2/doc/new_dynarec.mediawiki>

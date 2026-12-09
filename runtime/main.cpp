@@ -252,6 +252,7 @@ int main(int argc, char** argv) {
     g_run.hw->gx().set_sink(renderer.get());
     g_run.hw->si().set_source(read_controller);
     g_run.hw->set_realtime(true);
+    g_run.hw->set_audio_sink(play_audio);
   }
 #endif
 

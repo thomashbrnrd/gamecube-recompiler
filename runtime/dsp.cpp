@@ -95,6 +95,18 @@ void Dsp::receive_mail(uint32_t mail) {
     boot_command_ = mail;
     return;
   }
+  // AX microcode: 0xBABE0000 | list size, then the list address. The mixing itself is not done yet; the
+  // microcode's "resume" mail tells the AX library the frame is processed, so its 5 ms loop goes on.
+  if ((mail >> 16) == 0xBABE) {
+    ax_list_next_ = true;
+    return;
+  }
+  if (ax_list_next_) {
+    ax_list_next_ = false;
+    send_mail(0xDCD10001);
+    regs_[kCsr / 2] |= kCsrDspInt;
+    return;
+  }
   std::fprintf(stderr, "dsp: mail %08X\n", mail);
 }
 

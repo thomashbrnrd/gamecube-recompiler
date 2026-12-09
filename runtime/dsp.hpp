@@ -23,6 +23,7 @@ class Dsp {
   // Audio DMA towards the AI: length in 32-byte blocks and enable bit at 0x36; each finished block raises AIDINT.
   bool aid_enabled() const { return regs_[0x36 / 2] & 0x8000; }
   uint32_t aid_bytes() const { return (regs_[0x36 / 2] & 0x7FFF) * 32; }
+  uint32_t aid_address() const { return (uint32_t(regs_[0x30 / 2]) << 16 | regs_[0x32 / 2]) & 0x03FFFFE0; }
   void aid_block_done();
 
  private:
@@ -35,4 +36,5 @@ class Dsp {
   uint16_t regs_[0x20] = {};  // 16-bit registers by offset / 2
   uint32_t mail_to_cpu_ = 0;  // bit 31: unread
   uint32_t boot_command_ = 0;  // task boot mail awaiting its value
+  bool ax_list_next_ = false;  // the next mail is the address of an AX command list
 };

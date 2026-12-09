@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 
 #include "dsp.hpp"
 #include "dvd.hpp"
@@ -27,6 +28,9 @@ class Hardware {
   Gx& gx() { return gx_; }
   // Playing: each video field waits for real time to catch up, so the game runs at the console's pace.
   void set_realtime(bool on) { realtime_ = on; }
+  // Receives each audio DMA block as it starts playing: interleaved 16-bit stereo frames at `rate` Hz.
+  using AudioSink = std::function<void(const int16_t* frames, size_t count, uint32_t rate)>;
+  void set_audio_sink(AudioSink sink) { audio_sink_ = std::move(sink); }
   Dvd& dvd() { return dvd_; }
   Si& si() { return si_; }
   void set_decrementer(uint32_t value);
@@ -63,7 +67,9 @@ class Hardware {
   uint32_t ai_base_ = 0;  // sample counter when ai_start_ was taken
   uint64_t ai_start_ = 0;
   bool ai_polled_ = false;
-  uint64_t aid_end_ = UINT64_MAX;  // end of the audio DMA block being played  // the sample counter was read since the last safe point
+  uint64_t aid_end_ = UINT64_MAX;  // end of the audio DMA block being played
+  AudioSink audio_sink_;
+  void aid_block_start();  // the sample counter was read since the last safe point
   uint64_t now_ = 0;
   bool realtime_ = false;
   std::chrono::steady_clock::time_point host_start_{};

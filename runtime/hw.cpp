@@ -97,7 +97,10 @@ void Hardware::write16(uint32_t addr, uint16_t value) {
       dsp_.write16(off, value);
       if (off == 0x36) {
         if (!dsp_.aid_enabled()) aid_end_ = UINT64_MAX;
-        else if (aid_end_ == UINT64_MAX) aid_end_ = now_ + aid_block_ticks();
+        else if (aid_end_ == UINT64_MAX) {
+          aid_end_ = now_ + aid_block_ticks();
+          aid_block_start();
+        }
       }
       break;
     case 0xCC006000:
@@ -135,10 +138,21 @@ uint32_t Hardware::ai_samples() const {
 }
 
 // Time at which the sample counter reaches the interrupt timing register.
-// Stereo 16-bit samples at the DSP rate. To validate: AICR bit 6 taken as 48 kHz, else 32 kHz.
+// Stereo 16-bit samples at the DSP rate: AICR bit 6 selects 32 kHz (AX frames: 160 samples per 5 ms), else 48 kHz.
 uint64_t Hardware::aid_block_ticks() const {
-  const uint64_t rate = ai_[0] & 0x40 ? 48000 : 32000;
+  const uint64_t rate = ai_[0] & 0x40 ? 32000 : 48000;
   return std::max<uint64_t>(dsp_.aid_bytes(), 32) / 4 * kTicksPerSecond / rate;
+}
+
+// The block is read from RAM when it starts, as the DMA latches its address then.
+void Hardware::aid_block_start() {
+  if (!audio_sink_) return;
+  const uint32_t addr = dsp_.aid_address(), bytes = dsp_.aid_bytes();
+  if (!bytes || addr + bytes > PPC_RAM_SIZE) return;
+  int16_t frames[2 * 4096];
+  const uint32_t count = std::min<uint32_t>(bytes / 2, sizeof frames / 2);
+  for (uint32_t i = 0; i < count; ++i) frames[i] = int16_t(ram_[addr + 2 * i] << 8 | ram_[addr + 2 * i + 1]);
+  audio_sink_(frames, count / 2, ai_[0] & 0x40 ? 32000 : 48000);
 }
 
 uint64_t Hardware::ai_event() const {
@@ -229,6 +243,7 @@ void Hardware::run_events() {
   while (aid_end_ <= now_) {
     dsp_.aid_block_done();
     aid_end_ = dsp_.aid_enabled() ? aid_end_ + aid_block_ticks() : UINT64_MAX;
+    if (aid_end_ != UINT64_MAX) aid_block_start();
   }
   dvd_.run(now_);
   si_.run(now_);

@@ -328,6 +328,8 @@ Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso
     jamais une vidéo entrelacée.
   Écran-titre et démos de course (1, 2 et 4 joueurs, circuits variés) corrects depuis la refonte des limites par
   image (voir « Rendu, garde-fous »).
+- **Jouable** : l'utilisateur a fait une course complète à la DualSense (2026-12-10), « tout semble très
+  fonctionnel ».
 - **Manette** : le stick navigue dans les menus ; la croix n'y sert pas, par conception du jeu (vérifié dans le code
   du menu-titre). Adresses, méthode pour nommer les fonctions avec la carte de liaison du disque, et pièges :
   **`docs/GM4P01.md`** (à compléter à chaque trouvaille sur ce jeu).

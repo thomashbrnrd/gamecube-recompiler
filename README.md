@@ -22,7 +22,7 @@ le reste est surtout des données au milieu du code.
 | Fonctions qui atteignent un mot invalide (données probables) | 14 | 15 |
 | Natif identique à l'interpréteur de référence | oui, sur 1,5 M d'accès matériels | oui, sur 300 000 accès matériels |
 | Fidélité instruction par instruction face à Dolphin | pas encore mesurée | pas encore mesurée |
-| État | jouable : image, son, manette, sauvegardes | démarre jusqu'à la vidéo d'ouverture, image et son |
+| État | jouable : image, son, manette, sauvegardes | jouable : course complète à la manette, image et son |
 | CPU face à Dolphin | 33 % contre 47,5 % d'un cœur sur la carte du prologue ; 66 s contre 99 s jusqu'à l'écran-titre | — |
 
 Détails et méthode : `docs/comparaison.md` ; pistes d'optimisation : `docs/optimisations.md`.

@@ -276,6 +276,17 @@ tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : 
 Optimisations et améliorations à faire : `docs/optimisations.md` (liste classée, à tenir à jour).
 `OSLoadContext` est recompilé (son `rfi` final pose seulement PC et MSR) et appelé en natif par
 `ppc_load_context` ; plus d'interpréteur sur les changements de thread.
+Défauts de rendu connus (2026-12-10) :
+- **Corrigé** : carrés bleus ou roses derrière les icônes d'armes. L'atlas d'icônes est lu avec la même palette
+  en RGB5A3 (menus) et en RGB565 (ailleurs) ; Aurora indexe les remplacements sur le contenu, pas sur le format
+  de palette, donc la copie décodée doit l'être en RGB5A3 (`Atlas::tlut_format`).
+- **Ouvert** : pixels magenta aux extrémités des coins du curseur, là où ils recouvrent un personnage (visible
+  aussi avec les icônes d'origine, donc pas lié aux glyphes). Pas d'opération logique (bit 1 du registre BP 0x41
+  à 0 sur toute l'image) ; modes de mélange vus dans l'image : 0x0071 0C, 0x0074 BC/AC, 0x0004 BD/AD ; test
+  alpha 0xF3. Piste suivante : une seconde passe qui dessine la partie cachée du curseur (comparaison de
+  profondeur inversée, couleur de TEV constante), à comparer image par image avec Dolphin.
+Partie jouée (2026-12-10) : prologue en Normal, premier combat contre Boyd gagné, animations de combat 3D,
+phase ennemie, dialogues ; tutoriels quittés par Start → Quit.
 Prochaine étape : petites pistes de `docs/optimisations.md` (2b, 6, 7) ; emballage en `.app` ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 

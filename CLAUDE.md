@@ -292,6 +292,19 @@ phase ennemie, dialogues ; tutoriels quittés par Start → Quit.
 Prochaine étape : petites pistes de `docs/optimisations.md` (2b, 6, 7) ; emballage en `.app` ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 
+## Deuxième jeu : Mario Kart: Double Dash!! (GM4P01, EU), commencé le 2026-12-10
+Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso` ; `build/GM4P01.dol`.
+- Un seul exécutable (pas de `.rel`) ; 13 496 fonctions, 301 tables de saut, 3 sauts indirects non résolus,
+  99,77 % du code couvert ; 60 boucles d'attente.
+- Corrigé pour lui (générique) : la région de la console suit le disque (4e lettre de l'ID), le registre vidéo
+  démarre comme le laisse le menu de la console (affichage allumé dans le format de la région, interruptions
+  d'affichage actives), sinon `VIInit` repasse en NTSC et `VIConfigure` panique (« change mode … forbidden ») ;
+  la SRAM active l'option 60 Hz européenne (EuRGB60). Fire Emblem reste identique (traces, 60 images/s).
+- **Bloqué sur l'audio** : le microcode de JAudio (bibliothèque son des jeux JSystem de Nintendo), chargé à
+  0x8034D4C0 (0x1D20 octets), n'est pas AX. Après l'amorçage (`DCD10000`), le jeu attend un premier message du
+  microcode (`800A1C00` : `DSPCheckMailFromDSP` en boucle). Pistes : réponses minimales (jeu muet), HLE de ce
+  microcode, ou interpréteur DSP générique.
+
 ## Reprendre le travail (mémo de continuité)
 Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de
 l'utilisateur, 2026-12-09), car la conversation peut être supprimée.

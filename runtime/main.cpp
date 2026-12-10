@@ -162,7 +162,6 @@ void boot_globals(uint8_t* ram) {
   put32(ram, 0x24, 1);
   put32(ram, 0x28, PPC_RAM_SIZE);
   put32(ram, 0x2C, 3);  // retail console
-  put32(ram, 0xCC, 1);  // PAL
   put32(ram, 0xF0, PPC_RAM_SIZE);
   put32(ram, 0xF8, 162000000);  // bus clock
   put32(ram, 0xFC, 486000000);  // CPU clock
@@ -177,6 +176,10 @@ bool boot_disc(Dvd& dvd, uint8_t* ram, std::string* error) {
     return false;
   }
   std::memcpy(ram, header, 0x20);
+  // The console's region follows the disc's (fourth letter of its ID): games refuse a video mode of another one.
+  const bool pal = std::strchr("PDFSIXYU", header[3]) != nullptr;
+  put32(ram, 0xCC, pal ? 1 : 0);
+  g_run.hw->set_pal(pal);
   auto be32 = [&](uint32_t off) {
     return uint32_t(header[off]) << 24 | uint32_t(header[off + 1]) << 16 | uint32_t(header[off + 2]) << 8 | header[off + 3];
   };

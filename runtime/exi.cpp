@@ -132,6 +132,7 @@ void MemoryCard::save(uint32_t offset, uint32_t size) {
 }
 
 IplDevice::IplDevice() {
+  sram_[0x11] = 0x40;  // EuRGB60: PAL games that offer 60 Hz use it
   // SRAM checksums cover words 6..9 (sum, and sum of complements); each slot's flash ID checksum is the
   // complement of the byte sum of its (blank) 12-byte ID.
   uint16_t sum = 0, inv = 0;

@@ -37,6 +37,13 @@ class Hardware {
   // Receives each audio DMA block as it starts playing: interleaved 16-bit stereo frames at `rate` Hz.
   using AudioSink = std::function<void(const int16_t* frames, size_t count, uint32_t rate)>;
   void set_audio_sink(AudioSink sink) { audio_sink_ = std::move(sink); }
+  // As the IPL leaves the video interface: display on in the console's format (VIInit keeps it, and an off
+  // display would be reset to NTSC) and both display interrupts enabled.
+  void set_pal(bool pal) {
+    vi_[0x02 / 2] = uint16_t((pal ? 1 << 8 : 0) | 1);
+    vi_[0x30 / 2] = 0x1107;
+    vi_[0x34 / 2] = 0x1001;
+  }
   Dvd& dvd() { return dvd_; }
   Si& si() { return si_; }
   Exi& exi() { return exi_; }

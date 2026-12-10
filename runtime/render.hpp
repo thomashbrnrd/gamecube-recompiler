@@ -17,6 +17,7 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& option
 // While playing (see Settings).
 void set_render_scale(float scale);
 void set_fullscreen(bool on);
+void set_keep_aspect(bool on);
 void set_glyph_mode(Settings::Glyphs mode);
 
 // State of the host controller playing on `port` (SDL3 gamepads through Aurora's PAD module).

@@ -242,7 +242,7 @@ int usage() {
                "                                 default is ~/Library/Application Support/ppcrecomp/<game id>/)\n"
                "              [--control PIPE]   commands while running: press a+start [fields], stick X Y [fields],\n"
                "                                 wait fields, speed N (see runtime/control.hpp)\n"
-               "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen] [--glyphs auto|playstation|original]]\n"
+               "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen] [--stretch] [--glyphs auto|playstation|original]]\n"
                "                                 play in a window: N times faster; N times the original resolution (0 =\n"
                "                                 window pixels). Settings chosen in the menu bar are kept in\n"
                "                                 ~/Library/Application Support/ppcrecomp/settings.ini\n");
@@ -295,6 +295,7 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--window") && i + 1 < argc &&
              std::sscanf(argv[++i], "%ux%u", &render.width, &render.height) == 2) {}
     else if (!std::strcmp(argv[i], "--fullscreen")) render.settings.fullscreen = true;
+    else if (!std::strcmp(argv[i], "--stretch")) render.settings.keep_aspect = false;
     else if (!std::strcmp(argv[i], "--glyphs") && i + 1 < argc) {
       const std::string g = argv[++i];
       render.settings.glyphs = g == "playstation" ? Settings::Glyphs::kPlayStation
@@ -412,6 +413,11 @@ int main(int argc, char** argv) {
                    [path = settings_path](bool on) {
                      set_fullscreen(on);
                      saved.fullscreen = on;
+                     saved.save(path);
+                   },
+                   [path = settings_path](bool on) {
+                     set_keep_aspect(on);
+                     saved.keep_aspect = on;
                      saved.save(path);
                    },
                    [](double factor) {

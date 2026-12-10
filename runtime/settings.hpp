@@ -9,6 +9,7 @@ struct Settings {
 
   float scale = 0;  // times the original resolution; 0 = the window's pixels
   bool fullscreen = false;
+  bool keep_aspect = true;  // 4:3 with black bars, rather than stretched to the window
   Glyphs glyphs = Glyphs::kAuto;
 
   // ~/Library/Application Support/ppcrecomp/settings.ini

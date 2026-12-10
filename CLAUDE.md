@@ -203,7 +203,8 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
   `PPC_TRACE_GX=1` affiche chaque commande décodée.
 - **Barre de menus macOS** (`runtime/menu_mac.mm`) : menu « View » (Resolution : Window Size, Original 640×480,
-  ×1.5 = 960×720 HD, ×2.25 = 1440×1080 Full HD, ×3 = 1920×1440, ×4.5 = 2880×2160 4K ; Full Screen ⌃⌘F) et menu « Game » (Speed ×1/×2/×4 ; Button Icons : Match Controller, PlayStation,
+  ×1.5 = 960×720 HD, ×2.25 = 1440×1080 Full HD, ×3 = 1920×1440, ×4.5 = 2880×2160 4K ; Full Screen ⌃⌘F ;
+  Keep 4:3 Aspect Ratio, activé par défaut : bandes noires plutôt qu'étirement, `--stretch` pour l'inverse) et menu « Game » (Speed ×1/×2/×4 ; Button Icons : Match Controller, PlayStation,
   Original). **Interface en anglais** (décidé le 2026-12-10) ; d'autres langues plus tard, pas prioritaire. Les choix sont gardés dans `~/Library/Application Support/ppcrecomp/settings.ini`
   (`runtime/settings.cpp`), sauf la vitesse ; les options de la ligne de commande passent devant. Le jeu
   passe au premier plan au lancement.

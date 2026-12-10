@@ -10,6 +10,7 @@
 struct MenuActions {
   std::function<void(float)> scale;
   std::function<void(bool)> fullscreen;
+  std::function<void(bool)> keep_aspect;
   std::function<void(double)> speed;
   std::function<void(Settings::Glyphs)> glyphs;
 };

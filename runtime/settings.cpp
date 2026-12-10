@@ -17,6 +17,7 @@ void Settings::load(const std::string& path) {
     const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
     if (key == "scale") scale = std::strtof(value.c_str(), nullptr);
     if (key == "fullscreen") fullscreen = value == "1";
+    if (key == "keep_aspect") keep_aspect = value == "1";
     if (key == "glyphs")
       glyphs = value == "playstation" ? Glyphs::kPlayStation : value == "original" ? Glyphs::kOriginal : Glyphs::kAuto;
   }
@@ -27,6 +28,7 @@ void Settings::save(const std::string& path) const {
   std::ofstream out(path);
   out << "scale=" << scale << "\n"
       << "fullscreen=" << (fullscreen ? 1 : 0) << "\n"
+      << "keep_aspect=" << (keep_aspect ? 1 : 0) << "\n"
       << "glyphs="
       << (glyphs == Glyphs::kPlayStation ? "playstation" : glyphs == Glyphs::kOriginal ? "original" : "auto") << "\n";
 }

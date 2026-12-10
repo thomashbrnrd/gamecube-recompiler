@@ -334,6 +334,13 @@ AuroraSink* g_sink = nullptr;
 
 void set_render_scale(float scale) { VISetFrameBufferScale(scale); }
 
+namespace aurora::window {
+void set_frame_buffer_aspect_fit(bool fit);  // Aurora internal (lib/window.hpp)
+}
+
+// Aurora's VILockAspectRatio is declared but not implemented; its window layer keeps the game's aspect.
+void set_keep_aspect(bool on) { aurora::window::set_frame_buffer_aspect_fit(on); }
+
 void set_fullscreen(bool on) {
   if (g_window) SDL_SetWindowFullscreen(g_window, on);
 }
@@ -361,6 +368,7 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& option
   const std::string title = "ppcrecomp — " + std::string(reinterpret_cast<const char*>(ram), 6);  // game ID
   VISetWindowTitle(title.c_str());
   set_render_scale(options.settings.scale);
+  set_keep_aspect(options.settings.keep_aspect);
   PADInit();
   aurora_begin_frame();
   auto sink = std::make_unique<AuroraSink>(ram);

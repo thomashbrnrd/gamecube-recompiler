@@ -347,6 +347,8 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
   vidéo d'intro démarre.
 - Atteindre les menus sans manette : `--input "$(python3 -c "print(','.join(f'{300+90*k}:0x100' for k in range(80)))")"`
   (A toutes les 1,5 s) ; vérifier le son avec `--wav` puis un spectrogramme ffmpeg.
-- Valider un changement du runtime : `ppcrun` et `ppcrun_native` avec `--max-mmio 300000` (sans `--render`)
-  doivent produire des journaux identiques (`diff`) ; `ctest --test-dir build/cmake`.
+- Valider un changement du runtime : `python3 -m unittest discover -s tests/regression -v` (~15 s ; par jeu dont le
+  disque et le build existent : natif identique à l'interpréteur sur 300 000 accès, son non muet ; `PPC_ISO_<ID>`,
+  `PPC_BUILD_<ID>` pour d'autres chemins ; ajouter un jeu dans `GAMES`) et `ctest --test-dir build/cmake`.
+  Rebuilder `ppcrun` **et** `ppcrun_native` de chaque build avant (un interpréteur périmé fait diverger les traces).
 - Comparer à chaque étape avec DolRecomp / Dolphin à options égales (`docs/comparaison.md`).

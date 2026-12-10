@@ -225,10 +225,13 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   fenêtre, Retina compris), `--window LxH`, `--fullscreen` ; en cours de jeu, commande `scale N` du canal de
   pilotage. Mesuré sur la carte du prologue : le CPU ne change pas (32 à 36 % d'un cœur pour ×1, ×2, ×4 ou
   fenêtre), l'image est nette dès ×2 ; le coût GPU n'est pas mesuré (pas de `powermetrics` sans sudo).
-- Rendu, garde-fous : Aurora copie à chaque tracé toute l'étendue déclarée d'un tableau de sommets indexé (tampon
-  de 8 Mio par image) ; l'adaptateur déclare donc chaque tableau aussi grand que les indices réellement lus
-  (`vertex_layout`, partagé avec le décodeur) et l'agrandit au besoin. Une image sans copie vers l'écran est
-  coupée au-delà de 3 Mio ou 8 000 tracés. Les fonctions recompilées appelées depuis l'interpréteur
+- Rendu, garde-fous : Aurora copie toute l'étendue déclarée d'un tableau de sommets indexé dans un tampon de
+  stockage de 8 Mio par image, au premier tracé qui l'utilise après chaque déclaration ou invalidation du cache de
+  sommets (`0x48`) ; l'adaptateur déclare donc chaque tableau aussi grand que les indices réellement lus
+  (`vertex_layout`, partagé avec le décodeur), l'agrandit au besoin et ne le redéclare pas à la même base avant une
+  invalidation. Les tampons d'Aurora sont fixes (au-delà : `abort`) : l'image est coupée avant (3 Mio de flux, 7 Mio
+  de tableaux comptés, uniformes estimés par tracé d'après `aurora_get_stats`, ~1 Ko par appel réel). Une coupure
+  repart d'un EFB vide : l'ancienne limite de 8 000 tracés vidait les courses de Mario Kart (~6 000 à 22 000 tracés). Les fonctions recompilées appelées depuis l'interpréteur
   (gestionnaires d'interruption) tournent en natif.
 - Rendu (`runtime/render.cpp`, `ppcrun_native --render`, build avec `-DAURORA_DIR=~/dev/_ext/aurora`) : le flux
   GX décodé part vers Aurora, qui lit lui-même les registres CP/XF/BP. L'adaptateur ajoute ce qu'un flux
@@ -318,6 +321,8 @@ Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso
   - **position du faisceau VI** : le compteur de lignes court sur les deux trames d'une image, le compteur
     horizontal dit la demi-ligne ; sinon `VIGetNextField` voit toujours la même trame et le lecteur THP ne démarre
     jamais une vidéo entrelacée.
+  Écran-titre et démos de course (1, 2 et 4 joueurs, circuits variés) corrects depuis la refonte des limites par
+  image (voir « Rendu, garde-fous »). Pas encore joué soi-même : menus, course à la manette.
   Aussi : l'adaptateur applique le masque d'écriture BP (0xFE), comme Aurora. Fire Emblem inchangé (traces, carte).
   Natif et interpréteur identiques sur 300 000 accès.
 ## Reprendre le travail (mémo de continuité)

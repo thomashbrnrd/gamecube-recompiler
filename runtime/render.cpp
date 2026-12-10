@@ -53,6 +53,7 @@ class AuroraSink final : public GxSink {
     }
     // Array bases are physical addresses: Aurora only takes them as host pointers.
     if (op == 0x08) cp_[p[1]] = be32(p + 2);
+    if (op == 0x48) stale_ = ~0u, pushed_ = 0;  // Aurora drops its copies too
     if (op == 0x08 && p[1] >= 0xA0 && p[1] <= 0xAF) {
       cp(p[1], be32(p + 2));
       return;
@@ -67,13 +68,14 @@ class AuroraSink final : public GxSink {
     }
     fifo::write_data(p, uint32_t(size));
     if (depth_replaced) write_viewport(viewport_);
-    // Aurora's per-frame buffers are bounded (5 MiB of vertices): a long stretch without a copy to the display
-    // (loading, fades) is cut into frames that re-present the last image.
+    // Aurora's per-frame buffers are fixed (it aborts past them): a frame about to outgrow them, or a long
+    // stretch without a copy to the display (loading, fades), is cut into frames that re-present the last image.
     frame_bytes_ += size;
-    if (frame_bytes_ > kMaxFrameBytes || frame_draws_ > kMaxFrameDraws) {
+    if (frame_bytes_ > kMaxFrameBytes || frame_storage_ > kMaxFrameStorage ||
+        uint64_t(frame_draws_) * uniform_per_draw_ > kMaxFrameUniforms) {
       if (!split_reported_)
-        std::fprintf(stderr, "render: no display copy for %zu bytes / %u draws, frame split\n", frame_bytes_,
-                     frame_draws_);
+        std::fprintf(stderr, "render: frame split at %zu bytes, %u draws, %zu bytes of arrays\n", frame_bytes_,
+                     frame_draws_, frame_storage_);
       split_reported_ = true;
       next_frame();
       return;
@@ -159,7 +161,6 @@ class AuroraSink final : public GxSink {
       case 1: r = g = b = a = t[0]; break;            // I8 (Z8)
       case 3: a = t[0], r = g = b = t[1]; break;      // IA8 (Z16)
       case 6: a = t[0], r = t[1], g = t[32], b = t[33]; break;  // RGBA8 (Z24X8)
-      default: return false;
     }
     static constexpr uint32_t kWeights[3][4] = {{0, 0, 0, 1}, {1, 0, 0, 256}, {65536, 256, 1, 0}};
     const uint32_t* w = kWeights[std::min<uint32_t>(ztex & 3, 2)];
@@ -192,14 +193,19 @@ class AuroraSink final : public GxSink {
   // Aurora uploads the whole declared extent of an indexed array at each draw that uses it, into an 8 MiB buffer
   // per frame. Vertex arrays (0xA0-0xAB) are therefore declared as large as the draws actually index, growing
   // when needed; matrix arrays (0xAC-0xAF) are read in place, so they get the rest of RAM.
+  // An array set again at the same base keeps its copy in Aurora's storage until the game invalidates the vertex
+  // cache (which it does after rewriting vertex data): re-copying it at every model would fill the buffer.
   void cp(uint8_t reg, uint32_t value) {
     const uint32_t array = reg - 0xA0;
+    if (array < 12 && physical(value) == base_[array] && !(stale_ >> array & 1)) return;
+    stale_ &= ~(1u << array);
     base_[array] = physical(value);
     declared_[array] = array < 12 ? 0 : PPC_RAM_SIZE - base_[array];
     declare(array);
   }
 
   void declare(uint32_t array) {
+    pushed_ &= ~(1u << array);
     aurora(uint16_t(GX_AURORA_LOAD_ARRAYBASE + array));
     fifo::write_u64(reinterpret_cast<uint64_t>(host(base_[array])));
     fifo::write_u32(declared_[array]);
@@ -232,9 +238,13 @@ class AuroraSink final : public GxSink {
       if (!(used >> a & 1)) continue;
       // Stride (0xB0 + array), plus room for the largest element (9 floats: normal, binormal, tangent).
       const uint32_t needed = (max_index[a] + 1) * std::max<uint32_t>(cp_[0xB0 + a] & 0xFF, 1) + 36;
-      if (needed <= declared_[a]) continue;
-      declared_[a] = std::min(std::max(needed, declared_[a] * 2), PPC_RAM_SIZE - base_[a]);
-      declare(a);
+      if (needed > declared_[a]) {
+        declared_[a] = std::min(std::max(needed, declared_[a] * 2), PPC_RAM_SIZE - base_[a]);
+        declare(a);
+      }
+      // Aurora copies a declared array into its storage buffer at the first draw that indexes it.
+      if (!(pushed_ >> a & 1)) frame_storage_ += (declared_[a] + 255) & ~255u;
+      pushed_ |= 1u << a;
     }
   }
 
@@ -343,8 +353,14 @@ class AuroraSink final : public GxSink {
   }
 
   void next_frame() {
+    // Uniforms per draw depend on how Aurora merges draws: twice the recent worst ratio (its statistics lag a
+    // frame or two, so the estimate only decays slowly).
+    if (const AuroraStats* stats = aurora_get_stats(); stats && frame_draws_ > 100)
+      uniform_per_draw_ = std::max<uint64_t>(uniform_per_draw_ * 99 / 100, 2 * stats->lastUniformSize / frame_draws_);
     frame_bytes_ = 0;
+    frame_storage_ = 0;
     frame_draws_ = 0;
+    pushed_ = 0;
     aurora_end_frame();
     glyphs_.update();
     if (++frames_ % 60 == 0) {
@@ -375,10 +391,14 @@ class AuroraSink final : public GxSink {
   Tlut tluts_[kSlots];
   uint32_t tlut_tmem_[kSlots] = {};
   uint32_t tlut_count_ = 0;
-  static constexpr size_t kMaxFrameBytes = 3 << 20;
-  static constexpr uint32_t kMaxFrameDraws = 8000;  // each draw also takes uniforms (24 MiB per frame)
-  size_t frame_bytes_ = 0;
+  static constexpr size_t kMaxFrameBytes = 3 << 20;       // vertices: 5 MiB
+  static constexpr size_t kMaxFrameStorage = 7 << 20;     // indexed arrays: 8 MiB
+  static constexpr uint64_t kMaxFrameUniforms = 20 << 20;  // uniforms: 24 MiB
+  size_t frame_bytes_ = 0, frame_storage_ = 0;
   uint32_t frame_draws_ = 0;
+  uint32_t pushed_ = 0;                 // arrays already in this frame's storage
+  uint32_t stale_ = ~0u;                // arrays to declare again even at the same base
+  uint64_t uniform_per_draw_ = 2560;    // until measured: about 8 000 draws a frame
   bool split_reported_ = false;
   const bool trace_ = std::getenv("PPC_TRACE_TEX") != nullptr;
   uint32_t frames_ = 0, draws_ = 0, textures_ = 0, copies_ = 0;
@@ -483,3 +503,4 @@ void play_audio(const int16_t* frames, size_t count, uint32_t rate) {
   }
   SDL_PutAudioStreamData(stream, frames, int(count * 2 * sizeof(int16_t)));
 }
+

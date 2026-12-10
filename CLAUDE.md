@@ -202,7 +202,8 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
   `PPC_TRACE_GX=1` affiche chaque commande décodée.
-- **Application macOS** : `cmake --build build/cmake --target app` → `build/cmake/ppcrecomp.app` (`tools/make_app.sh` :
+- **Application macOS** : `cmake --build build/cmake --target install-app` l'installe dans `~/Applications`
+  (lancement par double-clic, Launchpad, Spotlight) ; `--target app` → `build/cmake/ppcrecomp.app` seulement (`tools/make_app.sh` :
   `Info.plist`, icône dessinée par `tools/make_icon.swift`, signature ad hoc). Lancée sans argument (double-clic),
   elle joue : le disque vient des réglages (`disc=`) ou d'une fenêtre de choix, le DOL est lu sur le disque
   (`Dol::load_from_disc`, le premier argument DOL est devenu facultatif partout), les erreurs s'affichent dans

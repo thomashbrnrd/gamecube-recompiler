@@ -46,6 +46,10 @@ struct Run {
   const char* dump_ram = nullptr;   // file that receives MEM1 when the run stops (tools/os_threads.py reads it)
   std::unique_ptr<Hardware> hw;
   std::vector<uint8_t> spin_bitmap;  // one bit per word of MEM1
+  struct Step {
+    uint32_t pc, r1, lr;
+  };
+  std::vector<Step> tail;  // last instructions (interpreter, PPC_TRACE_TAIL)
 };
 
 Run g_run;
@@ -71,6 +75,10 @@ uint64_t register_digest(const PPCState* s) {
   return fnv(h, regs, sizeof regs);
 }
 
+#ifdef PPC_NATIVE
+extern "C" void native_print_tail();  // runtime/native.cpp
+#endif
+
 [[noreturn]] void finish(PPCState* s, const char* why) {
   uint64_t h = fnv(register_digest(s), s->spr, sizeof s->spr);
   h = fnv(h, s->ram, PPC_RAM_SIZE);
@@ -84,6 +92,13 @@ uint64_t register_digest(const PPCState* s) {
     std::fprintf(stderr, "%llu instructions interpreted, pc=%08X lr=%08X ctr=%08X\n",
                  (unsigned long long)g_run.interpreted, s->pc, s->lr, s->ctr);
     for (int i = 0; i < 32; ++i) std::fprintf(stderr, "r%-2d %08X%s", i, s->gpr[i], i % 8 == 7 ? "\n" : "  ");
+    for (size_t i = 0; i < g_run.tail.size(); ++i) {
+      const auto& t = g_run.tail[(g_run.interpreted + i) % g_run.tail.size()];
+      if (t.pc) std::fprintf(stderr, "  pc %08X  r1 %08X  lr %08X\n", t.pc, t.r1, t.lr);
+    }
+#ifdef PPC_NATIVE
+    native_print_tail();
+#endif
     std::fprintf(stderr, "guest stack:");
     // EABI frames: back chain at 0(r1), saved LR at 4 of the caller's frame.
     for (uint32_t sp = s->gpr[1], i = 0; sp && ppc_ram_ptr(s, sp, 4) && i < 16; sp = ppc_read32(s, sp), ++i)
@@ -582,7 +597,22 @@ int main(int argc, char** argv) {
     const auto spin_loops = ppc::analyze(*dol).spin_loops;
     set_spin_loops(spin_loops.data(), spin_loops.size());
     bool after_rfi = false;
+    // PPC_WATCH=address: report every instruction that changes that word (finding what overwrites memory).
+    const char* watch_env = std::getenv("PPC_WATCH");
+    const uint32_t watch = watch_env ? uint32_t(std::strtoul(watch_env, nullptr, 16)) : 0;
+    uint32_t watched = watch ? ppc_read32(s.get(), watch) : 0, last_pc = 0;
+    // PPC_TRACE_TAIL=N: the last N instructions (pc, r1, lr) are printed when the run stops.
+    const char* tail_env = std::getenv("PPC_TRACE_TAIL");
+    g_run.tail.resize(tail_env ? std::strtoul(tail_env, nullptr, 0) : 0);
     for (; g_run.interpreted < g_run.max_instr; ++g_run.interpreted) {
+      if (watch && ppc_read32(s.get(), watch) != watched) {
+        const uint32_t now = ppc_read32(s.get(), watch);
+        std::fprintf(stderr, "watch %08X: %08X -> %08X by pc %08X (lr %08X, r1 %08X, mmio %llu)\n", watch, watched,
+                     now, last_pc, s->lr, s->gpr[1], (unsigned long long)g_run.mmio_accesses);
+        watched = now;
+      }
+      last_pc = s->pc;
+      if (!g_run.tail.empty()) g_run.tail[g_run.interpreted % g_run.tail.size()] = {s->pc, s->gpr[1], s->lr};
       if (!after_rfi && is_spin_loop(s->pc)) take_exception(s.get(), true);
       const uint32_t w = ppc_read32(s.get(), s->pc);
       ppc::execute(s.get(), w);

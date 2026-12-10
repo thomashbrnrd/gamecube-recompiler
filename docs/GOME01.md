@@ -51,3 +51,24 @@ atteints. Piste : le retrouver (fichier du disque ou bloc compressé du DOL) et 
   `OSPanic`, ou à un saut vers une adresse invalide).
 - `tools/capture_window.sh sortie.png PID` : capture la fenêtre d'un processus précis (ne pas prendre la partie de
   l'utilisateur en cours).
+
+## Jusqu'au match (2026-12-11)
+Avertissement, logo Camelot, titre, formatage de la carte et création du fichier, choix des personnages, du court
+et des règles : tout s'enchaîne (A toutes les 4 s). Ce qu'il a fallu de plus (générique) :
+- **Recompilateur, sauts sortants** : un saut sans lien hors de la fonction (`bctr` non résolu, branche vers du code
+  inconnu, chute en fin de fonction) est confié à l'interpréteur jusqu'au retour de la fonction. L'adresse d'arrêt
+  donnée était `s->lr`, que le dernier appel interne avait remplacée par sa propre adresse de retour : l'interpréteur
+  rendait la main trop tôt et le code natif repartait dans un état incohérent (ici : appel virtuel vers 0xC00, puis
+  exécution de l'en-tête du disque, `0x30310001` = `addic r1,r17,1`, puis saut en 0x8). Chaque fonction garde
+  désormais le LR de son entrée (`lr0`, `recomp/src/emit_c.cpp`). Trouvé en comparant natif et interpréteur
+  (identiques jusqu'au 898 806ᵉ accès), puis avec `PPC_TRACE_TAIL` (dernières instructions interprétées et appels
+  natifs faits depuis l'interpréteur, affichés à l'arrêt).
+- **Apploader du disque** exécuté au démarrage (comme l'IPL et Dolphin) ; il place la FST et l'arène lui-même. Il
+  appelle `sc` : `rfi` posé en 0x300, 0x800 et 0xC00 avant (le jeu les remplace).
+- **Listes AX** : la taille du courrier `BABExxxx` compte des mots de 16 bits (on n'en lisait que la moitié ; la
+  commande de sortie, à cheval sur la fin, écrivait 640 octets à une adresse lue au-delà de la liste).
+Restes connus : « unsupported cull mode 3 » (Aurora : tout éliminer), une image coupée (7,8 Mo de tableaux) au
+passage d'un écran. Pas encore joué de match ; son non écouté.
+
+Outils ajoutés : `PPC_WATCH=adresse` (interpréteur : chaque instruction qui modifie ce mot), `PPC_TRACE_TAIL=N`
+(interpréteur et natif : dernières instructions à l'arrêt), registres et pile du jeu affichés à tout arrêt.

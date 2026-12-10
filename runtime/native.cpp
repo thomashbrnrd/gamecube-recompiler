@@ -168,7 +168,30 @@ extern "C" void ppc_safepoint(PPCState* s, uint32_t pc, int idle) {
   ppc_call(s, s->npc, pc);
 }
 
+// PPC_TRACE_TAIL=N: the last N interpreted instructions (pc, r1, lr), printed when the run stops.
+namespace {
+struct TailStep {
+  uint32_t pc, r1, lr;
+};
+std::vector<TailStep> g_tail;
+uint64_t g_tail_next = 0;
+}  // namespace
+
+extern "C" void native_print_tail() {
+  for (size_t i = 0; i < g_tail.size(); ++i) {
+    const TailStep& t = g_tail[(g_tail_next + i) % g_tail.size()];
+    if (!t.pc) continue;
+    const char* kind = t.pc & 1 ? "native call" : t.pc & 2 ? "returned to" : "interpreted";
+    std::fprintf(stderr, "  %-12s %08X  r1 %08X  %s %08X\n", kind, t.pc & ~3u, t.r1, t.pc & 2 ? "ctr" : "lr", t.lr);
+  }
+}
+
 extern "C" void ppc_call(PPCState* s, uint32_t target, uint32_t return_pc) {
+  static const bool tail_init = [] {
+    if (const char* n = std::getenv("PPC_TRACE_TAIL")) g_tail.resize(std::strtoul(n, nullptr, 0));
+    return true;
+  }();
+  (void)tail_init;
   g_state = s;
   if (target == ppc_gen_load_context) ppc_load_context(s);
   if (target == ppc_gen_save_context) fatal("OSSaveContext called indirectly", target);
@@ -202,12 +225,15 @@ extern "C" void ppc_call(PPCState* s, uint32_t target, uint32_t return_pc) {
     // Interpreted code (exception vectors, handlers) calling recompiled code runs it natively; its blr returns
     // here, with LR holding where execution continues.
     if (PPCFunc fn = ppc_lookup(s->pc)) {
+      if (!g_tail.empty()) g_tail[g_tail_next++ % g_tail.size()] = {s->pc | 1, s->gpr[1], s->lr};  // native call
       fn(s);
+      if (!g_tail.empty()) g_tail[g_tail_next++ % g_tail.size()] = {s->lr | 2, s->gpr[1], s->ctr};  // its return
       s->pc = s->lr & ~3u;
       after_rfi = false;
       continue;
     }
     const uint32_t w = ppc_read32(s, s->pc);
+    if (!g_tail.empty()) g_tail[g_tail_next++ % g_tail.size()] = {s->pc, s->gpr[1], s->lr};
     ppc::execute(s, w);
     after_rfi = is_rfi(w);
     if (is_mtmsr(w)) {

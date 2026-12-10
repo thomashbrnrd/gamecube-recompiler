@@ -34,6 +34,9 @@ class FunctionEmitter {
   void run() {
     collect_labels();
     put(out_, "void f_%08X(PPCState* s) {\n", f_.start);
+    // Where the function returns to. A jump out of its middle (unresolved bctr, branch to unknown code) is handed
+    // to the interpreter until the function returns there; LR itself may by then hold an inner call's return.
+    put(out_, "  const uint32_t lr0 = s->lr;\n  (void)lr0;\n");
     bool falls_through = true;
     for (uint32_t a = f_.start; a < f_.end; a += 4) {
       const uint32_t w = *dol_.read32(a);
@@ -43,7 +46,7 @@ class FunctionEmitter {
       ++stats_.instructions;
     }
     if (falls_through) {
-      transfer(f_.end, "s->lr");
+      transfer(f_.end, "lr0");
       put(out_, "  return;\n");
     }
     put(out_, "}\n\n");
@@ -81,7 +84,7 @@ class FunctionEmitter {
     if (inside(target)) {
       put(out_, "  goto L_%08X;\n", target);
     } else {
-      transfer(target, "s->lr");
+      transfer(target, "lr0");
       put(out_, "  return;\n");
     }
   }
@@ -163,7 +166,7 @@ class FunctionEmitter {
           put(out_, "  }\n");
         }
         ++stats_.dynamic_transfers;
-        put(out_, "  ppc_call(s, s->ctr & ~3u, s->lr);\n  return;\n");
+        put(out_, "  ppc_call(s, s->ctr & ~3u, lr0);\n  return;\n");
         if (!always) put(out_, "  }\n");
         return !always;
       }

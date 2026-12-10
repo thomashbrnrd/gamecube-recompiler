@@ -37,6 +37,7 @@ void log_callback(AuroraLogLevel level, const char* module, const char* message,
 
 class AuroraSink final : public GxSink {
  public:
+  Glyphs& glyphs() { return glyphs_; }
   explicit AuroraSink(uint8_t* ram) : ram_(ram), glyphs_(std::string(reinterpret_cast<const char*>(ram), 6)) {}
 
   void command(const uint8_t* p, size_t size) override {
@@ -326,7 +327,23 @@ class AuroraSink final : public GxSink {
 
 }  // namespace
 
+namespace {
+SDL_Window* g_window = nullptr;
+AuroraSink* g_sink = nullptr;
+}  // namespace
+
 void set_render_scale(float scale) { VISetFrameBufferScale(scale); }
+
+void set_fullscreen(bool on) {
+  if (g_window) SDL_SetWindowFullscreen(g_window, on);
+}
+
+void set_glyph_mode(Settings::Glyphs mode) {
+  if (g_sink)
+    g_sink->glyphs().set_mode(mode == Settings::Glyphs::kPlayStation ? Glyphs::Mode::kPlayStation
+                              : mode == Settings::Glyphs::kOriginal  ? Glyphs::Mode::kOriginal
+                                                                     : Glyphs::Mode::kAuto);
+}
 
 std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& options, int argc, char** argv) {
   AuroraConfig config{};
@@ -336,17 +353,20 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& option
   config.vsync = true;
   config.windowWidth = options.width;
   config.windowHeight = options.height;
-  config.startFullscreen = options.fullscreen;
+  config.startFullscreen = options.settings.fullscreen;
   config.logCallback = log_callback;
   config.logLevel = std::getenv("PPC_AURORA_DEBUG") ? LOG_DEBUG : LOG_WARNING;
   config.gxProcessingMode = GX_PROCESSING_DRAIN;
-  aurora_initialize(argc, argv, &config);
+  g_window = aurora_initialize(argc, argv, &config).window;
   const std::string title = "ppcrecomp — " + std::string(reinterpret_cast<const char*>(ram), 6);  // game ID
   VISetWindowTitle(title.c_str());
-  set_render_scale(options.scale);
+  set_render_scale(options.settings.scale);
   PADInit();
   aurora_begin_frame();
-  return std::make_unique<AuroraSink>(ram);
+  auto sink = std::make_unique<AuroraSink>(ram);
+  g_sink = sink.get();
+  set_glyph_mode(options.settings.glyphs);
+  return sink;
 }
 
 void read_controller(uint32_t port, PadInput& pad) {

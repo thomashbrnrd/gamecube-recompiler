@@ -4,18 +4,20 @@
 #include <memory>
 
 #include "gx.hpp"
+#include "settings.hpp"
 #include "si.hpp"
 
 // Opens the game window and returns the sink that draws the GX command stream into it.
 struct RenderOptions {
-  float scale = 0;  // times the original resolution; 0 renders at the window's pixel size
+  Settings settings;  // resolution, fullscreen, glyphs
   uint32_t width = 1280, height = 960;
-  bool fullscreen = false;
 };
 std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& options, int argc, char** argv);
 
-// Changes the internal resolution while playing (see RenderOptions::scale).
+// While playing (see Settings).
 void set_render_scale(float scale);
+void set_fullscreen(bool on);
+void set_glyph_mode(Settings::Glyphs mode);
 
 // State of the host controller playing on `port` (SDL3 gamepads through Aurora's PAD module).
 void read_controller(uint32_t port, PadInput& pad);

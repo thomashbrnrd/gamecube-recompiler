@@ -17,6 +17,12 @@ class Glyphs {
                      uint32_t tlut_format);
   // Once per frame: follows controller connections.
   void update();
+  // Automatic (PlayStation glyphs while a PlayStation controller is connected), or forced either way.
+  enum class Mode { kAuto, kPlayStation, kOriginal };
+  void set_mode(Mode mode) {
+    mode_ = mode;
+    frames_ = 0;  // apply at the next frame
+  }
 
   struct Atlas;
 
@@ -29,4 +35,5 @@ class Glyphs {
   uint64_t registration_ = 0;         // Aurora replacement id while active
   bool playstation_shown_ = false;
   uint32_t frames_ = 0;
+  Mode mode_ = Mode::kAuto;
 };

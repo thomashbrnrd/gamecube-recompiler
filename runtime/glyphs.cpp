@@ -227,9 +227,7 @@ void Glyphs::texture_bound(const uint8_t* data, uint32_t width, uint32_t height,
 
 void Glyphs::update() {
   if (!decoded_ || frames_++ % 30) return;  // controller changes are rare: look twice a second
-  // PPC_GLYPHS=playstation or =original overrides detection (tests, personal preference).
-  static const char* force = std::getenv("PPC_GLYPHS");
-  const bool playstation = force ? std::string(force) == "playstation" : playstation_connected();
+  const bool playstation = mode_ == Mode::kAuto ? playstation_connected() : mode_ == Mode::kPlayStation;
   if (playstation != playstation_shown_) apply(playstation);
 }
 

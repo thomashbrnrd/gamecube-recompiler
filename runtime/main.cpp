@@ -19,6 +19,9 @@
 #ifdef PPC_RENDER
 #include "render.hpp"
 #endif
+#ifdef PPC_MENU
+#include "menu.hpp"
+#endif
 
 #ifdef PPC_NATIVE
 extern "C" const PPCFuncEntry ppc_gen_functions[];
@@ -239,8 +242,10 @@ int usage() {
                "                                 default is ~/Library/Application Support/ppcrecomp/<game id>/)\n"
                "              [--control PIPE]   commands while running: press a+start [fields], stick X Y [fields],\n"
                "                                 wait fields, speed N (see runtime/control.hpp)\n"
-               "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen]]   play in a window:\n"
-               "                                 N times faster; N times the original resolution (0 = window pixels)\n");
+               "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen] [--glyphs auto|playstation|original]]\n"
+               "                                 play in a window: N times faster; N times the original resolution (0 =\n"
+               "                                 window pixels). Settings chosen in the menu bar are kept in\n"
+               "                                 ~/Library/Application Support/ppcrecomp/settings.ini\n");
   return 2;
 }
 
@@ -276,6 +281,8 @@ int main(int argc, char** argv) {
 #ifdef PPC_RENDER
   double speed = 1;
   RenderOptions render;
+  const std::string settings_path = Settings::default_path();
+  render.settings.load(settings_path);  // command-line options below take precedence
 #endif
   const char* disc = nullptr;
   for (int i = 2; i < argc; ++i) {
@@ -284,10 +291,16 @@ int main(int argc, char** argv) {
 #ifdef PPC_RENDER
     else if (!std::strcmp(argv[i], "--render")) g_run.quiet = true;
     else if (!std::strcmp(argv[i], "--speed") && i + 1 < argc) speed = std::strtod(argv[++i], nullptr);
-    else if (!std::strcmp(argv[i], "--scale") && i + 1 < argc) render.scale = std::strtof(argv[++i], nullptr);
+    else if (!std::strcmp(argv[i], "--scale") && i + 1 < argc) render.settings.scale = std::strtof(argv[++i], nullptr);
     else if (!std::strcmp(argv[i], "--window") && i + 1 < argc &&
              std::sscanf(argv[++i], "%ux%u", &render.width, &render.height) == 2) {}
-    else if (!std::strcmp(argv[i], "--fullscreen")) render.fullscreen = true;
+    else if (!std::strcmp(argv[i], "--fullscreen")) render.settings.fullscreen = true;
+    else if (!std::strcmp(argv[i], "--glyphs") && i + 1 < argc) {
+      const std::string g = argv[++i];
+      render.settings.glyphs = g == "playstation" ? Settings::Glyphs::kPlayStation
+                               : g == "original"  ? Settings::Glyphs::kOriginal
+                                                  : Settings::Glyphs::kAuto;
+    }
 #endif
     else if (!std::strcmp(argv[i], "--dump-at") && i + 1 < argc) g_run.dump_at = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--max-instr") && i + 1 < argc) g_run.max_instr = std::strtoull(argv[++i], nullptr, 0);
@@ -387,6 +400,30 @@ int main(int argc, char** argv) {
     g_run.hw->set_speed(speed);
     set_playback_speed(speed);
     g_run.hw->set_audio_sink(play_audio);
+#ifdef PPC_MENU
+    // Choices made in the menu bar are kept for the next session (speed excepted).
+    static Settings saved = render.settings;
+    install_menus(saved, speed,
+                  {[path = settings_path](float scale) {
+                     set_render_scale(scale);
+                     saved.scale = scale;
+                     saved.save(path);
+                   },
+                   [path = settings_path](bool on) {
+                     set_fullscreen(on);
+                     saved.fullscreen = on;
+                     saved.save(path);
+                   },
+                   [](double factor) {
+                     g_run.hw->set_speed(factor);
+                     set_playback_speed(factor);
+                   },
+                   [path = settings_path](Settings::Glyphs mode) {
+                     set_glyph_mode(mode);
+                     saved.glyphs = mode;
+                     saved.save(path);
+                   }});
+#endif
   }
 #endif
   if (!sources.empty()) {

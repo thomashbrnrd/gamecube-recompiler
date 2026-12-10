@@ -202,6 +202,11 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
   `PPC_TRACE_GX=1` affiche chaque commande décodée.
+- **Barre de menus macOS** (`runtime/menu_mac.mm`) : menu « Affichage » (résolution : fenêtre, d'origine, ×2,
+  ×3, ×4 ; plein écran ⌃⌘F) et menu « Jeu » (vitesse ×1/×2/×4 ; icônes des boutons : selon la manette,
+  PlayStation, d'origine). Les choix sont gardés dans `~/Library/Application Support/ppcrecomp/settings.ini`
+  (`runtime/settings.cpp`), sauf la vitesse ; les options de la ligne de commande passent devant. Le jeu
+  passe au premier plan au lancement.
 - Résolution : `--scale N` (N fois la résolution d'origine 640×480 ; 0, par défaut, = pixels réels de la
   fenêtre, Retina compris), `--window LxH`, `--fullscreen` ; en cours de jeu, commande `scale N` du canal de
   pilotage. Mesuré sur la carte du prologue : le CPU ne change pas (32 à 36 % d'un cœur pour ×1, ×2, ×4 ou
@@ -238,8 +243,8 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   d'icône dans ce jeu (texte « START »). Mécanisme : l'atlas
   d'icônes du jeu (768×216 C8, repéré par l'empreinte XXH64 qu'utilise Aurora) est décodé depuis la RAM
   émulée, ses cases redessinées par notre code (aucune image copiée), puis enregistré comme remplacement
-  Aurora. Données par jeu (empreintes, cases) dans `kAtlases`. `PPC_GLYPHS=playstation|original` force le
-  choix ; `PPC_DUMP_TEXTURES=1` exporte les textures dans le cache (pour trouver de nouvelles icônes).
+  Aurora. Données par jeu (empreintes, cases) dans `kAtlases`. `--glyphs auto|playstation|original` (ou le
+  menu Jeu) force le choix ; `PPC_DUMP_TEXTURES=1` exporte les textures dans le cache (pour trouver de nouvelles icônes).
   Fenêtre : « ppcrecomp — GFEP01 » (pas de nom de jeu ni de marque).
 - Démarrage avec l'ISO : init de l'OS, ARAM, AI, DSP, GX, puis le jeu tourne en boucle de rendu (206
   lectures DVD, deux framebuffers alternés à chaque image, 817 M instructions sur 300 000 accès matériels).
@@ -254,7 +259,8 @@ tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : 
   **Face à Dolphin, son compris (180 s jusqu'à l'écran-titre en musique) : 66 s de CPU contre 99 s**, soit un
   tiers de moins (détails, commande Dolphin et limites dans `docs/comparaison.md`).
 Optimisations et améliorations à faire : `docs/optimisations.md` (liste classée, à tenir à jour).
-Prochaine étape : réglages dans la barre de menus macOS (proposé, à valider) ; profiler le thread principal (~23 % d'un cœur sur
+Prochaine étape : glyphes dans le texte des dialogues et l'aide de la carte (autres textures que l'atlas) ;
+`OSLoadContext` en natif (docs/optimisations.md, piste 2) ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 
 ## Reprendre le travail (mémo de continuité)

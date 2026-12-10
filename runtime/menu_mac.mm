@@ -1,0 +1,99 @@
+#include "menu.hpp"
+
+#import <AppKit/AppKit.h>
+
+#include <memory>
+#include <vector>
+
+// A menu item runs a C++ action; items of one group are exclusive (one check mark).
+@interface PPCMenuItem : NSMenuItem
+@property(nonatomic) std::shared_ptr<std::function<void()>> handler;
+@property(nonatomic, strong) NSArray<NSMenuItem*>* group;
+@end
+
+@implementation PPCMenuItem
+- (void)run:(id)sender {
+  for (NSMenuItem* item in self.group) item.state = NSControlStateValueOff;
+  if (self.group) self.state = NSControlStateValueOn;
+  else self.state = self.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
+  (*self.handler)();
+}
+@end
+
+namespace {
+
+struct Choice {
+  NSString* title;
+  std::function<void()> action;
+  bool checked;
+};
+
+// Adds exclusive choices to `menu`.
+void add_group(NSMenu* menu, const std::vector<Choice>& choices) {
+  NSMutableArray<NSMenuItem*>* group = [NSMutableArray array];
+  for (const Choice& c : choices) {
+    PPCMenuItem* item = [[PPCMenuItem alloc] initWithTitle:c.title action:@selector(run:) keyEquivalent:@""];
+    item.target = item;
+    item.handler = std::make_shared<std::function<void()>>(c.action);
+    item.state = c.checked ? NSControlStateValueOn : NSControlStateValueOff;
+    [group addObject:item];
+    [menu addItem:item];
+  }
+  for (NSMenuItem* item in group) static_cast<PPCMenuItem*>(item).group = group;
+}
+
+NSMenu* add_menu(NSString* title) {
+  NSMenuItem* holder = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+  NSMenu* menu = [[NSMenu alloc] initWithTitle:title];
+  holder.submenu = menu;
+  NSMenu* bar = NSApp.mainMenu;
+  // Before the Window menu SDL creates, after the application menu.
+  const NSInteger at = bar.numberOfItems > 1 ? bar.numberOfItems - 1 : bar.numberOfItems;
+  [bar insertItem:holder atIndex:at];
+  return menu;
+}
+
+NSMenuItem* header(NSString* title) {
+  NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+  item.enabled = NO;
+  return item;
+}
+
+}  // namespace
+
+void install_menus(const Settings& current, double speed, MenuActions actions) {
+  @autoreleasepool {
+    [NSApp activate];  // a game comes to the front when it starts, menus included
+    NSMenu* display = add_menu(@"Affichage");
+    [display addItem:header(@"Résolution")];
+    std::vector<Choice> scales;
+    const struct {
+      NSString* title;
+      float scale;
+    } kScales[] = {{@"Taille de la fenêtre", 0}, {@"D'origine (640×480)", 1}, {@"×2", 2}, {@"×3", 3}, {@"×4", 4}};
+    for (const auto& s : kScales)
+      scales.push_back({s.title, [a = actions.scale, v = s.scale] { a(v); }, current.scale == s.scale});
+    add_group(display, scales);
+    [display addItem:[NSMenuItem separatorItem]];
+    PPCMenuItem* full = [[PPCMenuItem alloc] initWithTitle:@"Plein écran" action:@selector(run:) keyEquivalent:@"f"];
+    full.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+    full.target = full;
+    full.state = current.fullscreen ? NSControlStateValueOn : NSControlStateValueOff;
+    full.handler = std::make_shared<std::function<void()>>(
+        [a = actions.fullscreen, full] { a(full.state == NSControlStateValueOn); });
+    [display addItem:full];
+
+    NSMenu* game = add_menu(@"Jeu");
+    [game addItem:header(@"Vitesse")];
+    std::vector<Choice> speeds;
+    for (double v : {1.0, 2.0, 4.0})
+      speeds.push_back({[NSString stringWithFormat:@"×%g", v], [a = actions.speed, v] { a(v); }, speed == v});
+    add_group(game, speeds);
+    [game addItem:[NSMenuItem separatorItem]];
+    [game addItem:header(@"Icônes des boutons")];
+    using G = Settings::Glyphs;
+    add_group(game, {{@"Selon la manette", [a = actions.glyphs] { a(G::kAuto); }, current.glyphs == G::kAuto},
+                     {@"PlayStation", [a = actions.glyphs] { a(G::kPlayStation); }, current.glyphs == G::kPlayStation},
+                     {@"D'origine", [a = actions.glyphs] { a(G::kOriginal); }, current.glyphs == G::kOriginal}});
+  }
+}

@@ -70,7 +70,10 @@ void install_menus(const Settings& current, double speed, MenuActions actions) {
     const struct {
       NSString* title;
       float scale;
-    } kScales[] = {{@"Window Size", 0}, {@"Original (640×480)", 1}, {@"×2", 2}, {@"×3", 3}, {@"×4", 4}};
+    } kScales[] = {
+        // The game is 4:3, 640x480: these factors land on the usual heights.
+        {@"Window Size", 0},           {@"Original — 640×480", 1},           {@"×1.5 — 960×720 (HD)", 1.5f},
+        {@"×2.25 — 1440×1080 (Full HD)", 2.25f}, {@"×3 — 1920×1440", 3}, {@"×4.5 — 2880×2160 (4K)", 4.5f}};
     for (const auto& s : kScales)
       scales.push_back({s.title, [a = actions.scale, v = s.scale] { a(v); }, current.scale == s.scale});
     add_group(display, scales);

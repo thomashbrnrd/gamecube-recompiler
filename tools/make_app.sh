@@ -1,8 +1,8 @@
 #!/bin/sh
 # Assembles ppcrecomp.app from a built ppcrun_native (macOS): Info.plist, icon, ad hoc signature.
 # Usage: tools/make_app.sh <path to ppcrun_native> <output directory>
-# The app plays the disc it was translated from; it still uses Homebrew's SDL3 and other libraries, so it runs
-# on this machine, not elsewhere yet.
+# The app plays the disc it was translated from. Homebrew libraries (SDL3, fmt, zstd, abseil) are copied into
+# Contents/Frameworks (tools/bundle_libs.py), so Homebrew is not needed to run it.
 set -e
 binary=${1:?usage: make_app.sh ppcrun_native outdir}
 out=${2:?usage: make_app.sh ppcrun_native outdir}
@@ -43,5 +43,6 @@ cat > "$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
+python3 "$tools/bundle_libs.py" "$app"
 codesign --force --sign - "$app" >/dev/null
 echo "$app"

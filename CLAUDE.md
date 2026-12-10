@@ -206,8 +206,12 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   `Info.plist`, icône dessinée par `tools/make_icon.swift`, signature ad hoc). Lancée sans argument (double-clic),
   elle joue : le disque vient des réglages (`disc=`) ou d'une fenêtre de choix, le DOL est lu sur le disque
   (`Dol::load_from_disc`, le premier argument DOL est devenu facultatif partout), les erreurs s'affichent dans
-  une alerte, et un disque d'un autre jeu est refusé (`ppc_gen_entry`). Limite : dépend des bibliothèques
-  Homebrew (SDL3, fmt, abseil, zstd), donc ne marche que sur cette machine pour l'instant.
+  une alerte, et un disque d'un autre jeu est refusé (`ppc_gen_entry`). Les bibliothèques Homebrew (SDL3, fmt,
+  zstd, 40 d'abseil) sont copiées dans `Contents/Frameworks` par `tools/bundle_libs.py` (références en
+  `@rpath`, signatures ad hoc refaites) : vérifié avec `DYLD_PRINT_LIBRARIES`, rien ne vient de Homebrew ;
+  45 Mo. Avant toute distribution : joindre les licences (SDL3 zlib, fmt MIT, abseil Apache-2.0, zstd BSD,
+  Aurora MIT, Dawn BSD), signature Developer ID et notarisation ; et le code recompilé ne se distribue pas
+  (il est produit chez l'utilisateur, à partir de son disque).
 - **Barre de menus macOS** (`runtime/menu_mac.mm`) : menu « View » (Resolution : Window Size, Original 640×480,
   ×1.5 = 960×720 HD, ×2.25 = 1440×1080 Full HD, ×3 = 1920×1440, ×4.5 = 2880×2160 4K ; Full Screen ⌃⌘F ;
   Keep 4:3 Aspect Ratio, activé par défaut : bandes noires plutôt qu'étirement, `--stretch` pour l'inverse) et menu « Game » (Speed ×1/×2/×4 ; Button Icons : Match Controller, PlayStation,

@@ -36,6 +36,7 @@ class Hardware {
   }
   // Receives each audio DMA block as it starts playing: interleaved 16-bit stereo frames at `rate` Hz.
   using AudioSink = std::function<void(const int16_t* frames, size_t count, uint32_t rate)>;
+  void wait_for_gpu();
   void set_audio_sink(AudioSink sink) { audio_sink_ = std::move(sink); }
   // As the IPL leaves the video interface: display on in the console's format (VIInit keeps it, and an off
   // display would be reset to NTSC) and both display interrupts enabled.

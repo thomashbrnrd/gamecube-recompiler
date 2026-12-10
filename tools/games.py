@@ -20,6 +20,10 @@ GAMES = {
         "iso": ROMS / "Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso",
         "build": ROOT / "build" / "cmake-gm4",
     },
+    "GOME01": {
+        "iso": Path.home() / "roms" / "wii" / "Mario Power Tennis (USA) (Rev 1).nkit.iso",  # GameCube, NKit
+        "build": ROOT / "build" / "cmake-gome",
+    },
 }
 
 

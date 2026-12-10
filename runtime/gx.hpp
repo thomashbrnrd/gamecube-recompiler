@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <vector>
 
 // One vertex attribute as a draw stores it: direct data, or indices into array 0..11 (position, normal, two
@@ -40,10 +41,14 @@ class Gx {
   uint16_t read_pe(uint32_t off) const;
   void write_pe(uint32_t off, uint16_t value);
 
-  // Bytes the CPU wrote to its FIFO. The command processor reads them only while linked to that FIFO.
-  void fifo_written(const uint8_t* bytes, size_t count, uint32_t addr);
+  // Bytes the CPU wrote to its FIFO. The command processor reads them only while linked to that FIFO. Draw done
+  // and tokens they hold take effect at `gpu_done` (emulated time): the GPU is not instant, and games rely on it.
+  void fifo_written(const uint8_t* bytes, size_t count, uint32_t addr, uint64_t gpu_done);
+  uint64_t event() const { return events_.empty() || held() ? UINT64_MAX : events_.front().due; }
+  void run(uint64_t now);
 
   bool token_interrupt() const;
+  bool cp_interrupt() const;
   bool finish_interrupt() const;
   const Stats& stats() const { return stats_; }
   void set_sink(GxSink* sink) { sink_ = sink; }
@@ -53,13 +58,35 @@ class Gx {
   size_t command(const uint8_t* p, size_t n);
   void display_list(uint32_t addr, uint32_t size);
   void bp_write(uint32_t value);
+  uint32_t cp32(uint32_t off) const;
+  void set_cp32(uint32_t off, uint32_t value);
+  uint32_t read_pointer() const;
+  void drain();
   uint32_t vertex_size(uint32_t vat) const;
 
   uint8_t* ram_;
   uint16_t cp_[0x40] = {};
   uint16_t pe_[0x10] = {};
+  // What the GPU signals once it has drawn (token, draw done, FIFO breakpoint), in stream order. They land one at a
+  // time: a token handler writes back the PE control it read, which would also acknowledge a draw done pending
+  // with it (Mario Power Tennis then never sees its frames drawn).
+  enum class Signal { kToken, kTokenInterrupt, kDrawDone, kBreakpoint };
+  struct GpuEvent {
+    uint64_t due;
+    Signal signal;
+    uint16_t token;
+  };
+  static constexpr uint64_t kEventGap = 2000;  // timebase ticks (~50 us) between two signals
+  void signal(Signal what, uint16_t token = 0);
+  bool held() const;
+  std::deque<GpuEvent> events_;
+  bool cp_break_ = false;  // FIFO breakpoint reached
+  uint64_t fifo_done_ = 0;
   uint32_t cp_regs_[0x100] = {};  // LOAD_CP_REG state: vertex descriptor and attribute formats
   std::vector<uint8_t> pending_;  // FIFO bytes not yet decoded
+  static constexpr size_t kChunk = 32;   // the CPU writes the FIFO in 32-byte bursts
+  std::deque<uint32_t> pending_chunks_;  // FIFO address of each burst in `pending_`
+  size_t chunk_offset_ = 0;              // bytes of the first burst already decoded
   bool desynced_ = false;
   GxSink* sink_ = nullptr;
   Stats stats_;

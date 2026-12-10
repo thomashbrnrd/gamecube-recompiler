@@ -1,10 +1,11 @@
 #!/bin/sh
 # Captures the game window (ppcrun_native --render) to a PNG, without the rest of the screen.
-# Usage: tools/capture_window.sh out.png   (needs the Screen Recording permission for the calling app)
+# Usage: tools/capture_window.sh out.png [pid]   (needs the Screen Recording permission for the calling app)
+# Without a pid: the game's own processes; with one: that process's largest window (Dolphin, say).
 set -e
-out=${1:?usage: capture_window.sh out.png}
+out=${1:?usage: capture_window.sh out.png [pid]}
 # The game's processes, whatever the app is called (a game's app takes its title).
-pids=$(pgrep -f 'ppcrun_native|MacOS/ppcrecomp' | tr '\n' ',')
+pids=${2:-$(pgrep -f 'ppcrun_native|MacOS/ppcrecomp' | tr '\n' ',')}
 id=$(PIDS="$pids" swift -e '
 import CoreGraphics
 import Foundation

@@ -42,6 +42,7 @@ struct Run {
   uint64_t max_instr = UINT64_MAX;  // interpreter only
   uint64_t dump_at = UINT64_MAX;    // hardware access at which to print every register
   bool quiet = false;               // no hardware access log, no limit (playing)
+  const char* dump_ram = nullptr;   // file that receives MEM1 when the run stops (tools/os_threads.py reads it)
   std::unique_ptr<Hardware> hw;
   std::vector<uint8_t> spin_bitmap;  // one bit per word of MEM1
 };
@@ -73,6 +74,11 @@ uint64_t register_digest(const PPCState* s) {
   uint64_t h = fnv(register_digest(s), s->spr, sizeof s->spr);
   h = fnv(h, s->ram, PPC_RAM_SIZE);
   std::printf("stop: %s\nstate digest %016llX\n", why, (unsigned long long)h);
+  if (g_run.dump_ram)
+    if (std::FILE* f = std::fopen(g_run.dump_ram, "wb")) {
+      std::fwrite(s->ram, 1, PPC_RAM_SIZE, f);
+      std::fclose(f);
+    }
   if (g_run.interpreted) {
     std::fprintf(stderr, "%llu instructions interpreted, pc=%08X lr=%08X\nguest stack:", (unsigned long long)g_run.interpreted,
                  s->pc, s->lr);
@@ -244,6 +250,7 @@ int usage() {
                "usage: ppcrun [file.dol] --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n"
                "              [--input FIELD:BUTTONS[:FIELDS],...]   scripted presses on port 0 (SDK button bits)\n"
                "              [--wav FILE]   record the audio output (16-bit stereo)\n"
+               "              [--dump-ram FILE]   write MEM1 when the run stops (tools/os_threads.py lists its threads)\n"
                "              [--memcard FILE]   memory card in slot A (created blank if missing; with --render the\n"
                "                                 default is ~/Library/Application Support/ppcrecomp/<game id>/)\n"
                "              [--control PIPE]   commands while running: press a+start [fields], stick X Y [fields],\n"
@@ -331,6 +338,7 @@ int main(int argc, char** argv) {
     }
 #endif
     else if (!std::strcmp(argv[i], "--dump-at") && i + 1 < argc) g_run.dump_at = std::strtoull(argv[++i], nullptr, 0);
+    else if (!std::strcmp(argv[i], "--dump-ram") && i + 1 < argc) g_run.dump_ram = argv[++i];
     else if (!std::strcmp(argv[i], "--max-instr") && i + 1 < argc) g_run.max_instr = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--input") && i + 1 < argc) script = parse_input(argv[++i]);
     else if (!std::strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];

@@ -7,13 +7,16 @@
 namespace {
 
 constexpr uint64_t kFieldTicks = Hardware::kTicksPerSecond / 60;
+// The GPU signals draw done and tokens after it has drawn; 0.5 ms stands for that. Without a delay, a game can take
+// the interrupt before it has queued the frame it waits for (Mario Power Tennis never shows its first frame).
+constexpr uint64_t kGpuLatency = Hardware::kTicksPerSecond / 2000;
 constexpr uint32_t kHalfLinesPerField = 525;  // 60 Hz modes: 525 lines per frame of two fields
 // Without an instruction count, time advances on timebase reads and on interrupt re-enables (every OS call).
 constexpr uint64_t kTimebaseReadTicks = 100;
 constexpr uint64_t kSafePointTicks = 100;
 
 // PI interrupt cause bits (INTSR / INTMR).
-enum : uint16_t { kPiDi = 1 << 2, kPiSi = 1 << 3, kPiExi = 1 << 4, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10 };
+enum : uint16_t { kPiDi = 1 << 2, kPiSi = 1 << 3, kPiExi = 1 << 4, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10, kPiCp = 1 << 11 };
 
 // AI control: playing, 32 kHz stream rate (else 48 kHz), interrupt mask and status, counter reset.
 enum : uint32_t { kAiPlay = 1, kAi32k = 2, kAiIntMask = 4, kAiInt = 8, kAiReset = 0x20 };
@@ -51,12 +54,22 @@ void Hardware::write(uint32_t addr, uint32_t value, int size) {
   }
 }
 
+// The CPU polling the PE token waits for the GPU: the clock jumps to the GPU's next signal, as it does in other
+// busy-wait loops, or the token would never come. Not on other registers: the SDK reads and writes back the PE
+// control, and a draw done landing between the two would be acknowledged before its interrupt is taken.
+void Hardware::wait_for_gpu() {
+  if (gx_.event() == UINT64_MAX) return;
+  now_ = std::max(now_, gx_.event());
+  run_events();
+}
+
 uint16_t Hardware::read16(uint32_t addr) {
   const uint32_t off = addr & 0xFFE;
   switch (addr & 0xFFFFF000) {
     case 0xCC000000:
       return gx_.read_cp(off);
     case 0xCC001000:
+      if (off == 0x0E) wait_for_gpu();  // token: polled until the GPU gets there
       return gx_.read_pe(off);
     case 0xCC002000:
       // Beam position: the line counts through both fields of a frame and the horizontal count says which half
@@ -134,6 +147,7 @@ uint16_t Hardware::interrupt_cause() const {
   if ((ai_[0] & kAiInt) && (ai_[0] & kAiIntMask)) cause |= kPiAi;
   if (dsp_.interrupt_pending()) cause |= kPiDsp;
   if (gx_.token_interrupt()) cause |= kPiPeToken;
+  if (gx_.cp_interrupt()) cause |= kPiCp;
   if (gx_.finish_interrupt()) cause |= kPiPeFinish;
   for (uint32_t i = 0; i < 4; ++i)
     if ((vi_[(kViDi0 + 4 * i) / 2] & (kDiInt | kDiEnable)) == (kDiInt | kDiEnable)) cause |= kPiVi;
@@ -202,7 +216,7 @@ void Hardware::flush_pipe() {
   write = ptr + sizeof pipe_ >= end ? base | 1u << 26 : (write & (1u << 26)) | (ptr + sizeof pipe_);
   pi_[kPiFifoWrite / 2] = uint16_t(write >> 16);
   pi_[kPiFifoWrite / 2 + 1] = uint16_t(write);
-  gx_.fifo_written(pipe_, sizeof pipe_, ptr);
+  gx_.fifo_written(pipe_, sizeof pipe_, ptr, now_ + kGpuLatency);
 }
 
 void Hardware::pace() {
@@ -236,7 +250,7 @@ void Hardware::set_decrementer(uint32_t value) {
 uint64_t Hardware::decrementer_event() const { return dec_armed_ ? dec_base_ + dec_value_ + 1 : UINT64_MAX; }
 
 uint64_t Hardware::next_event() const {
-  return std::min({field_start_ + kFieldTicks, decrementer_event(), dvd_.event(), ai_event(), si_.event(), aid_end_});
+  return std::min({field_start_ + kFieldTicks, gx_.event(), decrementer_event(), dvd_.event(), ai_event(), si_.event(), aid_end_});
 }
 
 void Hardware::run_events() {
@@ -257,6 +271,7 @@ void Hardware::run_events() {
     if (aid_end_ != UINT64_MAX) aid_block_start();
   }
   dvd_.run(now_);
+  gx_.run(now_);
   si_.run(now_);
   if (ai_event() <= now_) ai_[0] |= kAiInt;
   if (decrementer_event() <= now_) {

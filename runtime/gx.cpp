@@ -1,13 +1,19 @@
 #include "gx.hpp"
 
+#include <algorithm>
+
 #include <cstdio>
 #include <cstdlib>
 
 namespace {
 
 // CP registers (16-bit offsets).
-enum : uint32_t { kCpStatus = 0x00, kCpControl = 0x02, kCpFifoEnd = 0x24, kCpDistance = 0x30, kCpWrite = 0x34, kCpRead = 0x38 };
-enum : uint16_t { kCpReadEnable = 0x01, kCpLink = 0x10 };
+enum : uint32_t {
+  kCpStatus = 0x00, kCpControl = 0x02, kCpFifoEnd = 0x24, kCpDistance = 0x30, kCpWrite = 0x34, kCpRead = 0x38,
+  kCpBreakpoint = 0x3C,
+};
+enum : uint16_t { kCpReadEnable = 0x01, kCpBreakEnable = 0x02, kCpLink = 0x10, kCpBreakIntEnable = 0x20 };
+enum : uint16_t { kCpStatusIdle = 0x000C, kCpStatusBreak = 0x0010 };
 
 // PE control: interrupt enables, and status bits that writing 1 clears.
 enum : uint32_t { kPeControl = 0x0A, kPeToken = 0x0E };
@@ -31,13 +37,62 @@ uint32_t color_size(uint32_t format) {
 }  // namespace
 
 uint16_t Gx::read_cp(uint32_t off) const {
-  if (off == kCpStatus) return 0x000C;  // read and command idle: the FIFO is always drained
+  // Read and command idle: the FIFO is always drained.
+  if (off == kCpStatus) return kCpStatusIdle | (cp_break_ ? kCpStatusBreak : 0);
   return off < sizeof cp_ ? cp_[off / 2] : 0;
 }
 
 void Gx::write_cp(uint32_t off, uint16_t value) {
   if (off < sizeof cp_) cp_[off / 2] = value;
+  if (off != kCpControl) return;
+  if (!(value & kCpBreakEnable)) cp_break_ = false;
+  drain();  // reading may have been enabled, or the breakpoint moved
 }
+
+uint32_t Gx::cp32(uint32_t off) const { return (uint32_t(cp_[off / 2 + 1]) << 16 | cp_[off / 2]) & 0x03FFFFE0; }
+
+void Gx::set_cp32(uint32_t off, uint32_t value) {
+  cp_[off / 2] = uint16_t(value);
+  cp_[off / 2 + 1] = uint16_t(value >> 16);
+}
+
+uint32_t Gx::read_pointer() const {
+  return pending_chunks_.empty() ? cp32(kCpWrite) : pending_chunks_.front() + uint32_t(chunk_offset_);
+}
+
+// Decodes what the CPU has written, while reading is enabled and linked, up to the FIFO breakpoint
+// (GXEnableBreakPt): the CP stops there until the breakpoint is moved or disabled. Games use it to learn that the
+// GPU has taken a whole frame (Mario Power Tennis frees its frame buffers from that interrupt, then moves the
+// breakpoint to the end of the next frame, which must not have been read yet).
+void Gx::drain() {
+  const uint16_t control = cp_[kCpControl / 2];
+  if (!(control & kCpReadEnable) || !(control & kCpLink)) return;
+  const bool breaks = control & kCpBreakEnable;
+  const uint32_t at = cp32(kCpBreakpoint);
+  size_t limit = pending_.size();
+  if (breaks)
+    for (size_t k = 0; k < pending_chunks_.size(); ++k)
+      if (pending_chunks_[k] == at && k * kChunk >= chunk_offset_) {
+        limit = k * kChunk - chunk_offset_;
+        break;
+      }
+  size_t done = 0;
+  while (done < limit)
+    if (size_t n = command(pending_.data() + done, limit - done)) done += n;
+    else break;
+  pending_.erase(pending_.begin(), pending_.begin() + done);
+  chunk_offset_ += done;
+  while (!pending_chunks_.empty() && chunk_offset_ >= kChunk) {
+    pending_chunks_.pop_front();
+    chunk_offset_ -= kChunk;
+  }
+  const uint32_t read = read_pointer();
+  set_cp32(kCpRead, read);
+  set_cp32(kCpDistance, uint32_t(pending_.size()));
+  if (breaks && !cp_break_ && read == at) signal(Signal::kBreakpoint);
+}
+
+bool Gx::cp_interrupt() const { return cp_break_ && (cp_[kCpControl / 2] & kCpBreakIntEnable); }
 
 uint16_t Gx::read_pe(uint32_t off) const { return off < sizeof pe_ ? pe_[off / 2] : 0; }
 
@@ -61,22 +116,48 @@ bool Gx::finish_interrupt() const {
   return (c & kPeFinishInt) && (c & kPeFinishEnable);
 }
 
-void Gx::fifo_written(const uint8_t* bytes, size_t count, uint32_t addr) {
-  const uint16_t control = cp_[kCpControl / 2];
-  if (!(control & kCpReadEnable) || !(control & kCpLink)) return;
-  // The CP reads everything the CPU writes at once: its read and write pointers meet after the burst.
+void Gx::signal(Signal what, uint16_t token) {
+  const uint64_t due = events_.empty() ? fifo_done_ : std::max(fifo_done_, events_.back().due + kEventGap);
+  events_.push_back({due, what, token});
+}
+
+// A token or draw done interrupt waits until the previous one has been acknowledged: the SDK's token handler writes
+// back the PE control it read, which acknowledges any draw done already pending (lost frames, Mario Power Tennis).
+bool Gx::held() const {
+  if (events_.empty()) return false;
+  const Signal next = events_.front().signal;
+  if (next != Signal::kTokenInterrupt && next != Signal::kDrawDone) return false;
+  const uint16_t c = pe_[kPeControl / 2];
+  return ((c & kPeTokenInt) && (c & kPeTokenEnable)) || ((c & kPeFinishInt) && (c & kPeFinishEnable));
+}
+
+void Gx::run(uint64_t now) {
+  if (events_.empty() || events_.front().due > now || held()) return;
+  const GpuEvent e = events_.front();
+  events_.pop_front();
+  if (!events_.empty()) events_.front().due = std::max(events_.front().due, now + kEventGap);
+  uint16_t& control = pe_[kPeControl / 2];
+  switch (e.signal) {
+    case Signal::kToken: pe_[kPeToken / 2] = e.token; break;
+    case Signal::kTokenInterrupt: pe_[kPeToken / 2] = e.token, control |= kPeTokenInt; break;
+    case Signal::kDrawDone: control |= kPeFinishInt; break;
+    case Signal::kBreakpoint:
+      // Still there: the game may have moved or disabled it since.
+      if ((cp_[kCpControl / 2] & kCpBreakEnable) && read_pointer() == cp32(kCpBreakpoint)) cp_break_ = true;
+      break;
+  }
+}
+
+void Gx::fifo_written(const uint8_t* bytes, size_t count, uint32_t addr, uint64_t gpu_done) {
+  fifo_done_ = gpu_done;
+  if (!(cp_[kCpControl / 2] & kCpLink)) return;  // the CPU writes to a FIFO the CP does not read
   const uint32_t end = uint32_t(cp_[kCpFifoEnd / 2 + 1]) << 16 | cp_[kCpFifoEnd / 2];
   uint32_t next = addr + uint32_t(count);
-  if (next >= (end & 0x03FFFFE0)) next = uint32_t(cp_[0x20 / 2 + 1]) << 16 | cp_[0x20 / 2];
-  for (uint32_t reg : {kCpWrite, kCpRead}) {
-    cp_[reg / 2] = uint16_t(next);
-    cp_[reg / 2 + 1] = uint16_t(next >> 16);
-  }
-  cp_[kCpDistance / 2] = cp_[kCpDistance / 2 + 1] = 0;
+  if (next >= (end & 0x03FFFFE0)) next = cp32(0x20);
+  set_cp32(kCpWrite, next);
+  pending_chunks_.push_back(addr & 0x03FFFFE0);
   pending_.insert(pending_.end(), bytes, bytes + count);
-  size_t done = 0;
-  while (size_t n = command(pending_.data() + done, pending_.size() - done)) done += n;
-  pending_.erase(pending_.begin(), pending_.begin() + done);
+  drain();
 }
 
 void Gx::display_list(uint32_t addr, uint32_t size) {
@@ -92,15 +173,15 @@ void Gx::display_list(uint32_t addr, uint32_t size) {
 
 void Gx::bp_write(uint32_t value) {
   const uint32_t reg = value >> 24;
-  uint16_t& control = pe_[kPeControl / 2];
   switch (reg) {
     case kBpDrawDone:
-      control |= kPeFinishInt;
+      signal(Signal::kDrawDone);
       break;
     case kBpToken:
+      signal(Signal::kToken, uint16_t(value));
+      break;
     case kBpTokenInt:
-      pe_[kPeToken / 2] = uint16_t(value);
-      if (reg == kBpTokenInt) control |= kPeTokenInt;
+      signal(Signal::kTokenInterrupt, uint16_t(value));
       break;
   }
 }

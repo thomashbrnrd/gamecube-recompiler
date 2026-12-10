@@ -102,10 +102,13 @@ class Analyzer {
         trace_to_fixpoint();
       }
 
+    // Code nothing calls, found between functions. Some games keep data in their text section: a start whose
+    // flow runs into an invalid word is data that happens to decode, and is left out (if it was code after all,
+    // the runtime interprets it).
     for (const auto& s : dol_.sections) {
       if (!s.is_text) continue;
       for (uint32_t a = s.address; a < s.address + s.size; a += 4)
-        if (!covered(a) && is_code(dol_, a)) {
+        if (!covered(a) && is_code(dol_, a) && !trace(a, Origin::gap).hit_invalid) {
           seed(a, Origin::gap);
           trace_to_fixpoint();
         }

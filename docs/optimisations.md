@@ -49,6 +49,18 @@ Carte du prologue, deux fenêtres de 20 s à vitesse normale (l'écart entre mes
 - `f_800B5028`, la fonction du jeu la plus chaude, est son gestionnaire de voix sonores (256 voix, 200 fois
   par seconde) : du vrai travail, pas une attente à endormir.
 
+## Mario Kart, démo de course (2026-12-10)
+Notre port consomme ~40 % d'un cœur sur 120 s de vidéo, titre et démos (dispersion ±5 points entre trois mesures,
+`tools/bench_dolphin.py GM4P01 --only ours`). Presque tout sur le thread principal (`ps -M` : ~30 s sur 110 s), le
+fil de rendu d'Aurora reste léger. Profil `sample` 10 s en démo de course, pas de poste dominant : notre adaptateur
+GX (`AuroraSink::command` 186, `vertex_layout` 58, `Gx::command` 54), le code du jeu (`f_8017CC78` 90,
+`f_800A9774` 65…), `ldexp` (138 avec son stub), `Hardware::write` 75 (chaque mot écrit dans le FIFO GX passe par
+le chemin lent des accès matériels), `memmove` 73. Une course fait ~13 000 tracés GX par image (2 joueurs) :
+Mario Kart est bien plus bavard que Fire Emblem, et le flux est décodé deux fois (chez nous, puis par Aurora).
+- Fait : `ldexp` venait de `psq_l`/`psq_st` (échelle GQR calculée à chaque accès, même pour les flottants qui
+  ne l'utilisent pas) ; remplacé par une puissance de deux écrite dans l'exposant, et seulement pour les types
+  quantifiés. Résultat identique au bit près ; gain non mesurable dans la dispersion.
+
 ## Pistes, par gain attendu
 
 | # | Piste | Gain attendu | Coût | Quand |
@@ -56,6 +68,8 @@ Carte du prologue, deux fenêtres de 20 s à vitesse normale (l'écart entre mes
 | 1 | Profil `sample` du thread principal sur une scène de jeu, pour savoir où va le temps | décide de tout le reste | faible | dès qu'on atteint le jeu lui-même |
 | 2 | **Moins d'interpréteur** (fait pour les gestionnaires et `OSLoadContext`) : restent les vecteurs d'exception 0x500 / 0x900 (code connu, recopié en RAM au démarrage), ~2 % des échantillons | faible | moyen | plus tard |
 | 2b | **Matériel émulé moins bavard** : `Exi::interrupt_pending` parcourt les périphériques à chaque lecture de la cause d'interruption ; `host_spr_written` à chaque écriture de SPR. `gettimeofday` vient d'Aurora : son fil de rendu attend sa file avec un délai de 1 ms (`IdlePumpInterval`, `render_worker.cpp`) et se réveille 1 000 fois par seconde pour rien (~6 % des échantillons actifs) ; à proposer en amont (attente sans délai). Fait : plus de `printf` par exception en jeu (~5 % des échantillons actifs, 33,5 % → ~32 % d'un cœur, dans le bruit de mesure) | faible à moyen | faible | prochaine petite piste |
+| 2c | **Chemin rapide pour le FIFO GX** : les écritures à `0xCC008000` (des dizaines de milliers par image chez Mario Kart) passent par `ppc_write_slow` → `Hardware::write` → `Gx`. Les reconnaître dans le code généré (adresse constante après `lis r?,0xCC01`) ou en tête du chemin lent, et ajouter directement au tampon | moyen sur les jeux bavards en GX | faible à moyen | prochaine piste Mario Kart |
+| 2d | **Un seul décodage du flux GX** : notre décodeur (`Gx::command`) et l'adaptateur (`vertex_layout` par tracé) lisent chaque commande, puis Aurora la relit. Mémoriser la taille de sommet par format (invalidée sur écriture CP) plutôt que la recalculer à chaque tracé | moyen | faible | avec 2c |
 | 3 | **Registres en variables locales** dans le C généré (CTR, XER, CR, réservation, puis GPR non volatils) au lieu des champs de `PPCState` : clang peut alors les garder en registres. XenonRecomp le propose (`cr_as_local`, `xer_as_local`, `non_volatile_as_local`…), sûr tant que le jeu respecte l'ABI | fort sur le code du jeu | moyen (analyse de vivacité, sorties de fonction) | quand le code du jeu domine le profil |
 | 4 | **Indicateurs paresseux** : ne calculer CR0 / XER[CA] / XER[SO] que s'ils sont lus ensuite (analyse dans l'émetteur) | moyen | moyen | avec la piste 3 |
 | 5 | **Accès mémoire rapides** : aujourd'hui, chaque accès teste la plage et inverse les octets. Une réservation de mémoire virtuelle (`mmap` de 4 Gio, miroirs) supprime les tests ; contraire à la porte WebAssembly (décision de portabilité), donc à garder optionnel | moyen | moyen | à mesurer d'abord |

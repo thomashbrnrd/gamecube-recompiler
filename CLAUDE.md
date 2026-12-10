@@ -341,6 +341,13 @@ Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso
   **`docs/GM4P01.md`** (à compléter à chaque trouvaille sur ce jeu).
   Aussi : l'adaptateur applique le masque d'écriture BP (0xFE), comme Aurora. Fire Emblem inchangé (traces, carte).
   Natif et interpréteur identiques sur 300 000 accès.
+## Troisième jeu : Mario Power Tennis (GOME01, USA, NKit), commencé le 2026-12-10
+Dump : `~/roms/wii/Mario Power Tennis (USA) (Rev 1).nkit.iso` (version GameCube au format NKit, lisible comme un
+ISO brut) ; `build/GOME01.dol` ; build `build/cmake-gome` (`-DPPC_DISC=…`). Écran-titre atteint ; détails,
+adresses, blocages résolus et outils : **`docs/GOME01.md`**. Corrections génériques qu'il a demandées : départs
+de « trous » rejetés s'ils tombent sur du code invalide (données dans la section de code), point d'arrêt du FIFO GX
+avec arrêt de la lecture, latence du GPU et signaux PE livrés un par un.
+
 ## Reprendre le travail (mémo de continuité)
 Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de
 l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
@@ -368,6 +375,8 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
   vidéo d'intro démarre.
 - Atteindre les menus sans manette : `--input "$(python3 -c "print(','.join(f'{300+90*k}:0x100' for k in range(80)))")"`
   (A toutes les 1,5 s) ; vérifier le son avec `--wav` puis un spectrogramme ffmpeg.
+- Déboguer un jeu bloqué : `--dump-ram` + `tools/os_threads.py` (threads, files attendues, piles), puis
+  désassembler (`tools/ppc_dis.py <dol> début fin`) ; voir `docs/GOME01.md`.
 - Valider un changement du runtime : `python3 -m unittest discover -s tests/regression -v` (~15 s ; par jeu dont le
   disque et le build existent : natif identique à l'interpréteur sur 300 000 accès, son non muet ; `PPC_ISO_<ID>`,
   `PPC_BUILD_<ID>` pour d'autres chemins ; ajouter un jeu dans `GAMES`) et `ctest --test-dir build/cmake`.

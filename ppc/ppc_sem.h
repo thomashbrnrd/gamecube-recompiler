@@ -5,6 +5,7 @@
 #pragma once
 
 #include <math.h>
+#include <string.h>
 
 #include "ppc_insn.h"
 #include "ppc_state.h"
@@ -788,8 +789,17 @@ PPC_SEM void ppc_op_mcrfs(PPCState* s, uint32_t w) {
 /* ---- paired singles ---- */
 
 /* GQR: load scale bits 29-24, load type 18-16, store scale 13-8, store type 2-0 (LSB numbering). */
+/* 2^e for the GQR's 6-bit signed scales, built in the exponent: exact, and no libm call on every psq. */
+PPC_SEM double ppc_pow2(int32_t e) {
+  uint64_t bits = (uint64_t)(1023 + e) << 52;
+  double d;
+  memcpy(&d, &bits, sizeof d);
+  return d;
+}
+
 PPC_SEM double ppc_dequantize(PPCState* s, uint32_t ea, uint32_t type, uint32_t scale) {
-  double m = ldexp(1.0, -(int32_t)((int8_t)(scale << 2) >> 2));
+  if (type < 4) return ppc_load_single(s, ea);
+  double m = ppc_pow2(-(int32_t)((int8_t)(scale << 2) >> 2));
   switch (type) {
     case 4: return (double)ppc_read8(s, ea) * m;
     case 5: return (double)ppc_read16(s, ea) * m;
@@ -804,7 +814,11 @@ PPC_SEM uint32_t ppc_quant_size(uint32_t type) { return type == 4 || type == 6 ?
 PPC_SEM double ppc_clamp(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 PPC_SEM void ppc_quantize(PPCState* s, uint32_t ea, double v, uint32_t type, uint32_t scale) {
-  double m = ldexp(1.0, (int32_t)((int8_t)(scale << 2) >> 2));
+  if (type < 4) {
+    ppc_store_single(s, ea, v);
+    return;
+  }
+  double m = ppc_pow2((int32_t)((int8_t)(scale << 2) >> 2));
   switch (type) {
     case 4: ppc_write8(s, ea, (uint8_t)ppc_clamp(v * m, 0.0, 255.0)); break;
     case 5: ppc_write16(s, ea, (uint16_t)ppc_clamp(v * m, 0.0, 65535.0)); break;

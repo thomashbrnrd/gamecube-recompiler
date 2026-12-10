@@ -80,3 +80,17 @@ sur 180 s).
 Soit **un tiers de CPU en moins que Dolphin** sur la même séquence, son compris. Écarts restants : carte
 mémoire (Dolphin crée la sauvegarde, pas nous), résolution interne (×3 en 1920×1080 chez Dolphin, fenêtre
 1280×960 Retina chez nous).
+
+### Scène de jeu : carte du prologue (2026-12-10)
+Même partie suspendue des deux côtés (carte de test `prologue-suspended.raw`, copiée en `MemoryCardA.EUR.raw` et
+`-C Dolphin.Core.SlotA=1 -C Dolphin.Core.MemcardAPath=…` pour Dolphin, qui la lit sans difficulté), curseur
+immobile sur la carte, son actif, 60 images/s. Deux fenêtres de 20 s, temps CPU du processus (`ps`).
+Dolphin 2609 : résolution interne ×3, `Dolphin.Core.PrecisionFrameTiming=False`. Notre port : fenêtre
+1280×960 Retina (rendu 2560×1920), après les optimisations du 2026-12-10.
+
+| Configuration | CPU (moyenne des deux fenêtres) | RAM |
+|---|---|---|
+| Dolphin | **47,5 %** d'un cœur (9,4 s et 9,6 s sur 20 s) | 140 Mo |
+| Notre port | **33,5 %** d'un cœur (6,7 s et 6,7 s sur 20 s) | 175 Mo |
+
+Environ **30 % de CPU en moins** que Dolphin sur une vraie scène de jeu, à résolution de rendu plus élevée.

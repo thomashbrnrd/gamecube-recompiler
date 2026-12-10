@@ -21,6 +21,9 @@ if(PPC_GEN_DIR)
       set_source_files_properties(menu_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
       target_link_libraries(ppcrun_native PRIVATE "-framework AppKit")
       target_compile_definitions(ppcrun_native PRIVATE PPC_MENU)
+      # `cmake --build build/cmake --target app` writes build/cmake/ppcrecomp.app.
+      add_custom_target(app COMMAND ${CMAKE_SOURCE_DIR}/tools/make_app.sh $<TARGET_FILE:ppcrun_native>
+                                    ${CMAKE_BINARY_DIR} DEPENDS ppcrun_native VERBATIM)
     endif()
     target_compile_definitions(ppcrun_native PRIVATE PPC_RENDER)
     target_include_directories(ppcrun_native PRIVATE ${AURORA_DIR}/lib)

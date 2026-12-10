@@ -107,3 +107,26 @@ void install_menus(const Settings& current, double speed, MenuActions actions) {
                      {@"Original", [a = actions.glyphs] { a(G::kOriginal); }, current.glyphs == G::kOriginal}});
   }
 }
+
+std::string choose_disc() {
+  @autoreleasepool {
+    [NSApplication sharedApplication];
+    [NSApp activate];
+    NSOpenPanel* panel = [NSOpenPanel openPanel];
+    panel.message = @"Choose your game disc image (.iso)";
+    panel.canChooseDirectories = NO;
+    panel.allowsMultipleSelection = NO;
+    if ([panel runModal] != NSModalResponseOK) return {};
+    return panel.URL.path.UTF8String;
+  }
+}
+
+void show_error(const std::string& message) {
+  @autoreleasepool {
+    [NSApplication sharedApplication];
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = @"ppcrecomp";
+    alert.informativeText = [NSString stringWithUTF8String:message.c_str()];
+    [alert runModal];
+  }
+}

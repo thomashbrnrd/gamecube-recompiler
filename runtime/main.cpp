@@ -28,6 +28,7 @@ extern "C" const PPCFuncEntry ppc_gen_functions[];
 extern "C" const size_t ppc_gen_function_count;
 extern "C" const uint32_t ppc_gen_spin_loops[];
 extern "C" const size_t ppc_gen_spin_loop_count;
+extern "C" const uint32_t ppc_gen_entry;
 #endif
 
 namespace {
@@ -235,7 +236,7 @@ struct Wav {
 
 int usage() {
   std::fprintf(stderr,
-               "usage: ppcrun <file.dol> --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n"
+               "usage: ppcrun [file.dol] --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n"
                "              [--input FIELD:BUTTONS[:FIELDS],...]   scripted presses on port 0 (SDK button bits)\n"
                "              [--wav FILE]   record the audio output (16-bit stereo)\n"
                "              [--memcard FILE]   memory card in slot A (created blank if missing; with --render the\n"
@@ -268,8 +269,25 @@ bool is_spin_loop(uint32_t pc) {
   return w < g_run.spin_bitmap.size() * 8 && (g_run.spin_bitmap[w >> 3] >> (w & 7)) & 1;
 }
 
+// Errors go to the terminal, or to an alert when the app was opened from the Finder.
+int fail(bool app, const std::string& message) {
+#ifdef PPC_MENU
+  if (app) show_error(message);
+#else
+  (void)app;
+#endif
+  std::fprintf(stderr, "error: %s\n", message.c_str());
+  return 1;
+}
+
 int main(int argc, char** argv) {
-  if (argc < 2) return usage();
+  // The DOL is optional (read from the disc otherwise). Launched with no arguments, as an app is, the game is
+  // played: the disc comes from the settings, or is asked for. macOS may add a -psn_ argument.
+  int first = 1;
+  const char* dol_path = nullptr;
+  if (argc > 1 && argv[1][0] != '-') dol_path = argv[first++];
+  bool app = true;
+  for (int i = 1; i < argc; ++i) app = app && !std::strncmp(argv[i], "-psn_", 5);
   bool interp = true;
 #ifdef PPC_NATIVE
   interp = false;
@@ -285,7 +303,8 @@ int main(int argc, char** argv) {
   render.settings.load(settings_path);  // command-line options below take precedence
 #endif
   const char* disc = nullptr;
-  for (int i = 2; i < argc; ++i) {
+  for (int i = first; i < argc; ++i) {
+    if (!std::strncmp(argv[i], "-psn_", 5)) continue;
     if (!std::strcmp(argv[i], "--interp")) interp = true;
     else if (!std::strcmp(argv[i], "--disc") && i + 1 < argc) disc = argv[++i];
 #ifdef PPC_RENDER
@@ -313,12 +332,30 @@ int main(int argc, char** argv) {
     else return usage();
   }
 
-  std::string error;
-  auto dol = ppc::Dol::load(argv[1], &error);
-  if (!dol) {
-    std::fprintf(stderr, "error: %s\n", error.c_str());
-    return 1;
+#ifdef PPC_RENDER
+  if (app) {
+    g_run.quiet = true;
+    if (render.settings.disc.empty() || !std::filesystem::exists(render.settings.disc)) {
+#ifdef PPC_MENU
+      render.settings.disc = choose_disc();
+#endif
+      if (render.settings.disc.empty()) return 0;
+      Settings saved;
+      saved.load(settings_path);
+      saved.disc = render.settings.disc;
+      saved.save(settings_path);
+    }
+    disc = render.settings.disc.c_str();
   }
+#endif
+  if (!disc) return usage();
+  std::string error;
+  auto dol = dol_path ? ppc::Dol::load(dol_path, &error) : ppc::Dol::load_from_disc(disc, &error);
+  if (!dol) return fail(app, error);
+#ifdef PPC_NATIVE
+  if (dol->entry != ppc_gen_entry)
+    return fail(app, "This build was translated from another game's disc; choose that disc instead.");
+#endif
   auto ram = std::make_unique<uint8_t[]>(PPC_RAM_SIZE);
   auto l2c = std::make_unique<uint8_t[]>(PPC_L2C_SIZE);
   std::memset(ram.get(), 0, PPC_RAM_SIZE);
@@ -326,7 +363,6 @@ int main(int argc, char** argv) {
   for (const auto& sec : dol->sections) std::memcpy(ram.get() + (sec.address & 0x3FFFFFFF), sec.bytes.data(), sec.bytes.size());
   boot_globals(ram.get());
   g_run.hw = std::make_unique<Hardware>(ram.get());
-  if (!disc) return usage();
   if (wav_path) {
     static Wav wav;
     if (!wav.open(wav_path)) {
@@ -369,10 +405,7 @@ int main(int argc, char** argv) {
       if (port == 0) control.apply(pad);
     });
   }
-  if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram.get(), &error)) {
-    std::fprintf(stderr, "error: %s\n", error.c_str());
-    return 1;
-  }
+  if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram.get(), &error)) return fail(app, error);
   // Playing without --memcard: slot A holds a card kept in the user's data, one per game.
   std::string default_card;
 #ifdef PPC_RENDER

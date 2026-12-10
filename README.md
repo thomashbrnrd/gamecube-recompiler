@@ -24,7 +24,8 @@ build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc <game.iso>  # recompil
 ctest --test-dir build/cmake                              # semantics tests
 # Rendering with Aurora (MIT, checkout outside the repository):
 cmake -S . -B build/cmake -DAURORA_DIR=<aurora checkout> && cmake --build build/cmake --target ppcrun_native
-build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc <game.iso> --render
+build/cmake/runtime/ppcrun_native --disc <game.iso> --render
+cmake --build build/cmake --target app      # build/cmake/ppcrecomp.app: double-click, choose the disc, play
 ```
 
 Voir `CLAUDE.md` pour les constats, l'architecture visée et le jalon 1, et `docs/references.md` pour les

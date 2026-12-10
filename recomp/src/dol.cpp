@@ -1,5 +1,6 @@
 #include "dol.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
@@ -21,6 +22,39 @@ std::optional<Dol> Dol::load(const std::string& path, std::string* error) {
     return std::nullopt;
   }
   std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  return parse(data, error);
+}
+
+std::optional<Dol> Dol::load_from_disc(const std::string& path, std::string* error) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    *error = "cannot open " + path;
+    return std::nullopt;
+  }
+  std::vector<uint8_t> header(0x430);
+  if (!in.read(reinterpret_cast<char*>(header.data()), std::streamsize(header.size()))) {
+    *error = path + " is too small for a disc image";
+    return std::nullopt;
+  }
+  const uint32_t offset = be32(header, 0x420);
+  std::vector<uint8_t> dol(0x100);
+  in.seekg(offset);
+  if (!in.read(reinterpret_cast<char*>(dol.data()), std::streamsize(dol.size()))) {
+    *error = "no executable at the offset the disc header gives";
+    return std::nullopt;
+  }
+  uint32_t end = 0x100;  // the DOL ends with its furthest section
+  for (int i = 0; i < 18; ++i) end = std::max(end, be32(dol, i * 4) + be32(dol, 0x90 + i * 4));
+  dol.resize(end);
+  in.seekg(offset);
+  if (end > 64u << 20 || !in.read(reinterpret_cast<char*>(dol.data()), std::streamsize(end))) {
+    *error = "cannot read the executable from the disc";
+    return std::nullopt;
+  }
+  return parse(dol, error);
+}
+
+std::optional<Dol> Dol::parse(const std::vector<uint8_t>& data, std::string* error) {
   if (data.size() < 0x100) {
     *error = "file too small for a DOL header";
     return std::nullopt;

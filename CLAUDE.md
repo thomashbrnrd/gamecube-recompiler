@@ -202,6 +202,12 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
   `PPC_TRACE_GX=1` affiche chaque commande décodée.
+- **Application macOS** : `cmake --build build/cmake --target app` → `build/cmake/ppcrecomp.app` (`tools/make_app.sh` :
+  `Info.plist`, icône dessinée par `tools/make_icon.swift`, signature ad hoc). Lancée sans argument (double-clic),
+  elle joue : le disque vient des réglages (`disc=`) ou d'une fenêtre de choix, le DOL est lu sur le disque
+  (`Dol::load_from_disc`, le premier argument DOL est devenu facultatif partout), les erreurs s'affichent dans
+  une alerte, et un disque d'un autre jeu est refusé (`ppc_gen_entry`). Limite : dépend des bibliothèques
+  Homebrew (SDL3, fmt, abseil, zstd), donc ne marche que sur cette machine pour l'instant.
 - **Barre de menus macOS** (`runtime/menu_mac.mm`) : menu « View » (Resolution : Window Size, Original 640×480,
   ×1.5 = 960×720 HD, ×2.25 = 1440×1080 Full HD, ×3 = 1920×1440, ×4.5 = 2880×2160 4K ; Full Screen ⌃⌘F ;
   Keep 4:3 Aspect Ratio, activé par défaut : bandes noires plutôt qu'étirement, `--stretch` pour l'inverse) et menu « Game » (Speed ×1/×2/×4 ; Button Icons : Match Controller, PlayStation,

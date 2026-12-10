@@ -18,6 +18,7 @@ void Settings::load(const std::string& path) {
     if (key == "scale") scale = std::strtof(value.c_str(), nullptr);
     if (key == "fullscreen") fullscreen = value == "1";
     if (key == "keep_aspect") keep_aspect = value == "1";
+    if (key == "disc") disc = value;
     if (key == "glyphs")
       glyphs = value == "playstation" ? Glyphs::kPlayStation : value == "original" ? Glyphs::kOriginal : Glyphs::kAuto;
   }
@@ -31,4 +32,5 @@ void Settings::save(const std::string& path) const {
       << "keep_aspect=" << (keep_aspect ? 1 : 0) << "\n"
       << "glyphs="
       << (glyphs == Glyphs::kPlayStation ? "playstation" : glyphs == Glyphs::kOriginal ? "original" : "auto") << "\n";
+  if (!disc.empty()) out << "disc=" << disc << "\n";
 }

@@ -253,6 +253,7 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
   put(table, "};\nconst size_t ppc_gen_spin_loop_count = %zu;\n", an.spin_loops.size());
   put(table, "const uint32_t ppc_gen_save_context = 0x%08Xu;\nconst uint32_t ppc_gen_load_context = 0x%08Xu;\n",
       an.os.save_context, an.os.load_context);
+  put(table, "const uint32_t ppc_gen_entry = 0x%08Xu;\n", dol.entry);
   return write_file(fs::path(dir) / "funcs.h", funcs, error) && write_file(fs::path(dir) / "table.c", table, error);
 }
 

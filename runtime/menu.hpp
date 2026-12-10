@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <string>
 
 #include "settings.hpp"
 
@@ -16,3 +17,8 @@ struct MenuActions {
 };
 
 void install_menus(const Settings& current, double speed, MenuActions actions);
+
+// Asks for a disc image (raw .iso); empty if cancelled.
+std::string choose_disc();
+// Tells the player something went wrong, when there is no terminal to read.
+void show_error(const std::string& message);

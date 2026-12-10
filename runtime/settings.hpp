@@ -11,6 +11,7 @@ struct Settings {
   bool fullscreen = false;
   bool keep_aspect = true;  // 4:3 with black bars, rather than stretched to the window
   Glyphs glyphs = Glyphs::kAuto;
+  std::string disc;  // the disc image chosen when launched without arguments
 
   // ~/Library/Application Support/ppcrecomp/settings.ini
   static std::string default_path();

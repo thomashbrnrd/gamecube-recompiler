@@ -64,7 +64,7 @@ class Hardware {
   uint8_t* ram_;
   Dsp dsp_;
   Dvd dvd_;
-  mutable Exi exi_;  // a device raising its line is noticed when the interrupt cause is read
+  Exi exi_;
   Si si_;
   Gx gx_;
   uint8_t pipe_[32] = {};  // gather pipe: stores to 0xCC008000 reach the FIFO in 32-byte bursts

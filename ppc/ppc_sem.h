@@ -399,9 +399,12 @@ PPC_SEM void ppc_op_mtspr(PPCState* s, uint32_t w) {
     case PPC_SPR_XER: ppc_set_xer(s, v); break;
     case PPC_SPR_LR: s->lr = v; break;
     case PPC_SPR_CTR: s->ctr = v; break;
-    default: s->spr[n] = v; break;
+    default:
+      s->spr[n] = v;
+      /* Only machine SPRs concern the host (decrementer, DMA...); LR, CTR and XER writes stay plain stores. */
+      if (s->host && s->host->spr_written) s->host->spr_written(s, n);
+      break;
   }
-  if (s->host && s->host->spr_written) s->host->spr_written(s, n);
 }
 
 PPC_SEM void ppc_op_mftb(PPCState* s, uint32_t w) {

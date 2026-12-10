@@ -206,6 +206,7 @@ void Exi::write32(uint32_t off, uint32_t value) {
         if (before) before->deselect();
         if (after) after->select();
       }
+      poll_device_interrupts(channel);  // a card raises its line once its command, ended by deselect, is done
       break;
     }
     case kCr:
@@ -248,14 +249,18 @@ void Exi::transfer(uint32_t channel) {
   }
   r[kCr] &= ~kStart;
   r[kCsr] |= kTcInt;
+  poll_device_interrupts(channel);
 }
 
-bool Exi::interrupt_pending() {
+void Exi::poll_device_interrupts(uint32_t channel) {
+  for (auto& dev : devices_[channel])
+    if (dev && dev->take_interrupt()) regs_[channel][kCsr] |= kExiInt;
+}
+
+bool Exi::interrupt_pending() const {
   bool pending = false;
   for (uint32_t c = 0; c < 3; ++c) {
-    uint32_t& csr = regs_[c][kCsr];
-    for (auto& dev : devices_[c])
-      if (dev && dev->take_interrupt()) csr |= kExiInt;
+    const uint32_t csr = regs_[c][kCsr];
     if (((csr & kExiInt) && (csr & kExiMask)) || ((csr & kTcInt) && (csr & kTcMask)) ||
         ((csr & kExtInt) && (csr & kExtMask)))
       pending = true;

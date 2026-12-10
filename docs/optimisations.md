@@ -38,6 +38,15 @@ envoi au GPU (IOKit 41), notre émulation du matériel (`Exi::interrupt_pending`
 `run_events` 18, `Hardware::write` 18), interpréteur résiduel (vecteurs d'exception) 21. Plus de poste
 dominant : les gains suivants viendront de plusieurs petites pistes (6, 7, 8 et le matériel émulé).
 
+### Petites pistes mesurées (2026-12-10)
+Carte du prologue, deux fenêtres de 20 s à vitesse normale (l'écart entre mesures est d'environ ±1,5 point) :
+- `mtspr` ne prévient plus le runtime pour LR, CTR et XER (le code généré les réduit à une écriture) ; la
+  ligne d'interruption des périphériques EXI n'est relevée qu'après un transfert. **36 % → 33,5 %.** Gardé.
+- Identifiants et versions de textures pour Aurora (empreinte au plus une fois par image au lieu de chaque
+  liaison) : **pas de gain** (35 %), chaque texture n'étant liée qu'environ une fois par image ici. Retiré.
+- `f_800B5028`, la fonction du jeu la plus chaude, est son gestionnaire de voix sonores (256 voix, 200 fois
+  par seconde) : du vrai travail, pas une attente à endormir.
+
 ## Pistes, par gain attendu
 
 | # | Piste | Gain attendu | Coût | Quand |
@@ -48,7 +57,7 @@ dominant : les gains suivants viendront de plusieurs petites pistes (6, 7, 8 et 
 | 3 | **Registres en variables locales** dans le C généré (CTR, XER, CR, réservation, puis GPR non volatils) au lieu des champs de `PPCState` : clang peut alors les garder en registres. XenonRecomp le propose (`cr_as_local`, `xer_as_local`, `non_volatile_as_local`…), sûr tant que le jeu respecte l'ABI | fort sur le code du jeu | moyen (analyse de vivacité, sorties de fonction) | quand le code du jeu domine le profil |
 | 4 | **Indicateurs paresseux** : ne calculer CR0 / XER[CA] / XER[SO] que s'ils sont lus ensuite (analyse dans l'émetteur) | moyen | moyen | avec la piste 3 |
 | 5 | **Accès mémoire rapides** : aujourd'hui, chaque accès teste la plage et inverse les octets. Une réservation de mémoire virtuelle (`mmap` de 4 Gio, miroirs) supprime les tests ; contraire à la porte WebAssembly (décision de portabilité), donc à garder optionnel | moyen | moyen | à mesurer d'abord |
-| 6 | **Textures** : sans identifiant, Aurora hache le contenu de chaque texture à chaque liaison. Garder un cache par adresse + version, invalidé quand le jeu écrit dans la zone (suivi des écritures ou hachage une fois par image) | moyen côté CPU sur les scènes chargées | moyen | quand les scènes 3D arrivent |
+| 6 | **Textures** : sans identifiant, Aurora hache le contenu de chaque texture à chaque liaison. Essayé avec un hachage une fois par image : sans gain sur la carte (voir plus haut). À reprendre seulement si une scène lie la même texture souvent, ou avec un suivi des écritures (sans hachage) | faible ici | moyen | si un profil le montre |
 | 7 | **Rendu sur un autre cœur** : Aurora en `GX_PROCESSING_THREAD` au lieu de `DRAIN`. Libère le thread du jeu ; le CPU total ne baisse pas forcément, mais la latence et la régularité s'améliorent | latence | faible | avec la piste 1 |
 | 8 | **Double copie du FIFO** : nos commandes décodées sont recopiées dans le tampon d'Aurora. Transmettre directement les rafales de 32 octets, ou décoder une seule fois | faible à moyen | moyen | si le profil le montre |
 | 9 | **PGO / LTO** du code généré (clang `-fprofile-instr-generate` sur une partie jouée, puis `-fprofile-instr-use`) | 10 à 20 % habituels sur le code du jeu | faible, mais il faut un parcours de jeu reproductible | plus tard, après les gros gains |

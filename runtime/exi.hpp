@@ -66,11 +66,12 @@ class Exi {
 
   uint32_t read32(uint32_t off);
   void write32(uint32_t off, uint32_t value);
-  bool interrupt_pending();
+  bool interrupt_pending() const;
 
  private:
   ExiDevice* selected(uint32_t channel) const;
   void transfer(uint32_t channel);
+  void poll_device_interrupts(uint32_t channel);
 
   uint8_t* ram_;
   uint32_t regs_[3][5] = {};  // CSR, DMA address, DMA length, control, immediate data

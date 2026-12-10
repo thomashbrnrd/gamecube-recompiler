@@ -44,6 +44,8 @@ Carte du prologue, deux fenêtres de 20 s à vitesse normale (l'écart entre mes
   ligne d'interruption des périphériques EXI n'est relevée qu'après un transfert. **36 % → 33,5 %.** Gardé.
 - Identifiants et versions de textures pour Aurora (empreinte au plus une fois par image au lieu de chaque
   liaison) : **pas de gain** (35 %), chaque texture n'étant liée qu'environ une fois par image ici. Retiré.
+- Traitement GX d'Aurora sur un thread séparé (`GX_PROCESSING_THREAD` au lieu de `DRAIN`) : **pas de gain**
+  (35 %), la contention de verrous n'est pas réduite. Retiré.
 - `f_800B5028`, la fonction du jeu la plus chaude, est son gestionnaire de voix sonores (256 voix, 200 fois
   par seconde) : du vrai travail, pas une attente à endormir.
 

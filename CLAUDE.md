@@ -202,6 +202,10 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
   `PPC_TRACE_GX=1` affiche chaque commande décodée.
+- Résolution : `--scale N` (N fois la résolution d'origine 640×480 ; 0, par défaut, = pixels réels de la
+  fenêtre, Retina compris), `--window LxH`, `--fullscreen` ; en cours de jeu, commande `scale N` du canal de
+  pilotage. Mesuré sur la carte du prologue : le CPU ne change pas (32 à 36 % d'un cœur pour ×1, ×2, ×4 ou
+  fenêtre), l'image est nette dès ×2 ; le coût GPU n'est pas mesuré (pas de `powermetrics` sans sudo).
 - Rendu, garde-fous : Aurora copie à chaque tracé toute l'étendue déclarée d'un tableau de sommets indexé (tampon
   de 8 Mio par image) ; l'adaptateur déclare donc chaque tableau aussi grand que les indices réellement lus
   (`vertex_layout`, partagé avec le décodeur) et l'agrandit au besoin. Une image sans copie vers l'écran est
@@ -250,7 +254,7 @@ tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : 
   **Face à Dolphin, son compris (180 s jusqu'à l'écran-titre en musique) : 66 s de CPU contre 99 s**, soit un
   tiers de moins (détails, commande Dolphin et limites dans `docs/comparaison.md`).
 Optimisations et améliorations à faire : `docs/optimisations.md` (liste classée, à tenir à jour).
-Prochaine étape : profiler le thread principal (~23 % d'un cœur sur
+Prochaine étape : réglages dans la barre de menus macOS (proposé, à valider) ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 
 ## Reprendre le travail (mémo de continuité)

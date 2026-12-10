@@ -12,12 +12,13 @@
 //   stick X Y [fields]       main stick, -128..127
 //   wait fields              do nothing
 //   speed N                  run N times faster than real time (1 = normal)
+//   scale N                  render at N times the original resolution (0 = the window's pixels)
 // Commands run one after the other; buttons: a b x y start z l r up down left right.
 class Control {
  public:
-  using SpeedHandler = std::function<void(double)>;
+  using Setting = std::function<void(double)>;
 
-  bool open(const std::string& path, SpeedHandler speed);
+  bool open(const std::string& path, Setting speed, Setting scale);
   // Advances one field and adds the current command's input to `pad`.
   void apply(PadInput& pad);
 
@@ -33,5 +34,5 @@ class Control {
   int fd_ = -1;
   std::string partial_;
   std::deque<Step> steps_;
-  SpeedHandler speed_;
+  Setting speed_, scale_;
 };

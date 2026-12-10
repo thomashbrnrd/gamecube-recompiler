@@ -32,8 +32,9 @@ uint16_t button_bits(const std::string& names) {
 
 }  // namespace
 
-bool Control::open(const std::string& path, SpeedHandler speed) {
+bool Control::open(const std::string& path, Setting speed, Setting scale) {
   speed_ = std::move(speed);
+  scale_ = std::move(scale);
   if (mkfifo(path.c_str(), 0600) != 0 && errno != EEXIST) return false;
   // Read-write so the pipe never reports end of file when a writer closes.
   fd_ = ::open(path.c_str(), O_RDWR | O_NONBLOCK);
@@ -80,6 +81,10 @@ void Control::parse(const std::string& line) {
     double factor = 1;
     in >> factor;
     if (speed_ && factor > 0) speed_(factor);
+  } else if (cmd == "scale") {
+    double factor = 0;
+    in >> factor;
+    if (scale_ && factor >= 0) scale_(factor);
   } else if (!cmd.empty()) {
     std::fprintf(stderr, "control: unknown command '%s'\n", line.c_str());
   }

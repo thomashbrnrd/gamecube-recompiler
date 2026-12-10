@@ -326,20 +326,24 @@ class AuroraSink final : public GxSink {
 
 }  // namespace
 
-std::unique_ptr<GxSink> start_renderer(uint8_t* ram, int argc, char** argv) {
+void set_render_scale(float scale) { VISetFrameBufferScale(scale); }
+
+std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& options, int argc, char** argv) {
   AuroraConfig config{};
   config.appName = "ppcrecomp";  // also names the cache folder; no game or console marks in our interface
   config.allowTextureDumps = std::getenv("PPC_DUMP_TEXTURES") != nullptr;  // <cache>/texture_dumps, by hash
   config.emulateXfb = true;
   config.vsync = true;
-  config.windowWidth = 1280;
-  config.windowHeight = 960;
+  config.windowWidth = options.width;
+  config.windowHeight = options.height;
+  config.startFullscreen = options.fullscreen;
   config.logCallback = log_callback;
   config.logLevel = std::getenv("PPC_AURORA_DEBUG") ? LOG_DEBUG : LOG_WARNING;
   config.gxProcessingMode = GX_PROCESSING_DRAIN;
   aurora_initialize(argc, argv, &config);
   const std::string title = "ppcrecomp — " + std::string(reinterpret_cast<const char*>(ram), 6);  // game ID
   VISetWindowTitle(title.c_str());
+  set_render_scale(options.scale);
   PADInit();
   aurora_begin_frame();
   return std::make_unique<AuroraSink>(ram);

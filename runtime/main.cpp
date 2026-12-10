@@ -239,7 +239,8 @@ int usage() {
                "                                 default is ~/Library/Application Support/ppcrecomp/<game id>/)\n"
                "              [--control PIPE]   commands while running: press a+start [fields], stick X Y [fields],\n"
                "                                 wait fields, speed N (see runtime/control.hpp)\n"
-               "              [--render [--speed N]]   play in a window, N times faster than real time\n");
+               "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen]]   play in a window:\n"
+               "                                 N times faster; N times the original resolution (0 = window pixels)\n");
   return 2;
 }
 
@@ -274,6 +275,7 @@ int main(int argc, char** argv) {
   const char* memcard_path = nullptr;
 #ifdef PPC_RENDER
   double speed = 1;
+  RenderOptions render;
 #endif
   const char* disc = nullptr;
   for (int i = 2; i < argc; ++i) {
@@ -282,6 +284,10 @@ int main(int argc, char** argv) {
 #ifdef PPC_RENDER
     else if (!std::strcmp(argv[i], "--render")) g_run.quiet = true;
     else if (!std::strcmp(argv[i], "--speed") && i + 1 < argc) speed = std::strtod(argv[++i], nullptr);
+    else if (!std::strcmp(argv[i], "--scale") && i + 1 < argc) render.scale = std::strtof(argv[++i], nullptr);
+    else if (!std::strcmp(argv[i], "--window") && i + 1 < argc &&
+             std::sscanf(argv[++i], "%ux%u", &render.width, &render.height) == 2) {}
+    else if (!std::strcmp(argv[i], "--fullscreen")) render.fullscreen = true;
 #endif
     else if (!std::strcmp(argv[i], "--dump-at") && i + 1 < argc) g_run.dump_at = std::strtoull(argv[++i], nullptr, 0);
     else if (!std::strcmp(argv[i], "--max-instr") && i + 1 < argc) g_run.max_instr = std::strtoull(argv[++i], nullptr, 0);
@@ -327,12 +333,21 @@ int main(int argc, char** argv) {
   }
   if (control_path) {
     static Control control;
-    if (!control.open(control_path, [](double factor) {
-          g_run.hw->set_speed(factor);
+    if (!control.open(
+            control_path,
+            [](double factor) {
+              g_run.hw->set_speed(factor);
 #ifdef PPC_RENDER
-          set_playback_speed(factor);
+              set_playback_speed(factor);
 #endif
-        })) {
+            },
+            [](double factor) {
+#ifdef PPC_RENDER
+              set_render_scale(float(factor));
+#else
+              (void)factor;
+#endif
+            })) {
       std::fprintf(stderr, "error: cannot open control pipe %s\n", control_path);
       return 1;
     }
@@ -366,7 +381,7 @@ int main(int argc, char** argv) {
 #ifdef PPC_RENDER
   std::unique_ptr<GxSink> renderer;
   if (g_run.quiet) {
-    renderer = start_renderer(ram.get(), argc, argv);
+    renderer = start_renderer(ram.get(), render, argc, argv);
     g_run.hw->gx().set_sink(renderer.get());
     sources.insert(sources.begin(), read_controller);
     g_run.hw->set_speed(speed);

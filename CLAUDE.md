@@ -262,7 +262,9 @@ tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : 
   **Face à Dolphin, son compris (180 s jusqu'à l'écran-titre en musique) : 66 s de CPU contre 99 s**, soit un
   tiers de moins (détails, commande Dolphin et limites dans `docs/comparaison.md`).
 Optimisations et améliorations à faire : `docs/optimisations.md` (liste classée, à tenir à jour).
-Prochaine étape : `OSLoadContext` en natif (docs/optimisations.md, piste 2) ; profiler le thread principal (~23 % d'un cœur sur
+`OSLoadContext` est recompilé (son `rfi` final pose seulement PC et MSR) et appelé en natif par
+`ppc_load_context` ; plus d'interpréteur sur les changements de thread.
+Prochaine étape : petites pistes de `docs/optimisations.md` (2b, 6, 7) ; emballage en `.app` ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 
 ## Reprendre le travail (mémo de continuité)

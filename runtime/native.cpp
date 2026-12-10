@@ -138,13 +138,10 @@ uint32_t pending_vector(PPCState* s, bool idle) { return hardware().pending_exce
 
 extern "C" void ppc_load_context(PPCState* s) {
   const uint32_t ctx = s->gpr[3];
-  // The game's own code restores the registers, up to and including its rfi.
-  s->pc = ppc_gen_load_context;
-  for (uint32_t w = 0; !is_rfi(w);) {
-    w = ppc_read32(s, s->pc);
-    ppc::execute(s, w);
-    if (is_mtmsr(w) && pending_vector(s, false)) fatal("interrupt pending inside OSLoadContext", s->pc);
-  }
+  // The game's own code restores the registers, recompiled with its final rfi only setting PC and MSR.
+  static const PPCFunc restore = ppc_lookup(ppc_gen_load_context);
+  restore(s);
+  s->pc = s->npc;
   auto it = g_resumes.find(ctx);
   static const bool trace = std::getenv("PPC_TRACE_CONTEXTS") != nullptr;  // read once: runs per thread switch
   if (trace)

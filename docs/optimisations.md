@@ -28,12 +28,23 @@ Carte du prologue, `sample` 10 s à vitesse normale (60 images/s) :
 - Restent visibles : l'interpréteur pour `OSLoadContext` (à chaque changement de thread) et les vecteurs ;
   `XXH3` (Aurora hache chaque texture liée) ; `f_800B5028` (code du jeu).
 
+### Après `OSLoadContext` en natif (2026-12-10)
+`OSLoadContext` est recompilé avec un `rfi` qui ne fait que poser PC et MSR ; `ppc_load_context` l'appelle en
+natif. Traces identiques sur 1,5 million d'accès. Sur la carte du prologue (curseur immobile), le gain ne se
+voit pas : ~35 % d'un cœur avant comme après (écart de mesure). Profil `sample` 10 s, échantillons actifs :
+code du jeu (`f_800B5028` 91, `f_8026D110` 28), verrous et copies côté Aurora/Dawn (mutex 72, `memmove` 68,
+comptage de références Dawn ~60), hachage des textures `XXH3` 58, `gettimeofday` 58 (origine à trouver),
+envoi au GPU (IOKit 41), notre émulation du matériel (`Exi::interrupt_pending` 24, `host_spr_written` 22,
+`run_events` 18, `Hardware::write` 18), interpréteur résiduel (vecteurs d'exception) 21. Plus de poste
+dominant : les gains suivants viendront de plusieurs petites pistes (6, 7, 8 et le matériel émulé).
+
 ## Pistes, par gain attendu
 
 | # | Piste | Gain attendu | Coût | Quand |
 |---|---|---|---|---|
 | 1 | Profil `sample` du thread principal sur une scène de jeu, pour savoir où va le temps | décide de tout le reste | faible | dès qu'on atteint le jeu lui-même |
-| 2 | **Moins d'interpréteur** (en partie fait, voir le profil) : restent `OSLoadContext` (à chaque changement de thread : le réécrire en C, ou le recompiler en natif) et les vecteurs d'exception 0x500 / 0x900 (code connu, recopié en RAM au démarrage) | moyen | moyen | prochaine piste |
+| 2 | **Moins d'interpréteur** (fait pour les gestionnaires et `OSLoadContext`) : restent les vecteurs d'exception 0x500 / 0x900 (code connu, recopié en RAM au démarrage), ~2 % des échantillons | faible | moyen | plus tard |
+| 2b | **Matériel émulé moins bavard** : `Exi::interrupt_pending` parcourt les périphériques à chaque lecture de la cause d'interruption ; `host_spr_written` à chaque écriture de SPR ; `gettimeofday` (à identifier) | faible à moyen | faible | prochaine petite piste |
 | 3 | **Registres en variables locales** dans le C généré (CTR, XER, CR, réservation, puis GPR non volatils) au lieu des champs de `PPCState` : clang peut alors les garder en registres. XenonRecomp le propose (`cr_as_local`, `xer_as_local`, `non_volatile_as_local`…), sûr tant que le jeu respecte l'ABI | fort sur le code du jeu | moyen (analyse de vivacité, sorties de fonction) | quand le code du jeu domine le profil |
 | 4 | **Indicateurs paresseux** : ne calculer CR0 / XER[CA] / XER[SO] que s'ils sont lus ensuite (analyse dans l'émetteur) | moyen | moyen | avec la piste 3 |
 | 5 | **Accès mémoire rapides** : aujourd'hui, chaque accès teste la plage et inverse les octets. Une réservation de mémoire virtuelle (`mmap` de 4 Gio, miroirs) supprime les tests ; contraire à la porte WebAssembly (décision de portabilité), donc à garder optionnel | moyen | moyen | à mesurer d'abord |

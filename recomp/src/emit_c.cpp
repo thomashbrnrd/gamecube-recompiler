@@ -171,6 +171,11 @@ class FunctionEmitter {
         put(out_, "  s->pc = 0x%08Xu;\n  ppc_op_sc(s, 0x%08Xu);\n  ppc_call(s, s->npc, 0x%08Xu);\n", a, w, a + 4);
         return true;
       case Op::rfi:
+        // OSLoadContext only restores the context: the runtime resumes the thread it belongs to.
+        if (f_.start == an_.os.load_context) {
+          put(out_, "  ppc_op_rfi(s, 0x%08Xu);\n  return;\n", w);
+          return false;
+        }
         // A jump to SRR0: the OS uses it to enter real mode and to switch thread contexts.
         ++stats_.dynamic_transfers;
         put(out_, "  ppc_op_rfi(s, 0x%08Xu);\n  ppc_call(s, s->npc, s->lr);\n  return;\n", w);

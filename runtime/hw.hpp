@@ -90,6 +90,7 @@ class Hardware {
   std::chrono::steady_clock::time_point host_start_{};
   uint64_t host_start_ticks_ = 0;
   uint64_t field_start_ = 0;
+  uint64_t field_count_ = 0;
   uint32_t dec_value_ = 0;
   uint64_t dec_base_ = 0;
   bool dec_armed_ = false;

@@ -43,11 +43,13 @@ class AuroraSink final : public GxSink {
   void command(const uint8_t* p, size_t size) override {
     const uint8_t op = p[0];
     if (op == 0x61) bp(be32(p + 1));
+    bool depth_replaced = false;
     if (op >= 0x80 && op < 0xC0) {
       size_arrays(p, size);
       flush_textures();
       ++draws_;
       ++frame_draws_;
+      depth_replaced = replace_depth();
     }
     // Array bases are physical addresses: Aurora only takes them as host pointers.
     if (op == 0x08) cp_[p[1]] = be32(p + 2);
@@ -64,6 +66,7 @@ class AuroraSink final : public GxSink {
       return;
     }
     fifo::write_data(p, uint32_t(size));
+    if (depth_replaced) write_viewport(viewport_);
     // Aurora's per-frame buffers are bounded (5 MiB of vertices): a long stretch without a copy to the display
     // (loading, fades) is cut into frames that re-present the last image.
     frame_bytes_ += size;
@@ -93,33 +96,81 @@ class AuroraSink final : public GxSink {
 
   // The hardware clamps window depth; WebGPU rejects a viewport whose depth range leaves [0, 1].
   // The game sets zRange > farZ (near below 0), so the range is clamped to start at 0.
+  // The hardware's near-plane test is not exact: clip z one float step past -w still draws (Dolphin and the
+  // gcn-recomp notes measure it), and games put full-screen layers (videos) just there. As Dolphin does, z is
+  // scaled by 1 - 2^-23 through the projection's depth terms.
   void xf(const uint8_t* p, size_t size) {
     uint8_t copy[5 + 4 * 64];
     const uint32_t first = be32(p + 1) & 0xFFFF;
     const uint32_t count = uint32_t(size - 5) / 4;
-    if (first > 0x101A || first + count < 0x1020 || size > sizeof copy) {
+    const bool viewport = first <= 0x101A && first + count >= 0x1020;
+    const bool projection = first <= 0x1025 && first + count > 0x1024;
+    if ((!viewport && !projection) || size > sizeof copy) {
       fifo::write_data(p, uint32_t(size));
       return;
     }
     std::memcpy(copy, p, size);
-    uint8_t* sz = copy + 5 + 4 * (0x101C - first);
-    const uint8_t* oz = copy + 5 + 4 * (0x101F - first);
-    float range, far;
-    const uint32_t range_bits = be32(sz), far_bits = be32(oz);
-    std::memcpy(&range, &range_bits, 4);
-    std::memcpy(&far, &far_bits, 4);
-    if (range > far) std::memcpy(sz, oz, 4);
-    // Viewport origins carry the hardware's 342 bias; Aurora removes 340.
-    for (uint32_t reg : {0x101Du, 0x101Eu}) {
+    auto adjust = [&](uint32_t reg, auto f) {
+      if (reg < first || reg >= first + count) return;
       uint8_t* o = copy + 5 + 4 * (reg - first);
       uint32_t bits = be32(o);
-      float origin;
-      std::memcpy(&origin, &bits, 4);
-      origin -= 2.0f;
-      std::memcpy(&bits, &origin, 4);
+      float value;
+      std::memcpy(&value, &bits, 4);
+      value = f(value);
+      std::memcpy(&bits, &value, 4);
       for (int i = 0; i < 4; ++i) o[i] = uint8_t(bits >> (24 - 8 * i));
+    };
+    for (uint32_t reg : {0x1024u, 0x1025u}) adjust(reg, [](float v) { return v * (1.0f - 0x1p-23f); });
+    if (viewport) {
+      uint8_t* sz = copy + 5 + 4 * (0x101C - first);
+      const uint8_t* oz = copy + 5 + 4 * (0x101F - first);
+      float range, far;
+      const uint32_t range_bits = be32(sz), far_bits = be32(oz);
+      std::memcpy(&range, &range_bits, 4);
+      std::memcpy(&far, &far_bits, 4);
+      if (range > far) std::memcpy(sz, oz, 4);
+      // Viewport origins carry the hardware's 342 bias; Aurora removes 340.
+      for (uint32_t reg : {0x101Du, 0x101Eu}) adjust(reg, [](float v) { return v - 2.0f; });
     }
+    for (uint32_t i = 0; i < count; ++i)
+      if (first + i >= 0x101A && first + i < 0x1020) viewport_[first + i - 0x101A] = be32(copy + 5 + 4 * i);
     fifo::write_data(copy, uint32_t(size));
+  }
+
+  void write_viewport(const uint32_t (&words)[6]) {
+    uint8_t cmd[5 + 24] = {0x10, 0x00, 0x05, 0x10, 0x1A};
+    for (int i = 0; i < 6; ++i)
+      for (int b = 0; b < 4; ++b) cmd[5 + 4 * i + b] = uint8_t(words[i] >> (24 - 8 * b));
+    fifo::write_data(cmd, sizeof cmd);
+  }
+
+  // Z textures (Aurora has none): with late depth, "replace" writes the last TEV stage's texel, plus a bias, as
+  // the depth. Games use it to clear the depth buffer with a uniform texture, so the texel at the origin is
+  // applied as a constant depth: a viewport of zero depth range for this draw.
+  bool replace_depth() {
+    const uint32_t ztex = bp_[0xF5];
+    if (((ztex >> 2) & 3) != 2 || (bp_[0x43] & (1u << 6))) return false;
+    const uint32_t stage = (bp_[0x00] >> 10) & 0xF, tref = bp_[0x28 + stage / 2];
+    const uint32_t map = (stage & 1 ? tref >> 12 : tref) & 7;
+    const uint32_t base = map < 4 ? 0x80 + map : 0xA0 + map - 4;
+    const uint8_t* t = static_cast<const uint8_t*>(host(bp_[base + 0x14] << 5));
+    uint32_t r, g, b, a;
+    switch ((bp_[base + 0x08] >> 20) & 0xF) {
+      case 1: r = g = b = a = t[0]; break;            // I8 (Z8)
+      case 3: a = t[0], r = g = b = t[1]; break;      // IA8 (Z16)
+      case 6: a = t[0], r = t[1], g = t[32], b = t[33]; break;  // RGBA8 (Z24X8)
+      default: return false;
+    }
+    static constexpr uint32_t kWeights[3][4] = {{0, 0, 0, 1}, {1, 0, 0, 256}, {65536, 256, 1, 0}};
+    const uint32_t* w = kWeights[std::min<uint32_t>(ztex & 3, 2)];
+    const uint32_t z = (w[0] * r + w[1] * g + w[2] * b + w[3] * a + bp_[0xF4]) & 0xFFFFFF;
+    uint32_t words[6];
+    std::copy(viewport_, viewport_ + 6, words);
+    const float depth = float(z), zero = 0.0f;
+    std::memcpy(&words[2], &zero, 4);
+    std::memcpy(&words[5], &depth, 4);
+    write_viewport(words);
+    return true;
   }
 
   // The hardware biases scissor coordinates by 342 and stores the box offset as (offset + 342) / 2; Aurora
@@ -189,7 +240,13 @@ class AuroraSink final : public GxSink {
 
   // Runs before the BP write is forwarded, so Aurora sees the pointers when the register acts.
   void bp(uint32_t value) {
-    const uint32_t reg = value >> 24, v = value & 0xFFFFFF;
+    const uint32_t reg = value >> 24;
+    if (reg == 0xFE) {  // write mask for the next BP write
+      bp_mask_ = value & 0xFFFFFF;
+      return;
+    }
+    const uint32_t v = ((bp_[reg] & ~bp_mask_) | (value & bp_mask_)) & 0xFFFFFF;
+    bp_mask_ = 0xFFFFFF;
     bp_[reg] = v;
     if (trace_ && reg >= 0x60 && reg <= 0x65) std::fprintf(stderr, "bp %02X %06X\n", reg, v);
     if (reg == 0x52) {
@@ -312,6 +369,8 @@ class AuroraSink final : public GxSink {
   uint32_t cp_[0x100] = {};  // CP registers as the stream set them (vertex formats, array strides)
   uint32_t base_[16] = {}, declared_[16] = {};
   uint32_t bp_[0x100] = {};
+  uint32_t bp_mask_ = 0xFFFFFF;
+  uint32_t viewport_[6] = {};  // XF 0x101A-0x101F as sent to Aurora
   bool pending_tex_[8] = {};
   Tlut tluts_[kSlots];
   uint32_t tlut_tmem_[kSlots] = {};

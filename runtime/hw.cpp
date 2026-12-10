@@ -7,7 +7,7 @@
 namespace {
 
 constexpr uint64_t kFieldTicks = Hardware::kTicksPerSecond / 60;
-constexpr uint32_t kLinesPerField = 263;
+constexpr uint32_t kHalfLinesPerField = 525;  // 60 Hz modes: 525 lines per frame of two fields
 // Without an instruction count, time advances on timebase reads and on interrupt re-enables (every OS call).
 constexpr uint64_t kTimebaseReadTicks = 100;
 constexpr uint64_t kSafePointTicks = 100;
@@ -59,8 +59,13 @@ uint16_t Hardware::read16(uint32_t addr) {
     case 0xCC001000:
       return gx_.read_pe(off);
     case 0xCC002000:
-      if (off == 0x2C) {  // current line
-        return uint16_t(1 + (now_ - field_start_) * kLinesPerField / kFieldTicks);
+      // Beam position: the line counts through both fields of a frame and the horizontal count says which half
+      // of it, as VIGetNextField reads them (a video player starts interlaced movies on a given field).
+      if (off == 0x2C || off == 0x2E) {
+        const uint64_t half_line = (field_count_ & 1) * kHalfLinesPerField +
+                                   (now_ - field_start_) * kHalfLinesPerField / kFieldTicks;
+        const uint16_t half_width = vi_[0x06 / 2] & 0x1FF;
+        return off == 0x2C ? uint16_t(1 + half_line / 2) : uint16_t(1 + (half_line & 1) * half_width);
       }
       return off < sizeof vi_ ? vi_[off / 2] : 0;
     case 0xCC003000:
@@ -237,6 +242,7 @@ uint64_t Hardware::next_event() const {
 void Hardware::run_events() {
   while (field_start_ + kFieldTicks <= now_) {
     field_start_ += kFieldTicks;
+    ++field_count_;
     // Both display interrupts the SDK programs fire once per field.
     for (uint32_t i = 0; i < 2; ++i) {
       uint16_t& hi = vi_[(kViDi0 + 4 * i) / 2];

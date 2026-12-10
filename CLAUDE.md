@@ -306,9 +306,19 @@ Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso
   fin de rendu `DCD10005`), mixage dans `runtime/dac_mixer.cpp` (format dans `docs/audio.md`). Les mails du
   DSP passent par une file (`Dsp::send_mail`) ; la boîte aux lettres transmet désormais les mails tels quels
   (forcer le bit 31 cassait les en-têtes de commande). `PPC_TRACE_DAC=1` trace les mails. Enregistré sans
-  rendu (`--wav`) : voix, jingles, propres ; **écoute par l'utilisateur à faire**.
-- **Image noire** avec `--render` : le jeu dessine (~300 tracés par image, copies vers l'écran `BP 52 = 004C03`,
-  EFB 608×448, format RGBA6) mais rien ne s'affiche. Écarté : format RGBA6 (forcé en RGB8, toujours noir).
+  rendu (`--wav`) : voix, jingles ; **validé à l'écoute par l'utilisateur** (2026-12-10).
+- **Image** (2026-12-10) : écran 60 Hz / 50 Hz, Lakitu, puis la vidéo d'ouverture (`Movie/play1.thp`) s'affichent.
+  Trois corrections génériques, trouvées avec les notes de mariokartdd-recomp (`docs/references.md`) :
+  - **textures de profondeur** (`GXSetZTexture`, BP 0xF4/0xF5, absentes d'Aurora) : JSystem efface le Z en début
+    d'image par un quad noir dont la texture contient la profondeur « loin ». Sans elles, tout le reste échouait au
+    test de profondeur. L'adaptateur lit le texel d'origine en RAM et l'applique comme profondeur constante (viewport
+    de plage nulle pour ce tracé) : exact pour une texture uniforme, approché sinon (`replace_depth`) ;
+  - **plan proche** : la console garde un z à un pas flottant au-delà de −w (couches plein écran comme les vidéos) ;
+    comme Dolphin, les termes de profondeur de la projection sont multipliés par 1 − 2⁻²³ ;
+  - **position du faisceau VI** : le compteur de lignes court sur les deux trames d'une image, le compteur
+    horizontal dit la demi-ligne ; sinon `VIGetNextField` voit toujours la même trame et le lecteur THP ne démarre
+    jamais une vidéo entrelacée.
+  Aussi : l'adaptateur applique le masque d'écriture BP (0xFE), comme Aurora. Fire Emblem inchangé (traces, carte).
   Natif et interpréteur identiques sur 300 000 accès.
 ## Reprendre le travail (mémo de continuité)
 Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de

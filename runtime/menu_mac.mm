@@ -64,18 +64,18 @@ NSMenuItem* header(NSString* title) {
 void install_menus(const Settings& current, double speed, MenuActions actions) {
   @autoreleasepool {
     [NSApp activate];  // a game comes to the front when it starts, menus included
-    NSMenu* display = add_menu(@"Affichage");
-    [display addItem:header(@"Résolution")];
+    NSMenu* display = add_menu(@"View");
+    [display addItem:header(@"Resolution")];
     std::vector<Choice> scales;
     const struct {
       NSString* title;
       float scale;
-    } kScales[] = {{@"Taille de la fenêtre", 0}, {@"D'origine (640×480)", 1}, {@"×2", 2}, {@"×3", 3}, {@"×4", 4}};
+    } kScales[] = {{@"Window Size", 0}, {@"Original (640×480)", 1}, {@"×2", 2}, {@"×3", 3}, {@"×4", 4}};
     for (const auto& s : kScales)
       scales.push_back({s.title, [a = actions.scale, v = s.scale] { a(v); }, current.scale == s.scale});
     add_group(display, scales);
     [display addItem:[NSMenuItem separatorItem]];
-    PPCMenuItem* full = [[PPCMenuItem alloc] initWithTitle:@"Plein écran" action:@selector(run:) keyEquivalent:@"f"];
+    PPCMenuItem* full = [[PPCMenuItem alloc] initWithTitle:@"Full Screen" action:@selector(run:) keyEquivalent:@"f"];
     full.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
     full.target = full;
     full.state = current.fullscreen ? NSControlStateValueOn : NSControlStateValueOff;
@@ -83,17 +83,17 @@ void install_menus(const Settings& current, double speed, MenuActions actions) {
         [a = actions.fullscreen, full] { a(full.state == NSControlStateValueOn); });
     [display addItem:full];
 
-    NSMenu* game = add_menu(@"Jeu");
-    [game addItem:header(@"Vitesse")];
+    NSMenu* game = add_menu(@"Game");
+    [game addItem:header(@"Speed")];
     std::vector<Choice> speeds;
     for (double v : {1.0, 2.0, 4.0})
       speeds.push_back({[NSString stringWithFormat:@"×%g", v], [a = actions.speed, v] { a(v); }, speed == v});
     add_group(game, speeds);
     [game addItem:[NSMenuItem separatorItem]];
-    [game addItem:header(@"Icônes des boutons")];
+    [game addItem:header(@"Button Icons")];
     using G = Settings::Glyphs;
-    add_group(game, {{@"Selon la manette", [a = actions.glyphs] { a(G::kAuto); }, current.glyphs == G::kAuto},
+    add_group(game, {{@"Match Controller", [a = actions.glyphs] { a(G::kAuto); }, current.glyphs == G::kAuto},
                      {@"PlayStation", [a = actions.glyphs] { a(G::kPlayStation); }, current.glyphs == G::kPlayStation},
-                     {@"D'origine", [a = actions.glyphs] { a(G::kOriginal); }, current.glyphs == G::kOriginal}});
+                     {@"Original", [a = actions.glyphs] { a(G::kOriginal); }, current.glyphs == G::kOriginal}});
   }
 }

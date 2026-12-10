@@ -29,6 +29,7 @@ struct Glyphs::Atlas {
   const char* game_id;
   uint64_t texture_hash, tlut_hash;
   uint32_t width, height, format;
+  uint32_t tlut_format;  // the menus read the palette as RGB5A3 (2); other draws reuse it as RGB565
   uint32_t cell;
   Cell cells[10];
 };
@@ -37,7 +38,7 @@ namespace {
 
 constexpr Glyphs::Atlas kAtlases[] = {
     // Path of Radiance (EU): 768x216 C8 icon atlas, controller icons on the second row.
-    {"GFEP01", 0x2c4541849bdc99d9ull, 0x7d2db2e06e5d7d35ull, 768, 216, GX_TF_C8, 24,
+    {"GFEP01", 0x2c4541849bdc99d9ull, 0x7d2db2e06e5d7d35ull, 768, 216, GX_TF_C8, 2, 24,
      {{kCross, 7, 1, 1}, {kCircle, 8, 1, 1}, {kRightStick, 9, 1, 1}, {kTriangle, 10, 1, 1}, {kSquare, 11, 1, 1},
       {kLeftStick, 12, 1, 1}, {kL2, 13, 1, 2}, {kR2, 15, 1, 2}, {kDpad, 17, 1, 1}, {kR1, 19, 1, 2}}},
 };
@@ -251,8 +252,21 @@ Glyphs::Glyphs(const std::string& game_id) {
 
 void Glyphs::texture_bound(const uint8_t* data, uint32_t width, uint32_t height, uint32_t format,
                            const uint8_t* tlut, uint32_t tlut_format) {
-  if (!atlas_ || decoded_ || width != atlas_->width || height != atlas_->height || format != atlas_->format) return;
-  if (XXH64(data, size_t(width) * height, 0) != atlas_->texture_hash) return;
+  // Aurora keys replacements on texture and palette contents, not on the palette format: decode with the format
+  // that has the icons' transparency.
+  if (!atlas_ || decoded_ || width != atlas_->width || height != atlas_->height || format != atlas_->format ||
+      tlut_format != atlas_->tlut_format)
+    return;
+  const size_t bytes = size_t(width) * height;
+  if (XXH64(data, bytes, 0) != atlas_->texture_hash) return;
+  // The game changes this atlas's palette (fades): decode with the palette the replacement is keyed on, which
+  // Aurora identifies by hashing the palette entries the texture uses.
+  if (!max_index_) {
+    min_index_ = *std::min_element(data, data + bytes);
+    max_index_ = *std::max_element(data, data + bytes);
+  }
+  const uint8_t* used = tlut + 2 * min_index_;
+  if (XXH64(used, size_t(max_index_ + 1 - min_index_) * 2, 0) != atlas_->tlut_hash) return;
   Replacement r{{atlas_->texture_hash, atlas_->tlut_hash, width, height, atlas_->format, true},
                 decode_c8(data, width, height, tlut, tlut_format)};
   for (const Cell& cell : atlas_->cells) {

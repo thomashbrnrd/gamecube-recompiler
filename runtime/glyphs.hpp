@@ -41,6 +41,7 @@ class Glyphs {
 
   const Atlas* atlas_ = nullptr;  // this game's icon atlas, if known
   bool decoded_ = false;
+  uint8_t min_index_ = 0, max_index_ = 0;  // palette entries the atlas uses
   std::vector<Replacement> replacements_;  // icons of their own, then the atlas once seen
   bool playstation_shown_ = false;
   uint32_t frames_ = 0;

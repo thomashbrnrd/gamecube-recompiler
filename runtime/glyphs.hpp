@@ -1,12 +1,16 @@
 #pragma once
 
 #include <cstdint>
+
+#include <dolphin/gx.h>  // GXTexObj, used by aurora/texture.hpp
+#include <aurora/texture.hpp>
 #include <string>
 #include <vector>
 
 // Button prompts that follow the connected controller. By default the game's own icons are shown; while a
 // PlayStation controller is connected, the controller icons (face buttons, shoulders, sticks, D-pad) are redrawn
-// as the PlayStation controls they are mapped to, through a texture replacement of the game's icon atlas.
+// as the PlayStation controls they are mapped to, through texture replacements: the game's icon atlas (decoded
+// from RAM, cells redrawn) and icons that are textures of their own (replaced whole).
 // The glyphs are drawn here; the game's atlas is only decoded from emulated RAM, never stored.
 class Glyphs {
  public:
@@ -27,12 +31,17 @@ class Glyphs {
   struct Atlas;
 
  private:
-  void apply(bool playstation);
+  // A texture of the game and the RGBA image shown instead with a PlayStation controller.
+  struct Replacement {
+    aurora::texture::TextureSourceKey key;
+    std::vector<uint8_t> rgba;
+    uint64_t registration = 0;  // Aurora replacement id while shown
+  };
+  void show(Replacement& r);
 
   const Atlas* atlas_ = nullptr;  // this game's icon atlas, if known
   bool decoded_ = false;
-  std::vector<uint8_t> playstation_;  // the atlas with PlayStation glyphs, RGBA
-  uint64_t registration_ = 0;         // Aurora replacement id while active
+  std::vector<Replacement> replacements_;  // icons of their own, then the atlas once seen
   bool playstation_shown_ = false;
   uint32_t frames_ = 0;
   Mode mode_ = Mode::kAuto;

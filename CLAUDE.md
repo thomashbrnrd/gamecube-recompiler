@@ -240,8 +240,10 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
 - Glyphes de manette (`runtime/glyphs.cpp`) : icônes d'origine par défaut ; quand une manette PlayStation
   (PS3/PS4/PS5, détectée par SDL3) est branchée, les icônes de manette suivent la correspondance « Standard »
   d'Aurora : A, B, X, Y → ✕, ○, □, △ ; Z → R1 ; L, R → L2, R2 ; stick principal → stick gauche (L) ; stick C →
-  stick droit (R) ; croix → croix. Elles reviennent à l'origine quand la manette part. Start n'a pas
-  d'icône dans ce jeu (texte « START »). Mécanisme : l'atlas
+  stick droit (R) ; croix → croix ; Start → Options. Elles reviennent à l'origine quand la manette part.
+  Deux sources d'icônes : l'atlas (menus, dialogues : « press ✕ », « (L) or ✚ ») et des textures isolées pour
+  l'aide de la carte (A 64×64 avec anneau, B, X, Y, Z, Start), remplacées entières (`kWholeIcons`). Vérifié en
+  jeu : menus, aide de la carte, dialogues du tutoriel. Mécanisme : l'atlas
   d'icônes du jeu (768×216 C8, repéré par l'empreinte XXH64 qu'utilise Aurora) est décodé depuis la RAM
   émulée, ses cases redessinées par notre code (aucune image copiée), puis enregistré comme remplacement
   Aurora. Données par jeu (empreintes, cases) dans `kAtlases`. `--glyphs auto|playstation|original` (ou le
@@ -260,8 +262,7 @@ tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : 
   **Face à Dolphin, son compris (180 s jusqu'à l'écran-titre en musique) : 66 s de CPU contre 99 s**, soit un
   tiers de moins (détails, commande Dolphin et limites dans `docs/comparaison.md`).
 Optimisations et améliorations à faire : `docs/optimisations.md` (liste classée, à tenir à jour).
-Prochaine étape : glyphes dans le texte des dialogues et l'aide de la carte (autres textures que l'atlas) ;
-`OSLoadContext` en natif (docs/optimisations.md, piste 2) ; profiler le thread principal (~23 % d'un cœur sur
+Prochaine étape : `OSLoadContext` en natif (docs/optimisations.md, piste 2) ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 
 ## Reprendre le travail (mémo de continuité)

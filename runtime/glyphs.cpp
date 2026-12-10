@@ -14,7 +14,7 @@ namespace {
 // What a cell of the atlas becomes on a PlayStation controller (Aurora's "Standard" mapping: A = cross,
 // B = circle, X = square, Y = triangle, Z = R1, L/R = L2/R2 triggers, main stick = left stick, C stick =
 // right stick, D-pad = D-pad).
-enum Glyph { kCross, kCircle, kSquare, kTriangle, kLeftStick, kRightStick, kL2, kR2, kR1, kDpad };
+enum Glyph { kCross, kCircle, kSquare, kTriangle, kLeftStick, kRightStick, kL2, kR2, kR1, kDpad, kOptions };
 
 struct Cell {
   Glyph glyph;
@@ -40,6 +40,24 @@ constexpr Glyphs::Atlas kAtlases[] = {
     {"GFEP01", 0x2c4541849bdc99d9ull, 0x7d2db2e06e5d7d35ull, 768, 216, GX_TF_C8, 24,
      {{kCross, 7, 1, 1}, {kCircle, 8, 1, 1}, {kRightStick, 9, 1, 1}, {kTriangle, 10, 1, 1}, {kSquare, 11, 1, 1},
       {kLeftStick, 12, 1, 1}, {kL2, 13, 1, 2}, {kR2, 15, 1, 2}, {kDpad, 17, 1, 1}, {kR1, 19, 1, 2}}},
+};
+
+// Icons that are a texture of their own (map help panel): replaced whole by a glyph of the same size.
+struct WholeIcon {
+  const char* game_id;
+  uint64_t texture_hash, tlut_hash;  // tlut_hash 0: not a palette texture
+  uint32_t width, height, format;
+  Glyph glyph;
+  float size = 1;  // share of the texture the glyph takes, centred
+};
+
+constexpr WholeIcon kWholeIcons[] = {
+    {"GFEP01", 0x93d9c08b498485e9ull, 0, 64, 64, GX_TF_RGB5A3, kCross, 0.6f},  // A: the button inside a ring
+    {"GFEP01", 0x08c664bb54e853b2ull, 0xdc087f917a51c0f2ull, 24, 24, GX_TF_C8, kCircle},     // B
+    {"GFEP01", 0x8922668a727c3125ull, 0x17b955c3c7a1705d, 24, 32, GX_TF_C8, kSquare},        // X
+    {"GFEP01", 0x72e4218d3a411978ull, 0x507494554d1ebcbfull, 32, 24, GX_TF_C8, kTriangle},   // Y
+    {"GFEP01", 0xecaaf2400e91dfd4ull, 0xfb6ab51ea6756118ull, 48, 24, GX_TF_C8, kR1},         // Z
+    {"GFEP01", 0x7fbb02a6a2e39c47ull, 0xc792f6c024586761ull, 16, 16, GX_TF_C8, kOptions},    // Start
 };
 
 uint16_t be16(const uint8_t* p) { return uint16_t(p[0] << 8 | p[1]); }
@@ -120,7 +138,11 @@ struct Rgba {
 Rgba glyph_point(Glyph glyph, float px, float py, float w, float h) {
   static constexpr Rgba kClear{0, 0, 0, 0}, kFace{34, 34, 38, 1}, kRim{94, 94, 104, 1}, kInk{236, 236, 242, 1};
   static constexpr Rgba kSymbol[4] = {{124, 166, 224, 1}, {226, 88, 96, 1}, {226, 140, 200, 1}, {70, 196, 164, 1}};
-  const float s = h / 24, c = h / 2, stroke = 1.15f * s;
+  // Round glyphs are centred in the cell, sized by its shorter side; shoulder bars use the full width.
+  const float s = std::min(w, h) / 24, stroke = 1.15f * s;
+  px -= (w - std::min(w, h)) / 2 * (w > h && w < 2 * h ? 1 : 0);
+  py -= (h - std::min(w, h)) / 2;
+  const float c = std::min(w, h) / 2;
   const float r = std::hypot(px - c, py - c);
   switch (glyph) {
     case kCross: case kCircle: case kSquare: case kTriangle: {
@@ -154,6 +176,13 @@ Rgba glyph_point(Glyph glyph, float px, float py, float w, float h) {
       if (d > 0) return kClear;
       const char* name = glyph == kL2 ? "L2" : glyph == kR2 ? "R2" : "R1";
       if (text_distance(px, py, name, w / 2 - 7 * s, c - 4.2f * s, 6 * s, 8.4f * s, 2 * s) < stroke) return kInk;
+      return d > -1.1f * s ? kRim : kFace;
+    }
+    case kOptions: {  // a small pill with three lines
+      const float d = rounded_rect(px, py, c, c, 7 * s, 10 * s, 3 * s);
+      if (d > 0) return kClear;
+      for (float y : {-4.f, 0.f, 4.f})
+        if (segment_distance(px, py, c - 3.2f * s, c + y * s, c + 3.2f * s, c + y * s) < stroke) return kInk;
       return d > -1.1f * s ? kRim : kFace;
     }
     case kDpad: {  // four separate arrow pads
@@ -209,38 +238,49 @@ bool playstation_connected() {
 Glyphs::Glyphs(const std::string& game_id) {
   for (const Atlas& a : kAtlases)
     if (game_id == a.game_id) atlas_ = &a;
+  for (const WholeIcon& icon : kWholeIcons) {
+    if (game_id != icon.game_id) continue;
+    Replacement r{{icon.texture_hash, icon.tlut_hash, icon.width, icon.height, icon.format, icon.tlut_hash != 0},
+                  std::vector<uint8_t>(size_t(icon.width) * icon.height * 4)};
+    const uint32_t w = uint32_t(icon.width * icon.size), h = uint32_t(icon.height * icon.size);
+    const uint32_t x = (icon.width - w) / 2, y = (icon.height - h) / 2;
+    draw_glyph(icon.glyph, &r.rgba[(size_t(y) * icon.width + x) * 4], icon.width, w, h);
+    replacements_.push_back(std::move(r));
+  }
 }
 
 void Glyphs::texture_bound(const uint8_t* data, uint32_t width, uint32_t height, uint32_t format,
                            const uint8_t* tlut, uint32_t tlut_format) {
   if (!atlas_ || decoded_ || width != atlas_->width || height != atlas_->height || format != atlas_->format) return;
   if (XXH64(data, size_t(width) * height, 0) != atlas_->texture_hash) return;
-  playstation_ = decode_c8(data, width, height, tlut, tlut_format);
+  Replacement r{{atlas_->texture_hash, atlas_->tlut_hash, width, height, atlas_->format, true},
+                decode_c8(data, width, height, tlut, tlut_format)};
   for (const Cell& cell : atlas_->cells) {
     const uint32_t x = cell.column * atlas_->cell, y = cell.row * atlas_->cell;
-    draw_glyph(cell.glyph, &playstation_[(size_t(y) * width + x) * 4], width, cell.columns * atlas_->cell,
-               atlas_->cell);
+    draw_glyph(cell.glyph, &r.rgba[(size_t(y) * width + x) * 4], width, cell.columns * atlas_->cell, atlas_->cell);
   }
   decoded_ = true;
-  frames_ = 0;  // decide at the next frame
+  replacements_.push_back(std::move(r));
+  if (playstation_shown_) show(replacements_.back());  // PlayStation glyphs already on: add the atlas now
 }
 
 void Glyphs::update() {
-  if (!decoded_ || frames_++ % 30) return;  // controller changes are rare: look twice a second
+  if (frames_++ % 30) return;  // controller changes are rare: look twice a second
   const bool playstation = mode_ == Mode::kAuto ? playstation_connected() : mode_ == Mode::kPlayStation;
-  if (playstation != playstation_shown_) apply(playstation);
-}
-
-void Glyphs::apply(bool playstation) {
-  aurora::texture::TextureSourceKey key{atlas_->texture_hash, atlas_->tlut_hash, atlas_->width, atlas_->height,
-                                        atlas_->format, true};
-  if (playstation) {
-    aurora::texture::RawTextureReplacement raw{playstation_, atlas_->width, atlas_->height, 1, GX_TF_RGBA8_PC,
-                                               "PlayStation button glyphs"};
-    registration_ = aurora::texture::register_replacement(key, raw).id;
-  } else if (registration_) {
-    aurora::texture::unregister_replacement({registration_, key});
-    registration_ = 0;
+  if (playstation == playstation_shown_) return;
+  for (Replacement& r : replacements_) {
+    if (playstation) {
+      show(r);
+    } else if (r.registration) {
+      aurora::texture::unregister_replacement({r.registration, r.key});
+      r.registration = 0;
+    }
   }
   playstation_shown_ = playstation;
+}
+
+void Glyphs::show(Replacement& r) {
+  aurora::texture::RawTextureReplacement raw{r.rgba, r.key.width, r.key.height, 1, GX_TF_RGBA8_PC,
+                                             "PlayStation button glyphs"};
+  r.registration = aurora::texture::register_replacement(r.key, raw).id;
 }

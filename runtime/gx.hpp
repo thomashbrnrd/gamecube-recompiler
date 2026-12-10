@@ -44,7 +44,7 @@ class Gx {
   // Bytes the CPU wrote to its FIFO. The command processor reads them only while linked to that FIFO. Draw done
   // and tokens they hold take effect at `gpu_done` (emulated time): the GPU is not instant, and games rely on it.
   void fifo_written(const uint8_t* bytes, size_t count, uint32_t addr, uint64_t gpu_done);
-  uint64_t event() const { return events_.empty() || held() ? UINT64_MAX : events_.front().due; }
+  uint64_t event() const;
   void run(uint64_t now);
 
   bool token_interrupt() const;
@@ -75,6 +75,7 @@ class Gx {
     uint64_t due;
     Signal signal;
     uint16_t token;
+    bool token_shown = false;  // the token register already holds it (an interrupt may still be held back)
   };
   static constexpr uint64_t kEventGap = 2000;  // timebase ticks (~50 us) between two signals
   void signal(Signal what, uint16_t token = 0);

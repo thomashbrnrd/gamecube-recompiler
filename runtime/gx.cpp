@@ -131,15 +131,32 @@ bool Gx::held() const {
   return ((c & kPeTokenInt) && (c & kPeTokenEnable)) || ((c & kPeFinishInt) && (c & kPeFinishEnable));
 }
 
+// Next time something changes: the front signal, or, while its interrupt is held back, the next token value (a
+// game polling the token register with interrupts off must still see it arrive).
+uint64_t Gx::event() const {
+  if (events_.empty()) return UINT64_MAX;
+  if (!held()) return events_.front().due;
+  for (const GpuEvent& e : events_)
+    if ((e.signal == Signal::kToken || e.signal == Signal::kTokenInterrupt) && !e.token_shown) return e.due;
+  return UINT64_MAX;
+}
+
 void Gx::run(uint64_t now) {
+  for (GpuEvent& e : events_) {
+    if (e.due > now) break;
+    if ((e.signal == Signal::kToken || e.signal == Signal::kTokenInterrupt) && !e.token_shown) {
+      pe_[kPeToken / 2] = e.token;
+      e.token_shown = true;
+    }
+  }
   if (events_.empty() || events_.front().due > now || held()) return;
   const GpuEvent e = events_.front();
   events_.pop_front();
   if (!events_.empty()) events_.front().due = std::max(events_.front().due, now + kEventGap);
   uint16_t& control = pe_[kPeControl / 2];
   switch (e.signal) {
-    case Signal::kToken: pe_[kPeToken / 2] = e.token; break;
-    case Signal::kTokenInterrupt: pe_[kPeToken / 2] = e.token, control |= kPeTokenInt; break;
+    case Signal::kToken: break;
+    case Signal::kTokenInterrupt: control |= kPeTokenInt; break;
     case Signal::kDrawDone: control |= kPeFinishInt; break;
     case Signal::kBreakpoint:
       // Still there: the game may have moved or disabled it since.

@@ -8,7 +8,7 @@
 class AxMixer {
  public:
   AxMixer(uint8_t* ram, uint8_t* aram) : ram_(ram), aram_(aram) {}
-  void run_list(uint32_t addr, uint32_t size);
+  void run_list(uint32_t addr, uint32_t words);
 
   static constexpr int kSamples = 160;
 

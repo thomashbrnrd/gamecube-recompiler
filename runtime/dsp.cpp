@@ -135,7 +135,7 @@ void Dsp::receive_mail(uint32_t mail) {
   // "resume" mail then tells the AX library the frame is processed.
   if ((mail >> 16) == 0xBABE) {
     ax_list_next_ = true;
-    ax_list_size_ = mail & 0xFFFF;
+    ax_list_size_ = mail & 0xFFFF;  // in 16-bit words
     return;
   }
   if (ax_list_next_) {
@@ -144,7 +144,7 @@ void Dsp::receive_mail(uint32_t mail) {
     if (trace) {
       const uint32_t addr = mail & 0x01FFFFFF;
       std::fprintf(stderr, "ax list %08X:", mail);
-      for (uint32_t i = 0; i < ax_list_size_ && addr + i + 1 < 0x01800000; i += 2)
+      for (uint32_t i = 0; i < 2 * ax_list_size_ && addr + i + 1 < 0x01800000; i += 2)
         std::fprintf(stderr, " %04X", ram_[addr + i] << 8 | ram_[addr + i + 1]);
       std::fprintf(stderr, "\n");
     }

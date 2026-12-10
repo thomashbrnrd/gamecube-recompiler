@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -79,9 +80,11 @@ uint64_t register_digest(const PPCState* s) {
       std::fwrite(s->ram, 1, PPC_RAM_SIZE, f);
       std::fclose(f);
     }
-  if (g_run.interpreted) {
-    std::fprintf(stderr, "%llu instructions interpreted, pc=%08X lr=%08X\nguest stack:", (unsigned long long)g_run.interpreted,
-                 s->pc, s->lr);
+  {  // where the game was: interpreted or not, a stop (limit, trap) says it
+    std::fprintf(stderr, "%llu instructions interpreted, pc=%08X lr=%08X ctr=%08X\n",
+                 (unsigned long long)g_run.interpreted, s->pc, s->lr, s->ctr);
+    for (int i = 0; i < 32; ++i) std::fprintf(stderr, "r%-2d %08X%s", i, s->gpr[i], i % 8 == 7 ? "\n" : "  ");
+    std::fprintf(stderr, "guest stack:");
     // EABI frames: back chain at 0(r1), saved LR at 4 of the caller's frame.
     for (uint32_t sp = s->gpr[1], i = 0; sp && ppc_ram_ptr(s, sp, 4) && i < 16; sp = ppc_read32(s, sp), ++i)
       std::fprintf(stderr, " %08X", ppc_read32(s, ppc_read32(s, sp) + 4));
@@ -199,6 +202,48 @@ bool boot_disc(Dvd& dvd, uint8_t* ram, std::string* error) {
   put32(ram, 0x34, 0x80000000 | fst);  // arena high
   put32(ram, 0x38, 0x80000000 | fst);
   put32(ram, 0x3C, fst_max);
+  return true;
+}
+
+// Runs a guest function in the interpreter until it returns; false if it does not within a generous budget.
+bool call_guest(PPCState* s, uint32_t function, std::initializer_list<uint32_t> args) {
+  constexpr uint32_t kReturn = 0x81300100;
+  uint32_t r = 3;
+  for (uint32_t a : args) s->gpr[r++] = a;
+  s->lr = kReturn;
+  s->pc = function;
+  for (uint64_t n = 0; n < 200000000 && s->pc != kReturn; ++n) ppc::execute(s, ppc_read32(s, s->pc));
+  return s->pc == kReturn;
+}
+
+// The disc's own apploader loads the game and places the file system table and the OS arena where its game
+// expects them (Mario Power Tennis keeps its main thread's stack at the top of MEM1, so an arena reaching the FST
+// up there lets its heap overwrite that stack). Run as the IPL does (and Dolphin): entry, init, main until done.
+bool run_apploader(PPCState* s, Dvd& dvd) {
+  uint8_t header[0x20];
+  if (!dvd.read(0x2440, header, sizeof header)) return false;
+  auto be32 = [](const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; };
+  const uint32_t entry = be32(header + 0x10), size = be32(header + 0x14) + be32(header + 0x18);
+  if (!entry || size > 0x100000 || !dvd.read(0x2460, s->ram + 0x01200000, size)) return false;
+  put32(s->ram, 0x01300000, 0x4E800020);  // the OSReport it is given: blr
+  // As the IPL leaves them (Dolphin does the same): the system call it uses to sync returns at once; DSI and FPU
+  // too. The game's OSInit installs its own vectors over them.
+  for (uint32_t vector : {0x300u, 0x800u, 0xC00u}) put32(s->ram, vector, 0x4C000064);  // rfi
+  constexpr uint32_t kInit = 0x81300004, kMain = 0x81300008, kClose = 0x8130000C;
+  s->gpr[1] = 0x816FFFF0;
+  if (!call_guest(s, entry, {kInit, kMain, kClose})) return false;
+  const uint32_t init = ppc_read32(s, kInit), main_fn = ppc_read32(s, kMain), close = ppc_read32(s, kClose);
+  if (!call_guest(s, init, {0x81300000})) return false;
+  for (int requests = 0; requests < 10000; ++requests) {
+    // main returns a read request in its three arguments: RAM address, length, disc offset; 0 when done.
+    if (!call_guest(s, main_fn, {kInit, kMain, kClose})) return false;
+    if (!s->gpr[3]) break;
+    const uint32_t address = ppc_read32(s, kInit) & 0x01FFFFFF, length = ppc_read32(s, kMain);
+    if (address + length > PPC_RAM_SIZE || !dvd.read(ppc_read32(s, kClose), s->ram + address, length)) return false;
+  }
+  if (!call_guest(s, close, {})) return false;
+  std::memset(s->gpr, 0, sizeof s->gpr);
+  s->lr = 0;
   return true;
 }
 
@@ -530,6 +575,7 @@ int main(int argc, char** argv) {
   s->l2c = l2c.get();
   s->host = &host;
   s->msr = 0x2032;  // FP, IR, DR, RI
+  if (!run_apploader(s.get(), g_run.hw->dvd()) && !g_run.quiet) std::printf("apploader failed: FST placed by default\n");
   s->pc = dol->entry;
 
   if (interp) {

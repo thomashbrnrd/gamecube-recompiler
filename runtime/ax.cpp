@@ -47,9 +47,11 @@ int16_t clamp16(int32_t v) { return int16_t(std::clamp(v, -32768, 32767)); }
 
 }  // namespace
 
-void AxMixer::run_list(uint32_t addr, uint32_t size) {
+// `words`: the list's length in 16-bit words, as the BABExxxx mail gives it.
+void AxMixer::run_list(uint32_t addr, uint32_t words) {
+  if (phys(addr) + 2 * words > PPC_RAM_SIZE) return;
   const uint8_t* p = ram_ + phys(addr);
-  const uint8_t* end = p + size;
+  const uint8_t* end = p + 2 * words;
   auto arg32 = [&] {
     const uint32_t v = be32(p);
     p += 4;
@@ -58,6 +60,9 @@ void AxMixer::run_list(uint32_t addr, uint32_t size) {
   while (p + 2 <= end) {
     const uint16_t cmd = be16(p);
     p += 2;
+    // Arguments past the list's end would send the mixer's output anywhere in RAM.
+    const size_t args = cmd == 0x04 || cmd == 0x10 || cmd == 0x0E ? 8 : cmd == 0x03 || cmd == 0x0F ? 0 : 4;
+    if (p + args > end) return;
     switch (cmd) {
       case 0x00:  // setup: buses start silent (the game's initial values seen so far are all zero)
         arg32();

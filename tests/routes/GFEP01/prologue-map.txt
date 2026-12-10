@@ -1,0 +1,25 @@
+# From the test card's suspended game to the prologue map (Normal), cursor on the map.
+game GFEP01
+# A copy of the test card (outside the repository, see CLAUDE.md "Carte de test").
+card ~/Library/Application Support/ppcrecomp/GFEP01/test-cards/prologue-suspended.raw
+# Health warning, intro movie, title, "Resume Chapter", the save slot; then the chapter loads.
+wait 300
+press a
+wait 240
+press a
+wait 240
+press a
+wait 240
+press a
+wait 240
+press a
+wait 240
+press a
+wait 240
+press a
+wait 240
+press a
+wait 240
+press b
+wait 600
+capture prologue-map

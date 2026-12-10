@@ -10,7 +10,7 @@ struct PadInput {
 };
 
 // Serial interface (SI, 0xCC006400), after YAGCD: controller ports, command transfers and polling.
-// A controller is plugged in port 0 only; `source` fills its state, neutral when there is none.
+// A controller is always plugged in port 0, the others as `presence` says; `source` fills their state.
 class Si {
  public:
   using Source = std::function<void(uint32_t port, PadInput& pad)>;
@@ -24,9 +24,11 @@ class Si {
   void poll();
   bool interrupt_pending() const;
   void set_source(Source source) { source_ = std::move(source); }
+  void set_presence(std::function<bool(uint32_t)> presence) { presence_ = std::move(presence); }
 
  private:
-  bool connected(uint32_t port) const { return port == 0; }
+  // Port 0 always holds a controller (games expect one); the others when `presence` says so (a host controller).
+  bool connected(uint32_t port) const { return port == 0 || (presence_ && presence_(port)); }
   bool transfer();
   void read_pad(uint32_t port, uint8_t out[8]);
 
@@ -35,4 +37,5 @@ class Si {
   uint8_t buffer_[128] = {};
   uint64_t done_at_ = UINT64_MAX;
   Source source_;
+  std::function<bool(uint32_t)> presence_;
 };

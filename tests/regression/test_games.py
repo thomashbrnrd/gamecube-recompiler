@@ -1,53 +1,39 @@
 """Non-regression checks on the user's own discs (skipped when a disc or a build is missing).
 
 Run from the repository root:  python3 -m unittest discover -s tests/regression -v
-Discs default to ~/roms/gamecube/...; override with PPC_ISO_<GAMEID>. Builds default to the directories in
-GAMES (each native build is translated from one game); override with PPC_BUILD_<GAMEID>.
+Discs and builds: tools/games.py (PPC_ISO_<GAMEID>, PPC_BUILD_<GAMEID> override them).
 """
 
 import array
 import math
-import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import wave
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-ROMS = Path.home() / "roms" / "gamecube"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from games import paths  # noqa: E402
 
-# Per game: disc, build directory, and a run that reaches sound (presses, hardware accesses, first second to check).
-GAMES = {
+# Per game: a run that reaches sound (presses, hardware accesses, first second to check).
+SOUND = {
     "GFEP01": {
-        "iso": ROMS / "Fire Emblem - Path of Radiance (Europe) (En,Fr,De,Es,It).iso",
-        "build": ROOT / "build" / "cmake",
         "input": ",".join(f"{300 + 90 * k}:0x100" for k in range(80)),  # A every 1.5 s: warning, then the intro
         "sound_mmio": 8_000_000,
         "sound_from": 18.0,
     },
-    "GM4P01": {
-        "iso": ROMS / "Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso",
-        "build": ROOT / "build" / "cmake-gm4",
-        "input": None,
-        "sound_mmio": 5_000_000,
-        "sound_from": 0.0,
-    },
+    "GM4P01": {"input": None, "sound_mmio": 5_000_000, "sound_from": 0.0},
 }
 TRACE_MMIO = 300_000
 MIN_RMS = 300  # of 32767: well above silence, well below any real mix
 
 
 def game(game_id):
-    g = GAMES[game_id]
-    iso = Path(os.environ.get(f"PPC_ISO_{game_id}", g["iso"]))
-    build = Path(os.environ.get(f"PPC_BUILD_{game_id}", g["build"]))
-    dol = ROOT / "build" / f"{game_id}.dol"
-    runtime = build / "runtime"
-    missing = [p for p in (iso, dol, runtime / "ppcrun", runtime / "ppcrun_native") if not p.exists()]
+    iso, dol, runtime, missing = paths(game_id)
     if missing:
         raise unittest.SkipTest(f"{game_id}: missing {', '.join(map(str, missing))}")
-    return g, iso, dol, runtime
+    return SOUND[game_id], iso, dol, runtime
 
 
 def run(binary, dol, iso, *args, tmp):

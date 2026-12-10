@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Plays a scripted route in a game window and captures the screen at chosen points.
+
+Usage: tools/drive.py tests/routes/GM4P01/race-2p.txt [--out DIR] [--keep]
+
+A route is a list of control pipe commands (runtime/control.hpp: press, stick, wait, p2 ..., speed), plus:
+  game GAMEID          which game (first line)
+  card PATH            memory card to start from (copied first; default: a blank card)
+  capture NAME         when the game gets there, save the window as DIR/NAME.png
+Lines starting with # are comments. The game runs 4 times faster unless the route says otherwise; --keep leaves
+the window open at the end (to play on). Needs the Screen Recording permission (tools/capture_window.sh).
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from games import ROOT, paths  # noqa: E402
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("route", type=Path)
+    parser.add_argument("--out", type=Path, default=Path("build/captures"))
+    parser.add_argument("--keep", action="store_true")
+    args = parser.parse_args()
+
+    lines = [l.strip() for l in args.route.read_text().splitlines()]
+    lines = [l for l in lines if l and not l.startswith("#")]
+    game = next(l.split()[1] for l in lines if l.startswith("game "))
+    iso, dol, runtime, missing = paths(game)
+    if missing:
+        sys.exit(f"missing: {', '.join(map(str, missing))}")
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        card = tmp / "card.raw"
+        for l in lines:
+            if l.startswith("card "):
+                shutil.copy(Path(os.path.expanduser(l[5:].strip())), card)
+        pipe, log = tmp / "control", tmp / "log.txt"
+        os.mkfifo(pipe)
+        game_proc = subprocess.Popen(
+            [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--speed", "4", "--control", pipe,
+             "--memcard", card], stdout=subprocess.DEVNULL, stderr=open(log, "w"))
+        try:
+            time.sleep(1)
+            with open(pipe, "w") as control:
+                for l in lines:
+                    if l.startswith(("game ", "card ")):
+                        continue
+                    if l.startswith("capture "):
+                        name = l.split(maxsplit=1)[1]
+                        control.write(f"mark {name}\n")
+                        control.flush()
+                        wait_for(log, f"control: mark {name}", game_proc)
+                        time.sleep(0.3)  # the frame after the mark reaches the window
+                        out = args.out / f"{name}.png"
+                        subprocess.run([ROOT / "tools" / "capture_window.sh", out], check=True)
+                        print(out)
+                    else:
+                        control.write(l + "\n")
+                        control.flush()
+                if args.keep:
+                    control.write("speed 1\n")
+                    control.flush()
+                    print("playing on; close the window to stop")
+                    game_proc.wait()
+        finally:
+            if game_proc.poll() is None:
+                game_proc.terminate()
+                game_proc.wait()
+
+
+def wait_for(log, text, proc, timeout=600):
+    end = time.time() + timeout
+    while time.time() < end:
+        if text in log.read_text(errors="replace"):
+            return
+        if proc.poll() is not None:
+            sys.exit(f"the game stopped before '{text}':\n{log.read_text(errors='replace')[-2000:]}")
+        time.sleep(0.2)
+    sys.exit(f"timed out waiting for '{text}'")
+
+
+if __name__ == "__main__":
+    main()

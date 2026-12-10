@@ -385,8 +385,9 @@ int main(int argc, char** argv) {
     }
     g_run.hw->set_audio_sink([](const int16_t* frames, size_t count, uint32_t rate) { wav.write(frames, count, rate); });
   }
-  // Controller port 0 adds up: the host controller when playing, scripted presses, the control pipe.
+  // A port's state adds up: the host controller when playing, scripted presses (port 0), the control pipe.
   std::vector<Si::Source> sources;
+  std::vector<std::function<bool(uint32_t)>> presences;  // ports 1-3 are plugged in when one of these says so
   if (!script.empty()) {
     sources.push_back([script, field = uint64_t(0)](uint32_t port, PadInput& pad) mutable {
       if (port != 0) return;
@@ -415,9 +416,8 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "error: cannot open control pipe %s\n", control_path);
       return 1;
     }
-    sources.push_back([](uint32_t port, PadInput& pad) {
-      if (port == 0) control.apply(pad);
-    });
+    sources.push_back([](uint32_t port, PadInput& pad) { control.apply(port, pad); });
+    presences.push_back([](uint32_t port) { return control.drives(port); });
   }
   if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram.get(), &error)) return fail(app, error);
 #ifdef PPC_MENU
@@ -463,6 +463,7 @@ int main(int argc, char** argv) {
 #endif
     g_run.hw->gx().set_sink(renderer.get());
     sources.insert(sources.begin(), read_controller);
+    presences.push_back(controller_present);
     g_run.hw->set_speed(speed);
     set_playback_speed(speed);
     g_run.hw->set_audio_sink(play_audio);
@@ -500,6 +501,13 @@ int main(int argc, char** argv) {
   if (!sources.empty()) {
     g_run.hw->si().set_source([sources](uint32_t port, PadInput& pad) {
       for (const auto& source : sources) source(port, pad);
+    });
+  }
+  if (!presences.empty()) {
+    g_run.hw->si().set_presence([presences](uint32_t port) {
+      for (const auto& present : presences)
+        if (present(port)) return true;
+      return false;
     });
   }
 

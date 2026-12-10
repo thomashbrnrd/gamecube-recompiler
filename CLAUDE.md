@@ -235,8 +235,11 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   sommets (`0x48`) ; l'adaptateur déclare donc chaque tableau aussi grand que les indices réellement lus
   (`vertex_layout`, partagé avec le décodeur), l'agrandit au besoin et ne le redéclare pas à la même base avant une
   invalidation. Les tampons d'Aurora sont fixes (au-delà : `abort`) : l'image est coupée avant (3 Mio de flux, 7 Mio
-  de tableaux comptés, uniformes estimés par tracé d'après `aurora_get_stats`, ~1 Ko par appel réel). Une coupure
-  repart d'un EFB vide : l'ancienne limite de 8 000 tracés vidait les courses de Mario Kart (~6 000 à 22 000 tracés). Les fonctions recompilées appelées depuis l'interpréteur
+  de tableaux comptés, uniformes estimés). Aurora fusionne les tracés consécutifs sans changement d'état : 13 000
+  tracés GX d'une course à deux font ~350 appels réels et 0,5 Mo d'uniformes sur 24. L'estimation compte les tracés
+  précédés d'un changement d'état (jusqu'à 1,7 fois moins que les appels réels, mesuré), × 3, × le coût par appel
+  tiré de `aurora_get_stats` (uniformes / appels de la même image, +25 %, décroissance lente). Une coupure repart
+  d'un EFB vide : une limite en tracés (8 000, puis une estimation par tracé) vidait les courses de Mario Kart. Les fonctions recompilées appelées depuis l'interpréteur
   (gestionnaires d'interruption) tournent en natif.
 - Rendu (`runtime/render.cpp`, `ppcrun_native --render`, build avec `-DAURORA_DIR=~/dev/_ext/aurora`) : le flux
   GX décodé part vers Aurora, qui lit lui-même les registres CP/XF/BP. L'adaptateur ajoute ce qu'un flux
@@ -247,7 +250,10 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   vidéo d'intro (THP) est correcte**, sans les rayures du portage ModernGekko. Les adresses physiques sont
   bornées à 24 Mio et non masquées (24 Mio n'est pas une puissance de 2).
 - Manette (`runtime/si.cpp`, d'après YAGCD) : interface série, transferts (type `0x00` → manette standard
-  `0x09`, origine `0x41`/`0x42`), port 0 branché, les autres sans réponse ; interrogation une fois par trame.
+  `0x09`, origine `0x41`/`0x42`), interrogation une fois par trame. Port 0 toujours branché ; **ports 1 à 3 branchés
+  quand une manette de l'hôte les tient** (Aurora donne à chaque nouvelle manette SDL le port libre suivant,
+  `controller_present`) ou quand le tube de contrôle les pilote (`p2 …`) : multijoueur local vérifié sur Mario Kart
+  (2 joueurs jusqu'à la course, 2026-12-10). Le rapport porte toujours le bit `0x0080` (« use origin »).
   Avec `--render`, l'état vient du module PAD d'Aurora (SDL3) : **la DualSense en Bluetooth fonctionne**
   (✕ = A), elle fait passer l'avertissement et les écrans suivants. Sans rendu, la manette reste au repos.
 - Carte mémoire et EXI (`runtime/exi.cpp`, d'après YAGCD) : trois canaux, transferts immédiats et DMA,
@@ -344,9 +350,14 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
   `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DPPC_GEN_DIR=$PWD/build/gen -DAURORA_DIR=$HOME/dev/_ext/aurora`
   et `cmake --build build/cmake` (Aurora `f77492f`, cloné hors du dépôt).
 - Jouer : `build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc "<iso>" --render` (DualSense : ✕ = A).
+- **Trajets scriptés (à préférer)** : `python3 tools/drive.py tests/routes/<ID>/<trajet>.txt [--out DIR] [--keep]`
+  joue un trajet versionné (commandes du tube + `game`, `card`, `capture NOM`) et capture la fenêtre au bon moment
+  (commande `mark` du tube, attendue dans le journal). Trajets : `GM4P01/title-menu`, `GM4P01/race-2p`,
+  `GFEP01/prologue-map`. Disques et builds : `tools/games.py` (partagé avec les tests). En écrire un nouveau pour
+  chaque parcours qu'on refait.
 - **Jouer soi-même (agent)** : `--render --speed 4 --control /chemin/ctl` puis écrire des commandes dans le tube
-  (`printf 'press a\nwait 240\n' > ctl` ; `press left`, `press a+start 10`, `stick X Y N`, `wait N`, `speed 1`),
-  et capturer l'écran. En ×4 : ~230 images/s, vsync coupée, son accéléré. Chemin vers le jeu : avertissement →
+  (`printf 'press a\nwait 240\n' > ctl` ; `press left`, `press a+start 10`, `stick X Y N` (décalages −127…127),
+  `wait N`, `speed 1`, `mark TEXTE`, préfixe `p2`…`p4` pour un autre port), et capturer l'écran. En ×4 : ~230 images/s, vsync coupée, son accéléré. Chemin vers le jeu : avertissement →
   vidéo → titre (Start) → carte mémoire absente (A) → « Start anyway? » (gauche puis A).
 - **Carte de test** (hors dépôt) : `~/Library/Application Support/ppcrecomp/GFEP01/test-cards/prologue-suspended.raw`
   contient une partie suspendue sur la carte du prologue (Normal, emplacement 2) et la sauvegarde du prologue

@@ -1,0 +1,56 @@
+# Two players, Grand Prix 50cc, Mushroom Cup: from a blank card to the start of Luigi Circuit.
+game GM4P01
+# Port 2 plugged in, for routes that need two players.
+p2 wait 1
+# 60 Hz screen, Lakitu, then the opening movie: Start skips it, Start again leaves the title.
+wait 1500
+press start
+wait 400
+press start
+wait 300
+# "The Memory Card in Slot A is corrupted..." (NO by default): the stick, not the D-pad, moves the choice.
+stick -100 0 8
+press a
+wait 200
+# "Formatting ... will erase all previously saved data" (NO by default)
+stick -100 0 8
+press a
+wait 400
+# "Would you like to create data?" (YES by default)
+press a
+wait 400
+# Start Game, then 2 players (stick down), versus (P1 vs P2), Grand Prix, 50cc.
+press a
+wait 300
+stick 0 -100 8
+wait 30
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+capture characters
+# Each player confirms three times: the highlighted pair, the kart, then OK?.
+press a
+p2 press a
+wait 90
+p2 wait 90
+press a
+p2 press a
+wait 90
+p2 wait 90
+press a
+p2 press a
+wait 300
+p2 wait 300
+capture cup
+# Mushroom Cup, then the course flyover and the countdown.
+press a
+wait 300
+capture before-race
+press a
+wait 1800
+capture race

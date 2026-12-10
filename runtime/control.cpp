@@ -54,6 +54,13 @@ void Control::parse(const std::string& line) {
   std::stringstream in(line);
   std::string cmd;
   in >> cmd;
+  uint32_t port = 0;
+  if (cmd.size() == 2 && cmd[0] == 'p' && cmd[1] >= '1' && cmd[1] <= '4') {
+    port = uint32_t(cmd[1] - '1');
+    in >> cmd;
+  }
+  std::deque<Step>& steps_ = this->steps_[port];
+  if (cmd == "press" || cmd == "stick" || cmd == "wait") driven_ |= 1u << port;
   if (cmd == "press") {
     std::string names;
     uint32_t fields = 6;
@@ -77,6 +84,12 @@ void Control::parse(const std::string& line) {
     uint32_t fields = 0;
     in >> fields;
     steps_.push_back(Step{PadInput{}, false, fields});
+  } else if (cmd == "mark") {
+    std::string text;
+    std::getline(in >> std::ws, text);
+    Step mark;
+    mark.mark = text;
+    steps_.push_back(mark);
   } else if (cmd == "speed") {
     double factor = 1;
     in >> factor;
@@ -90,10 +103,14 @@ void Control::parse(const std::string& line) {
   }
 }
 
-void Control::apply(PadInput& pad) {
-  if (fd_ < 0) return;
+void Control::apply(uint32_t port, PadInput& pad) {
+  if (fd_ < 0 || port >= 4) return;
   read_commands();
-  while (!steps_.empty() && steps_.front().fields == 0) steps_.pop_front();
+  std::deque<Step>& steps_ = this->steps_[port];
+  while (!steps_.empty() && steps_.front().fields == 0) {
+    if (!steps_.front().mark.empty()) std::fprintf(stderr, "control: mark %s\n", steps_.front().mark.c_str());
+    steps_.pop_front();
+  }
   if (steps_.empty()) return;
   Step& step = steps_.front();
   pad.buttons |= step.pad.buttons;

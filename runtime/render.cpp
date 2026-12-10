@@ -49,7 +49,11 @@ class AuroraSink final : public GxSink {
       flush_textures();
       ++draws_;
       ++frame_draws_;
+      if (state_changed_) ++frame_calls_;
+      state_changed_ = false;
       depth_replaced = replace_depth();
+    } else if (op != 0x00) {
+      state_changed_ = true;
     }
     // Array bases are physical addresses: Aurora only takes them as host pointers.
     if (op == 0x08) cp_[p[1]] = be32(p + 2);
@@ -72,7 +76,7 @@ class AuroraSink final : public GxSink {
     // stretch without a copy to the display (loading, fades), is cut into frames that re-present the last image.
     frame_bytes_ += size;
     if (frame_bytes_ > kMaxFrameBytes || frame_storage_ > kMaxFrameStorage ||
-        uint64_t(frame_draws_) * uniform_per_draw_ > kMaxFrameUniforms) {
+        uint64_t(frame_calls_) * 3 * uniform_per_call_ > kMaxFrameUniforms) {
       if (!split_reported_)
         std::fprintf(stderr, "render: frame split at %zu bytes, %u draws, %zu bytes of arrays\n", frame_bytes_,
                      frame_draws_, frame_storage_);
@@ -353,10 +357,12 @@ class AuroraSink final : public GxSink {
   }
 
   void next_frame() {
-    // Uniforms per draw depend on how Aurora merges draws: twice the recent worst ratio (its statistics lag a
-    // frame or two, so the estimate only decays slowly).
-    if (const AuroraStats* stats = aurora_get_stats(); stats && frame_draws_ > 100)
-      uniform_per_draw_ = std::max<uint64_t>(uniform_per_draw_ * 99 / 100, 2 * stats->lastUniformSize / frame_draws_);
+    // Uniforms per Aurora draw call, from its statistics (a frame or two late, so the estimate decays slowly).
+    if (const AuroraStats* stats = aurora_get_stats(); stats && stats->drawCallCount > 10)
+      uniform_per_call_ = std::max<uint64_t>(uniform_per_call_ * 99 / 100,
+                                             uint64_t(stats->lastUniformSize) * 5 / 4 / stats->drawCallCount);
+    frame_calls_ = 0;
+    state_changed_ = true;
     frame_bytes_ = 0;
     frame_storage_ = 0;
     frame_draws_ = 0;
@@ -395,10 +401,13 @@ class AuroraSink final : public GxSink {
   static constexpr size_t kMaxFrameStorage = 7 << 20;     // indexed arrays: 8 MiB
   static constexpr uint64_t kMaxFrameUniforms = 20 << 20;  // uniforms: 24 MiB
   size_t frame_bytes_ = 0, frame_storage_ = 0;
-  uint32_t frame_draws_ = 0;
+  uint32_t frame_draws_ = 0, frame_calls_ = 0;
+  bool state_changed_ = true;
   uint32_t pushed_ = 0;                 // arrays already in this frame's storage
   uint32_t stale_ = ~0u;                // arrays to declare again even at the same base
-  uint64_t uniform_per_draw_ = 2560;    // until measured: about 8 000 draws a frame
+  // Aurora merges consecutive draws with no state change between them into one call; draws after a state change
+  // undercount its calls by up to 1.7 times (measured on Mario Kart), hence the factor 3 above.
+  uint64_t uniform_per_call_ = 3840;    // until measured: Aurora's largest uniform block
   bool split_reported_ = false;
   const bool trace_ = std::getenv("PPC_TRACE_TEX") != nullptr;
   uint32_t frames_ = 0, draws_ = 0, textures_ = 0, copies_ = 0;
@@ -470,6 +479,12 @@ void read_controller(uint32_t port, PadInput& pad) {
   pad.c_y = uint8_t(s.substickY + 0x80);
   pad.l = s.triggerLeft;
   pad.r = s.triggerRight;
+}
+
+bool controller_present(uint32_t port) {
+  PADStatus status[PAD_CHANMAX];
+  PADRead(status);
+  return port < PAD_CHANMAX && status[port].err == PAD_ERR_NONE;
 }
 
 namespace {

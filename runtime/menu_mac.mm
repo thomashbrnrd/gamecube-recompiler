@@ -132,8 +132,8 @@ void show_error(const std::string& message) {
   }
 }
 
-void set_app_icon(const uint32_t* rgba, int width, int height) {
-  @autoreleasepool {
+static NSImage* banner_icon(const uint32_t* rgba, int width, int height) {
+  {
     NSBitmapImageRep* source = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
                                                                        pixelsWide:width
                                                                        pixelsHigh:height
@@ -172,6 +172,34 @@ void set_app_icon(const uint32_t* rgba, int width, int height) {
                               [banner drawInRect:NSMakeRect(512 - w / 2, 512 - h / 2, w, h)];
                               return YES;
                             }];
-    NSApp.applicationIconImage = icon;
+    return icon;
+  }
+}
+
+void set_app_icon(const uint32_t* rgba, int width, int height) {
+  @autoreleasepool {
+    NSApp.applicationIconImage = banner_icon(rgba, width, height);
+  }
+}
+
+bool write_app_icon(const uint32_t* rgba, int width, int height, const std::string& png_path) {
+  @autoreleasepool {
+    NSImage* icon = banner_icon(rgba, width, height);
+    NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+                                                                       pixelsWide:1024
+                                                                       pixelsHigh:1024
+                                                                    bitsPerSample:8
+                                                                  samplesPerPixel:4
+                                                                         hasAlpha:YES
+                                                                         isPlanar:NO
+                                                                   colorSpaceName:NSDeviceRGBColorSpace
+                                                                      bytesPerRow:0
+                                                                     bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+    [icon drawInRect:NSMakeRect(0, 0, 1024, 1024)];
+    [NSGraphicsContext restoreGraphicsState];
+    NSData* png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    return [png writeToFile:[NSString stringWithUTF8String:png_path.c_str()] atomically:YES];
   }
 }

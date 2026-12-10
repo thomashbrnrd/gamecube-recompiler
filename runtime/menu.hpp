@@ -25,3 +25,5 @@ std::string choose_disc();
 void show_error(const std::string& message);
 // Shows the game's banner (RGBA, see Banner) as the Dock icon while it runs.
 void set_app_icon(const uint32_t* rgba, int width, int height);
+// Writes the same icon as a 1024x1024 PNG (for the app bundle built from the player's disc).
+bool write_app_icon(const uint32_t* rgba, int width, int height, const std::string& png_path);

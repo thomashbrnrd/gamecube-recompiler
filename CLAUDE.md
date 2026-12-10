@@ -21,7 +21,8 @@ l'argument principal (Dolphin tourne déjà très bien sur ce jeu).
   code dans ce dépôt sans décision explicite sur la licence.
 - Pas de marques ni de logos Nintendo dans le nom ou l'interface du projet lui-même. Exception (décidée le
   2026-12-10) : le titre et la bannière lus sur le disque de l'utilisateur s'affichent pendant la partie, comme les
-  bannières de Dolphin ; rien n'est distribué.
+  bannières de Dolphin, et nomment l'app construite chez lui à partir de son disque (nom et icône de jeu dans
+  `/Applications/GameCube`) ; rien n'est distribué.
 
 ## Ce que l'on sait du jeu (mesuré avec `tools/extract_dol.py`)
 - Disque : `GFEP01`, titre « FIRE EMBLEM GC EU », ISO brut. DOL à `0x20300` dans l'ISO, FST à `0x2d0800`.
@@ -204,10 +205,14 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
   `PPC_TRACE_GX=1` affiche chaque commande décodée.
-- **Application macOS** : `cmake --build build/cmake --target install-app` l'installe dans `~/Applications`
-  (lancement par double-clic, Launchpad, Spotlight) ; `--target app` → `build/cmake/ppcrecomp.app` seulement (`tools/make_app.sh` :
-  `Info.plist`, icône dessinée par `tools/make_icon.swift`, signature ad hoc). Lancée sans argument (double-clic),
-  elle joue : le disque vient des réglages (`disc=`) ou d'une fenêtre de choix, le DOL est lu sur le disque
+- **Application macOS, une par jeu** (2026-12-10) : configurer le build avec `-DPPC_DISC=<iso>` (le disque dont il est
+  traduit), puis `cmake --build <build> --target install-app` → `/Applications/GameCube/<titre du disque>.app`
+  (`tools/install_app.sh`) ; `--target app` → `<build>/<titre>.app` seulement (`tools/make_app.sh` : le binaire
+  exporte titre, ID et icône dessinée de la bannière avec `--export-icon`, `Info.plist` au nom du jeu, identifiant
+  `local.ppcrecomp.<ID>`, chemin du disque dans `Contents/Resources/disc.txt`, signature ad hoc). Sans `PPC_DISC` :
+  `ppcrecomp.app` avec l'icône générique (`tools/make_icon.swift`). Installées : Fire Emblem (`build/cmake`) et
+  Mario Kart (`build/cmake-gm4`). Lancée sans argument (double-clic),
+  elle joue : le disque vient de `disc.txt`, sinon des réglages (`disc=`), sinon d'une fenêtre de choix, le DOL est lu sur le disque
   (`Dol::load_from_disc`, le premier argument DOL est devenu facultatif partout), les erreurs s'affichent dans
   une alerte, et un disque d'un autre jeu est refusé (`ppc_gen_entry`). Les bibliothèques Homebrew (SDL3, fmt,
   zstd, 40 d'abseil) sont copiées dans `Contents/Frameworks` par `tools/bundle_libs.py` (références en
@@ -322,7 +327,10 @@ Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso
     horizontal dit la demi-ligne ; sinon `VIGetNextField` voit toujours la même trame et le lecteur THP ne démarre
     jamais une vidéo entrelacée.
   Écran-titre et démos de course (1, 2 et 4 joueurs, circuits variés) corrects depuis la refonte des limites par
-  image (voir « Rendu, garde-fous »). Pas encore joué soi-même : menus, course à la manette.
+  image (voir « Rendu, garde-fous »).
+- **Manette** : le stick navigue dans les menus ; la croix n'y sert pas, par conception du jeu (vérifié dans le code
+  du menu-titre). Adresses, méthode pour nommer les fonctions avec la carte de liaison du disque, et pièges :
+  **`docs/GM4P01.md`** (à compléter à chaque trouvaille sur ce jeu).
   Aussi : l'adaptateur applique le masque d'écriture BP (0xFE), comme Aurora. Fire Emblem inchangé (traces, carte).
   Natif et interpréteur identiques sur 300 000 accès.
 ## Reprendre le travail (mémo de continuité)

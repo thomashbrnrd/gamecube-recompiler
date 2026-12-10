@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -301,6 +302,7 @@ int main(int argc, char** argv) {
   std::vector<Press> script;
   const char* wav_path = nullptr;
   const char* control_path = nullptr;
+  [[maybe_unused]] const char* icon_path = nullptr;
   const char* memcard_path = nullptr;
 #ifdef PPC_RENDER
   double speed = 1;
@@ -335,12 +337,18 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--control") && i + 1 < argc) control_path = argv[++i];
     else if (!std::strcmp(argv[i], "--memcard") && i + 1 < argc) memcard_path = argv[++i];
     else if (!std::strcmp(argv[i], "--max-mmio") && i + 1 < argc) g_run.max_mmio = std::strtoull(argv[++i], nullptr, 0);
+#ifdef PPC_MENU
+    else if (!std::strcmp(argv[i], "--export-icon") && i + 1 < argc) icon_path = argv[++i];
+#endif
     else return usage();
   }
 
 #ifdef PPC_RENDER
   if (app) {
     g_run.quiet = true;
+    // An app built for the player's disc carries its path (tools/make_app.sh); the shared settings come next.
+    std::ifstream bundled(std::filesystem::path(argv[0]).parent_path() / "../Resources/disc.txt");
+    if (std::string path; std::getline(bundled, path) && std::filesystem::exists(path)) render.settings.disc = path;
     if (render.settings.disc.empty() || !std::filesystem::exists(render.settings.disc)) {
 #ifdef PPC_MENU
       render.settings.disc = choose_disc();
@@ -412,6 +420,18 @@ int main(int argc, char** argv) {
     });
   }
   if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram.get(), &error)) return fail(app, error);
+#ifdef PPC_MENU
+  if (icon_path) {  // for tools/make_app.sh: the game's ID and title, and its icon
+    Banner banner;
+    if (!read_banner(g_run.hw->dvd(), &banner) || !write_app_icon(banner.rgba.data(), Banner::kWidth,
+                                                                  Banner::kHeight, icon_path)) {
+      std::fprintf(stderr, "error: no banner on this disc\n");
+      return 1;
+    }
+    std::printf("%.6s\t%s\n", reinterpret_cast<const char*>(ram.get()), banner.title.c_str());
+    return 0;
+  }
+#endif
   // Playing without --memcard: slot A holds a card kept in the user's data, one per game.
   std::string default_card;
 #ifdef PPC_RENDER

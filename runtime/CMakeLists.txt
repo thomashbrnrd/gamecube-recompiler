@@ -21,13 +21,16 @@ if(PPC_GEN_DIR)
       set_source_files_properties(menu_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
       target_link_libraries(ppcrun_native PRIVATE "-framework AppKit")
       target_compile_definitions(ppcrun_native PRIVATE PPC_MENU)
-      # `cmake --build build/cmake --target app` writes build/cmake/ppcrecomp.app.
+      # `--target app` writes build/<dir>/<game title>.app, named and drawn from the disc given with -DPPC_DISC
+      # (the player's own, the one this build was translated from); without it, ppcrecomp.app asks for the disc.
+      set(PPC_DISC "" CACHE FILEPATH "Disc image the app plays (title and icon come from its banner)")
       add_custom_target(app COMMAND ${CMAKE_SOURCE_DIR}/tools/make_app.sh $<TARGET_FILE:ppcrun_native>
-                                    ${CMAKE_BINARY_DIR} DEPENDS ppcrun_native VERBATIM)
-      # `--target install-app` also copies it to ~/Applications (Launchpad, Spotlight, double-click).
+                                    ${CMAKE_BINARY_DIR} ${PPC_DISC} DEPENDS ppcrun_native VERBATIM)
+      # `--target install-app` also installs it in /Applications/GameCube (Finder, Launchpad, Spotlight).
       add_custom_target(install-app
-                        COMMAND ditto ${CMAKE_BINARY_DIR}/ppcrecomp.app $ENV{HOME}/Applications/ppcrecomp.app
-                        DEPENDS app VERBATIM)
+                        COMMAND ${CMAKE_SOURCE_DIR}/tools/install_app.sh $<TARGET_FILE:ppcrun_native>
+                                ${CMAKE_BINARY_DIR} ${PPC_DISC}
+                        DEPENDS ppcrun_native VERBATIM)
     endif()
     target_compile_definitions(ppcrun_native PRIVATE PPC_RENDER)
     target_include_directories(ppcrun_native PRIVATE ${AURORA_DIR}/lib)

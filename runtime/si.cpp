@@ -111,7 +111,7 @@ void Si::read_pad(uint32_t port, uint8_t out[8]) {
   PadInput pad;
   if (source_) source_(port, pad);
   out[0] = uint8_t(pad.buttons >> 8);
-  out[1] = uint8_t(pad.buttons);
+  out[1] = uint8_t(pad.buttons | 0x80);  // a standard controller always sets "use origin"
   out[2] = pad.stick_x;
   out[3] = pad.stick_y;
   out[4] = pad.c_x;

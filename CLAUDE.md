@@ -202,6 +202,11 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   de commandes qui décode le flux dès qu'il arrive (registres CP/XF/BP, listes d'affichage, tailles de sommets
   d'après le descripteur et les formats), moteur de pixels : jetons et « draw done » avec leurs interruptions.
   `PPC_TRACE_GX=1` affiche chaque commande décodée.
+- Rendu, garde-fous : Aurora copie à chaque tracé toute l'étendue déclarée d'un tableau de sommets indexé (tampon
+  de 8 Mio par image) ; l'adaptateur déclare donc chaque tableau aussi grand que les indices réellement lus
+  (`vertex_layout`, partagé avec le décodeur) et l'agrandit au besoin. Une image sans copie vers l'écran est
+  coupée au-delà de 3 Mio ou 8 000 tracés. Les fonctions recompilées appelées depuis l'interpréteur
+  (gestionnaires d'interruption) tournent en natif.
 - Rendu (`runtime/render.cpp`, `ppcrun_native --render`, build avec `-DAURORA_DIR=~/dev/_ext/aurora`) : le flux
   GX décodé part vers Aurora, qui lit lui-même les registres CP/XF/BP. L'adaptateur ajoute ce qu'un flux
   matériel ne donne pas : pointeurs vers la RAM émulée pour les tableaux de sommets, textures, palettes et
@@ -261,6 +266,10 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
   (`printf 'press a\nwait 240\n' > ctl` ; `press left`, `press a+start 10`, `stick X Y N`, `wait N`, `speed 1`),
   et capturer l'écran. En ×4 : ~230 images/s, vsync coupée, son accéléré. Chemin vers le jeu : avertissement →
   vidéo → titre (Start) → carte mémoire absente (A) → « Start anyway? » (gauche puis A).
+- **Carte de test** (hors dépôt) : `~/Library/Application Support/ppcrecomp/GFEP01/test-cards/prologue-suspended.raw`
+  contient une partie suspendue sur la carte du prologue (Normal, emplacement 2) et la sauvegarde du prologue
+  en Facile (emplacement 1). La copier avant usage (le jeu écrit dessus), puis `--memcard copie.raw` et
+  `press a` ×4 (avertissement, vidéo, titre, « Resume Chapter ») + `press a` (emplacement) → la carte.
 - Voir l'écran sans l'utilisateur : `tools/capture_window.sh sortie.png` (autorisation « Enregistrement de
   l'écran » accordée à l'app Claude). Sans appui, l'avertissement passe seul après ~3 600 images, puis la
   vidéo d'intro démarre.

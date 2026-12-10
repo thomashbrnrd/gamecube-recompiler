@@ -202,6 +202,14 @@ extern "C" void ppc_call(PPCState* s, uint32_t target, uint32_t return_pc) {
         s->pc = s->npc;
       }
     }
+    // Interpreted code (exception vectors, handlers) calling recompiled code runs it natively; its blr returns
+    // here, with LR holding where execution continues.
+    if (PPCFunc fn = ppc_lookup(s->pc)) {
+      fn(s);
+      s->pc = s->lr & ~3u;
+      after_rfi = false;
+      continue;
+    }
     const uint32_t w = ppc_read32(s, s->pc);
     ppc::execute(s, w);
     after_rfi = is_rfi(w);

@@ -3,6 +3,20 @@
 #include <cstdint>
 #include <vector>
 
+// One vertex attribute as a draw stores it: direct data, or indices into array 0..11 (position, normal, two
+// colours, eight texture coordinates; CP registers 0xA0 + array).
+struct VertexAttribute {
+  uint8_t array;        // 0xFF when direct (data or matrix index)
+  uint8_t index_bytes;  // 1 or 2 when indexed
+  uint8_t indices;      // 3 for normal/binormal/tangent with separate indices
+  uint8_t size;         // bytes in the vertex
+};
+constexpr uint32_t kMaxVertexAttributes = 21;
+
+// Layout of a vertex of format `vat` from the CP registers (descriptor 0x50/0x60, formats 0x70/0x80/0x90).
+// Fills `attrs` (if given) in stream order and returns the vertex size.
+uint32_t vertex_layout(const uint32_t* cp_regs, uint32_t vat, VertexAttribute* attrs, uint32_t* count);
+
 // Receives every decoded command, display lists expanded in place of their call.
 class GxSink {
  public:

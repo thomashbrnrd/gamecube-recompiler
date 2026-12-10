@@ -28,16 +28,6 @@ uint32_t color_size(uint32_t format) {
   return sizes[format & 7];
 }
 
-// Attribute mode from the vertex descriptor: none, direct, 8-bit index, 16-bit index.
-uint32_t attribute_size(uint32_t mode, uint32_t direct_size, uint32_t indices = 1) {
-  switch (mode) {
-    case 1: return direct_size;
-    case 2: return indices;
-    case 3: return 2 * indices;
-    default: return 0;
-  }
-}
-
 }  // namespace
 
 uint16_t Gx::read_cp(uint32_t off) const {
@@ -115,25 +105,36 @@ void Gx::bp_write(uint32_t value) {
   }
 }
 
-uint32_t Gx::vertex_size(uint32_t vat) const {
-  const uint32_t lo = cp_regs_[kCpVcdLo], hi = cp_regs_[kCpVcdHi];
-  const uint32_t a = cp_regs_[kCpVatA + vat], b = cp_regs_[kCpVatB + vat], c = cp_regs_[kCpVatC + vat];
-  uint32_t size = 0;
-  for (uint32_t bit = 0; bit < 9; ++bit) size += (lo >> bit) & 1;  // position/normal and texture matrix indices
-  size += attribute_size((lo >> 9) & 3, ((a & 1) ? 3 : 2) * component_size((a >> 1) & 7));
+uint32_t vertex_layout(const uint32_t* r, uint32_t vat, VertexAttribute* attrs, uint32_t* count) {
+  const uint32_t lo = r[kCpVcdLo], hi = r[kCpVcdHi];
+  const uint32_t a = r[kCpVatA + vat], b = r[kCpVatB + vat], c = r[kCpVatC + vat];
+  uint32_t size = 0, n = 0;
+  // Mode: 0 absent, 1 direct, 2 8-bit index, 3 16-bit index.
+  auto add = [&](uint32_t mode, uint32_t array, uint32_t direct, uint32_t indices = 1) {
+    if (!mode) return;
+    VertexAttribute v{0xFF, 0, 0, uint8_t(direct)};
+    if (mode >= 2) v = {uint8_t(array), uint8_t(mode - 1), uint8_t(indices), uint8_t((mode - 1) * indices)};
+    if (attrs) attrs[n] = v;
+    ++n;
+    size += v.size;
+  };
+  for (uint32_t bit = 0; bit < 9; ++bit) add((lo >> bit) & 1, 0xFF, 1);  // position/normal and texture matrix indices
+  add((lo >> 9) & 3, 0, ((a & 1) ? 3 : 2) * component_size((a >> 1) & 7));
   const bool nbt = (a >> 9) & 1;
-  size += attribute_size((lo >> 11) & 3, (nbt ? 9 : 3) * component_size((a >> 10) & 7), nbt && (a >> 31) ? 3 : 1);
-  size += attribute_size((lo >> 13) & 3, color_size((a >> 14) & 7));
-  size += attribute_size((lo >> 15) & 3, color_size((a >> 18) & 7));
+  add((lo >> 11) & 3, 1, (nbt ? 9 : 3) * component_size((a >> 10) & 7), nbt && (a >> 31) ? 3 : 1);
+  add((lo >> 13) & 3, 2, color_size((a >> 14) & 7));
+  add((lo >> 15) & 3, 3, color_size((a >> 18) & 7));
   // Texture coordinates: (count bit, format) per coordinate, spread over the three attribute tables.
   const uint32_t tex[8][2] = {{(a >> 21) & 1, (a >> 22) & 7}, {b & 1, (b >> 1) & 7},
                               {(b >> 9) & 1, (b >> 10) & 7},  {(b >> 18) & 1, (b >> 19) & 7},
                               {(b >> 27) & 1, (b >> 28) & 7}, {(c >> 5) & 1, (c >> 6) & 7},
                               {(c >> 14) & 1, (c >> 15) & 7}, {(c >> 23) & 1, (c >> 24) & 7}};
-  for (uint32_t i = 0; i < 8; ++i)
-    size += attribute_size((hi >> (2 * i)) & 3, (tex[i][0] ? 2 : 1) * component_size(tex[i][1]));
+  for (uint32_t i = 0; i < 8; ++i) add((hi >> (2 * i)) & 3, 4 + i, (tex[i][0] ? 2 : 1) * component_size(tex[i][1]));
+  if (count) *count = n;
   return size;
 }
+
+uint32_t Gx::vertex_size(uint32_t vat) const { return vertex_layout(cp_regs_, vat, nullptr, nullptr); }
 
 size_t Gx::command(const uint8_t* p, size_t n) {
   if (!n || desynced_) return 0;

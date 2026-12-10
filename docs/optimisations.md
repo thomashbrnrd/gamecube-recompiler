@@ -17,12 +17,23 @@ piste, avec ce qu'elle doit rapporter, ce qu'elle coûte et quand la faire. Mesu
 - **Threads** : un changement de thread de l'OS est une bascule de pile native (fibre), pas une
   ré-interprétation.
 
+## Profil d'une scène de jeu (2026-12-10)
+Carte du prologue, `sample` 10 s à vitesse normale (60 images/s) :
+- **Avant** : 29 % d'un cœur ; premier poste, l'interpréteur (`ppc::execute` + `ppc::decode`, ~670
+  échantillons). Les interruptions entrent par les vecteurs en mémoire basse (interprétés) et tout le
+  gestionnaire suivait dans l'interpréteur, dont l'effet audio du jeu (`f_8026D110`, boucle de 160
+  échantillons).
+- **Correctif** : l'interpréteur appelle en natif toute fonction recompilée qu'il atteint (`ppc_call`). Après :
+  23 % d'un cœur, l'effet audio en natif.
+- Restent visibles : l'interpréteur pour `OSLoadContext` (à chaque changement de thread) et les vecteurs ;
+  `XXH3` (Aurora hache chaque texture liée) ; `f_800B5028` (code du jeu).
+
 ## Pistes, par gain attendu
 
 | # | Piste | Gain attendu | Coût | Quand |
 |---|---|---|---|---|
 | 1 | Profil `sample` du thread principal sur une scène de jeu, pour savoir où va le temps | décide de tout le reste | faible | dès qu'on atteint le jeu lui-même |
-| 2 | **Moins d'interpréteur** : `ppc::execute` / `ppc::decode` apparaissent dans les profils. Le code des vecteurs d'exception (0x500, 0x900) et `OSLoadContext` (à chaque changement de thread) sont interprétés. Les traduire (code connu, recopié en RAM au démarrage) ou les traiter en HLE | moyen | moyen | après le profil |
+| 2 | **Moins d'interpréteur** (en partie fait, voir le profil) : restent `OSLoadContext` (à chaque changement de thread : le réécrire en C, ou le recompiler en natif) et les vecteurs d'exception 0x500 / 0x900 (code connu, recopié en RAM au démarrage) | moyen | moyen | prochaine piste |
 | 3 | **Registres en variables locales** dans le C généré (CTR, XER, CR, réservation, puis GPR non volatils) au lieu des champs de `PPCState` : clang peut alors les garder en registres. XenonRecomp le propose (`cr_as_local`, `xer_as_local`, `non_volatile_as_local`…), sûr tant que le jeu respecte l'ABI | fort sur le code du jeu | moyen (analyse de vivacité, sorties de fonction) | quand le code du jeu domine le profil |
 | 4 | **Indicateurs paresseux** : ne calculer CR0 / XER[CA] / XER[SO] que s'ils sont lus ensuite (analyse dans l'émetteur) | moyen | moyen | avec la piste 3 |
 | 5 | **Accès mémoire rapides** : aujourd'hui, chaque accès teste la plage et inverse les octets. Une réservation de mémoire virtuelle (`mmap` de 4 Gio, miroirs) supprime les tests ; contraire à la porte WebAssembly (décision de portabilité), donc à garder optionnel | moyen | moyen | à mesurer d'abord |

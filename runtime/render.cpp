@@ -43,10 +43,13 @@ class AuroraSink final : public GxSink {
     const uint8_t op = p[0];
     if (op == 0x61) bp(be32(p + 1));
     if (op >= 0x80 && op < 0xC0) {
+      size_arrays(p, size);
       flush_textures();
       ++draws_;
+      ++frame_draws_;
     }
     // Array bases are physical addresses: Aurora only takes them as host pointers.
+    if (op == 0x08) cp_[p[1]] = be32(p + 2);
     if (op == 0x08 && p[1] >= 0xA0 && p[1] <= 0xAF) {
       cp(p[1], be32(p + 2));
       return;
@@ -60,6 +63,17 @@ class AuroraSink final : public GxSink {
       return;
     }
     fifo::write_data(p, uint32_t(size));
+    // Aurora's per-frame buffers are bounded (5 MiB of vertices): a long stretch without a copy to the display
+    // (loading, fades) is cut into frames that re-present the last image.
+    frame_bytes_ += size;
+    if (frame_bytes_ > kMaxFrameBytes || frame_draws_ > kMaxFrameDraws) {
+      if (!split_reported_)
+        std::fprintf(stderr, "render: no display copy for %zu bytes / %u draws, frame split\n", frame_bytes_,
+                     frame_draws_);
+      split_reported_ = true;
+      next_frame();
+      return;
+    }
     if (op == 0x61 && (p[1] == 0x52) && (be32(p + 1) & (1u << 14))) next_frame();
   }
 
@@ -123,12 +137,53 @@ class AuroraSink final : public GxSink {
     fifo::write_data(bytes, 5);
   }
 
+  // Aurora uploads the whole declared extent of an indexed array at each draw that uses it, into an 8 MiB buffer
+  // per frame. Vertex arrays (0xA0-0xAB) are therefore declared as large as the draws actually index, growing
+  // when needed; matrix arrays (0xAC-0xAF) are read in place, so they get the rest of RAM.
   void cp(uint8_t reg, uint32_t value) {
-    const uint32_t phys = physical(value);
-    aurora(uint16_t(GX_AURORA_LOAD_ARRAYBASE + (reg - 0xA0)));
-    fifo::write_u64(reinterpret_cast<uint64_t>(host(phys)));
-    fifo::write_u32(PPC_RAM_SIZE - phys);
+    const uint32_t array = reg - 0xA0;
+    base_[array] = physical(value);
+    declared_[array] = array < 12 ? 0 : PPC_RAM_SIZE - base_[array];
+    declare(array);
+  }
+
+  void declare(uint32_t array) {
+    aurora(uint16_t(GX_AURORA_LOAD_ARRAYBASE + array));
+    fifo::write_u64(reinterpret_cast<uint64_t>(host(base_[array])));
+    fifo::write_u32(declared_[array]);
     fifo::write_u8(0);  // big-endian
+  }
+
+  void size_arrays(const uint8_t* p, size_t size) {
+    VertexAttribute attrs[kMaxVertexAttributes];
+    uint32_t count = 0;
+    const uint32_t vertex = vertex_layout(cp_, p[0] & 7, attrs, &count);
+    const uint32_t vertices = uint32_t(p[1]) << 8 | p[2];
+    if (!vertex || 3 + size_t(vertices) * vertex > size) return;
+    uint32_t max_index[12] = {}, used = 0;
+    const uint8_t* v = p + 3;
+    for (uint32_t i = 0; i < vertices; ++i) {
+      for (uint32_t a = 0; a < count; ++a) {
+        const VertexAttribute& attr = attrs[a];
+        if (attr.array < 12) {
+          used |= 1u << attr.array;
+          for (uint32_t k = 0; k < attr.indices; ++k) {
+            const uint8_t* at = v + k * attr.index_bytes;
+            const uint32_t index = attr.index_bytes == 1 ? at[0] : uint32_t(at[0]) << 8 | at[1];
+            max_index[attr.array] = std::max(max_index[attr.array], index);
+          }
+        }
+        v += attr.size;
+      }
+    }
+    for (uint32_t a = 0; a < 12; ++a) {
+      if (!(used >> a & 1)) continue;
+      // Stride (0xB0 + array), plus room for the largest element (9 floats: normal, binormal, tangent).
+      const uint32_t needed = (max_index[a] + 1) * std::max<uint32_t>(cp_[0xB0 + a] & 0xFF, 1) + 36;
+      if (needed <= declared_[a]) continue;
+      declared_[a] = std::min(std::max(needed, declared_[a] * 2), PPC_RAM_SIZE - base_[a]);
+      declare(a);
+    }
   }
 
   // Runs before the BP write is forwarded, so Aurora sees the pointers when the register acts.
@@ -230,6 +285,8 @@ class AuroraSink final : public GxSink {
   }
 
   void next_frame() {
+    frame_bytes_ = 0;
+    frame_draws_ = 0;
     aurora_end_frame();
     glyphs_.update();
     if (++frames_ % 60 == 0) {
@@ -251,11 +308,18 @@ class AuroraSink final : public GxSink {
   };
   uint8_t* ram_;
   Glyphs glyphs_;
+  uint32_t cp_[0x100] = {};  // CP registers as the stream set them (vertex formats, array strides)
+  uint32_t base_[16] = {}, declared_[16] = {};
   uint32_t bp_[0x100] = {};
   bool pending_tex_[8] = {};
   Tlut tluts_[kSlots];
   uint32_t tlut_tmem_[kSlots] = {};
   uint32_t tlut_count_ = 0;
+  static constexpr size_t kMaxFrameBytes = 3 << 20;
+  static constexpr uint32_t kMaxFrameDraws = 8000;  // each draw also takes uniforms (24 MiB per frame)
+  size_t frame_bytes_ = 0;
+  uint32_t frame_draws_ = 0;
+  bool split_reported_ = false;
   const bool trace_ = std::getenv("PPC_TRACE_TEX") != nullptr;
   uint32_t frames_ = 0, draws_ = 0, textures_ = 0, copies_ = 0;
 };

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 #include "gx.hpp"
 #include "settings.hpp"
@@ -10,6 +11,7 @@
 // Opens the game window and returns the sink that draws the GX command stream into it.
 struct RenderOptions {
   Settings settings;  // resolution, fullscreen, glyphs
+  std::string title;  // window title, the game ID when empty
   uint32_t width = 1280, height = 960;
 };
 std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& options, int argc, char** argv);

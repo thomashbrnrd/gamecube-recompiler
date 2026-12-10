@@ -19,7 +19,9 @@ l'argument principal (Dolphin tourne déjà très bien sur ce jeu).
   (ISO GameCube brut, 1 459 978 240 octets). Ne jamais le copier dans le dépôt.
 - **Dolphin est GPLv2** : l'utiliser comme référence externe (comparaison, traces). Ne pas recopier son
   code dans ce dépôt sans décision explicite sur la licence.
-- Pas de marques ni de logos Nintendo dans le nom ou l'interface du projet.
+- Pas de marques ni de logos Nintendo dans le nom ou l'interface du projet lui-même. Exception (décidée le
+  2026-12-10) : le titre et la bannière lus sur le disque de l'utilisateur s'affichent pendant la partie, comme les
+  bannières de Dolphin ; rien n'est distribué.
 
 ## Ce que l'on sait du jeu (mesuré avec `tools/extract_dol.py`)
 - Disque : `GFEP01`, titre « FIRE EMBLEM GC EU », ISO brut. DOL à `0x20300` dans l'ISO, FST à `0x2d0800`.
@@ -259,7 +261,8 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   émulée, ses cases redessinées par notre code (aucune image copiée), puis enregistré comme remplacement
   Aurora. Données par jeu (empreintes, cases) dans `kAtlases`. `--glyphs auto|playstation|original` (ou le
   menu Jeu) force le choix ; `PPC_DUMP_TEXTURES=1` exporte les textures dans le cache (pour trouver de nouvelles icônes).
-  Fenêtre : « ppcrecomp — GFEP01 » (pas de nom de jeu ni de marque).
+  Fenêtre et Dock : titre et bannière du disque (`opening.bnr`, `runtime/banner.cpp`) ; icône du Dock dessinée à
+  partir de la bannière (`set_app_icon`). Sans bannière : « ppcrecomp — <ID du jeu> ».
 - Démarrage avec l'ISO : init de l'OS, ARAM, AI, DSP, GX, puis le jeu tourne en boucle de rendu (206
   lectures DVD, deux framebuffers alternés à chaque image, 817 M instructions sur 300 000 accès matériels).
   Natif et interpréteur identiques sur ces 300 000 accès.
@@ -280,11 +283,10 @@ Défauts de rendu connus (2026-12-10) :
 - **Corrigé** : carrés bleus ou roses derrière les icônes d'armes. L'atlas d'icônes est lu avec la même palette
   en RGB5A3 (menus) et en RGB565 (ailleurs) ; Aurora indexe les remplacements sur le contenu, pas sur le format
   de palette, donc la copie décodée doit l'être en RGB5A3 (`Atlas::tlut_format`).
-- **Ouvert** : pixels magenta aux extrémités des coins du curseur, là où ils recouvrent un personnage (visible
-  aussi avec les icônes d'origine, donc pas lié aux glyphes). Pas d'opération logique (bit 1 du registre BP 0x41
-  à 0 sur toute l'image) ; modes de mélange vus dans l'image : 0x0071 0C, 0x0074 BC/AC, 0x0004 BD/AD ; test
-  alpha 0xF3. Piste suivante : une seconde passe qui dessine la partie cachée du curseur (comparaison de
-  profondeur inversée, couleur de TEV constante), à comparer image par image avec Dolphin.
+- **Pas un défaut** : magenta sur les coins du curseur là où un personnage les cache. C'est l'effet d'origine
+  (vérifié par l'utilisateur sur une vidéo de la console) : le curseur est dessiné en blanc avec la 3D (profondeur
+  écrite), puis, après la 3D, en couleur de matériau `FF3FFFF0` avec un test de profondeur « différente » sans
+  écriture, ce qui ne montre que les parties cachées.
 Partie jouée (2026-12-10) : prologue en Normal, premier combat contre Boyd gagné, animations de combat 3D,
 phase ennemie, dialogues ; tutoriels quittés par Start → Quit.
 Prochaine étape : petites pistes de `docs/optimisations.md` (2b, 6, 7) ; emballage en `.app` ; profiler le thread principal (~23 % d'un cœur sur

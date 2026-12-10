@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -22,3 +23,5 @@ void install_menus(const Settings& current, double speed, MenuActions actions);
 std::string choose_disc();
 // Tells the player something went wrong, when there is no terminal to read.
 void show_error(const std::string& message);
+// Shows the game's banner (RGBA, see Banner) as the Dock icon while it runs.
+void set_app_icon(const uint32_t* rgba, int width, int height);

@@ -2,6 +2,7 @@
 
 #import <AppKit/AppKit.h>
 
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -128,5 +129,49 @@ void show_error(const std::string& message) {
     alert.messageText = @"ppcrecomp";
     alert.informativeText = [NSString stringWithUTF8String:message.c_str()];
     [alert runModal];
+  }
+}
+
+void set_app_icon(const uint32_t* rgba, int width, int height) {
+  @autoreleasepool {
+    NSBitmapImageRep* source = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
+                                                                       pixelsWide:width
+                                                                       pixelsHigh:height
+                                                                    bitsPerSample:8
+                                                                  samplesPerPixel:4
+                                                                         hasAlpha:YES
+                                                                         isPlanar:NO
+                                                                   colorSpaceName:NSDeviceRGBColorSpace
+                                                                      bytesPerRow:width * 4
+                                                                     bitsPerPixel:32];
+    std::memcpy(source.bitmapData, rgba, size_t(width) * height * 4);
+    NSImage* banner = [[NSImage alloc] initWithSize:NSMakeSize(width, height)];
+    [banner addRepresentation:source];
+
+    // Background: a gradient from the banner's mean colour, darkened, so any banner sits well on it.
+    double sum[3] = {};
+    const auto* bytes = reinterpret_cast<const uint8_t*>(rgba);
+    for (int i = 0; i < width * height; ++i)
+      for (int c = 0; c < 3; ++c) sum[c] += bytes[i * 4 + c];
+    const double n = 255.0 * width * height;
+    NSColor* mean = [NSColor colorWithDeviceRed:sum[0] / n green:sum[1] / n blue:sum[2] / n alpha:1];
+    NSGradient* gradient = [[NSGradient alloc] initWithStartingColor:[mean blendedColorWithFraction:0.85
+                                                                                            ofColor:NSColor.blackColor]
+                                                         endingColor:[mean blendedColorWithFraction:0.45
+                                                                                            ofColor:NSColor.blackColor]];
+    // macOS icon grid: a rounded square inset in a 1024-point canvas; the banner is three times wider than tall.
+    NSImage* icon = [NSImage imageWithSize:NSMakeSize(1024, 1024)
+                                   flipped:NO
+                            drawingHandler:^BOOL(NSRect) {
+                              NSBezierPath* shape = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(100, 100, 824, 824)
+                                                                                    xRadius:185
+                                                                                    yRadius:185];
+                              [gradient drawInBezierPath:shape angle:90];
+                              NSGraphicsContext.currentContext.imageInterpolation = NSImageInterpolationHigh;
+                              const CGFloat w = 760, h = w * height / width;
+                              [banner drawInRect:NSMakeRect(512 - w / 2, 512 - h / 2, w, h)];
+                              return YES;
+                            }];
+    NSApp.applicationIconImage = icon;
   }
 }

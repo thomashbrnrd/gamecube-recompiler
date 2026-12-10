@@ -17,6 +17,7 @@
 #include "control.hpp"
 #include "runtime.hpp"
 #ifdef PPC_RENDER
+#include "banner.hpp"
 #include "render.hpp"
 #endif
 #ifdef PPC_MENU
@@ -254,7 +255,9 @@ int usage() {
 
 Hardware& hardware() { return *g_run.hw; }
 
-void log_exception(uint32_t vector, uint32_t pc) { std::printf("       exception %03X at %08X\n", vector, pc); }
+void log_exception(uint32_t vector, uint32_t pc) {
+  if (!g_run.quiet) std::printf("       exception %03X at %08X\n", vector, pc);
+}
 
 void set_spin_loops(const uint32_t* heads, size_t count) {
   g_run.spin_bitmap.assign(PPC_RAM_SIZE / 32, 0);
@@ -428,7 +431,13 @@ int main(int argc, char** argv) {
 #ifdef PPC_RENDER
   std::unique_ptr<GxSink> renderer;
   if (g_run.quiet) {
+    Banner banner;
+    const bool has_banner = read_banner(g_run.hw->dvd(), &banner);
+    if (has_banner) render.title = banner.title;
     renderer = start_renderer(ram.get(), render, argc, argv);
+#ifdef PPC_MENU
+    if (has_banner) set_app_icon(banner.rgba.data(), Banner::kWidth, Banner::kHeight);
+#endif
     g_run.hw->gx().set_sink(renderer.get());
     sources.insert(sources.begin(), read_controller);
     g_run.hw->set_speed(speed);

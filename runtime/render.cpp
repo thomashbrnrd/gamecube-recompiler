@@ -354,7 +354,7 @@ void set_glyph_mode(Settings::Glyphs mode) {
 
 std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& options, int argc, char** argv) {
   AuroraConfig config{};
-  config.appName = "ppcrecomp";  // also names the cache folder; no game or console marks in our interface
+  config.appName = "ppcrecomp";  // also names the cache folder
   config.allowTextureDumps = std::getenv("PPC_DUMP_TEXTURES") != nullptr;  // <cache>/texture_dumps, by hash
   config.emulateXfb = true;
   config.vsync = true;
@@ -365,7 +365,8 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& option
   config.logLevel = std::getenv("PPC_AURORA_DEBUG") ? LOG_DEBUG : LOG_WARNING;
   config.gxProcessingMode = GX_PROCESSING_DRAIN;
   g_window = aurora_initialize(argc, argv, &config).window;
-  const std::string title = "ppcrecomp — " + std::string(reinterpret_cast<const char*>(ram), 6);  // game ID
+  const std::string title =
+      options.title.empty() ? "ppcrecomp — " + std::string(reinterpret_cast<const char*>(ram), 6) : options.title;
   VISetWindowTitle(title.c_str());
   set_render_scale(options.settings.scale);
   set_keep_aspect(options.settings.keep_aspect);

@@ -60,3 +60,25 @@ enveloppe et volumes avec rampes, mises à jour par milliseconde, bus aux A/B ve
 Pas fait : ITD, anti-clic, FIR, surround (S non mixé dans G/D), rééchantillonnage polyphase.
 Vérifié hors écoute : `--wav` + spectrogramme (`ffmpeg … showspectrumpic`) montrent un signal musical (notes
 nettes) ; une boucle de 4,5 s se répète à l'identique (musique séquencée rejouée ou défaut de flux : à écouter).
+
+## Microcode JAudio (« Zelda » chez Dolphin ; Mario Kart: Double Dash!!, relevé le 2026-12-10)
+Reconnu par son empreinte (`0x2FCDF1EC`, octets du microcode en RAM : `crc ^= octet ; crc = rotl(crc, 3)`).
+Référence de comportement : le HLE de Dolphin (lu, pas recopié ; GPL).
+- Amorçage : `DCD10000` (avec interruption) puis `F3551111`.
+- Commande : un mail « nombre de mots », puis les mots ; le premier a le bit 31, commande = bits 24-30,
+  numéro de synchro = bits 16-31. Accusé : `DCD10004` (interruption) puis `F3550000 | synchro`.
+  - `01` : nombre de voix (16 bits bas), puis blocs de voix, tables (rééchantillonnage +0, motifs +0x200,
+    sinus +0x400), coefficients AFC (16 paires), blocs de réverbération.
+  - `02` : rendre N trames (bits 16-23), volume de sortie (16 bits bas, 4.12), adresses gauche et droite.
+    Pour chaque trame, le jeu libère les voix par groupes de 16 (mail à 16 bits bas nuls, puis
+    `groupe << 16 | bits d'activation`). Accusé `FF00 | trame` par trame, `DCD10005` à la fin, puis le
+    microcode attend `CDD10003` pour reprendre les commandes.
+  - `00 03 0A 0B 0C 0D 0F` : sans effet, accusés.
+- Trame : 0x50 échantillons 16 bits par voie, écrits en big-endian, les adresses avancent de 0xA0.
+- Bloc de voix : 0xC0 mots, seuls les 0x80 premiers sont réécrits. Sources : carré, dent de scie, motifs,
+  AFC 9 octets / 16 échantillons (et 5 octets en 2 bits), PCM8 / PCM16 depuis l'ARAM, PCM16 depuis la RAM.
+  Rééchantillonnage à 4 points (64 phases de coefficients du jeu), passe-bas, biquad, 6 voies à rampe vers
+  des tampons de mixage nommés par leur adresse DSP, ou mixage « Dolby » sur 4 haut-parleurs (table de sinus).
+  Réverbération : 4 lignes circulaires en RAM, filtre à 8 coefficients.
+- Implémentation : `runtime/dac.cpp` (protocole), `runtime/dac_mixer.cpp` (mixage). Pas vérifié : la
+  réverbération et le mixage Dolby, faute de comparaison avec Dolphin.

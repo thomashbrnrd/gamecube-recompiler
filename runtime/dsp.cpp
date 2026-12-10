@@ -25,7 +25,11 @@ constexpr uint32_t kMailDspInit = 0x8071FEED;
 
 }  // namespace
 
-Dsp::Dsp(uint8_t* ram) : ram_(ram), aram_(new uint8_t[kAramSize]()), ax_(ram, aram_.get()) {}
+Dsp::Dsp(uint8_t* ram)
+    : ram_(ram),
+      aram_(new uint8_t[kAramSize]()),
+      ax_(ram, aram_.get()),
+      dac_(ram, aram_.get(), [this](uint32_t mail, bool interrupt) { send_mail(mail, interrupt); }) {}
 
 uint16_t Dsp::read16(uint32_t offset) {
   switch (offset) {
@@ -33,6 +37,11 @@ uint16_t Dsp::read16(uint32_t offset) {
     case kMailToCpuLo: {
       const uint16_t lo = uint16_t(mail_to_cpu_);
       mail_to_cpu_ &= 0x7FFFFFFF;  // reading the low half consumes the mail
+      if (!mails_.empty()) {
+        mail_to_cpu_ = mails_.front().first | 0x80000000;
+        if (mails_.front().second) regs_[kCsr / 2] |= kCsrDspInt;
+        mails_.pop_front();
+      }
       return lo;
     }
     case kCsr: return regs_[kCsr / 2];
@@ -49,15 +58,21 @@ void Dsp::write16(uint32_t offset, uint16_t value) {
     csr |= old & kCsrWriteOneToClear & ~value;
     csr &= ~kCsrReset;  // reset completes at once
     regs_[kCsr / 2] = csr;
-    if ((old & kCsrHalt) && !(csr & kCsrHalt)) send_mail(kMailDspInit);
+    if ((old & kCsrHalt) && !(csr & kCsrHalt)) {  // restarted: the boot ROM speaks first
+      mails_.clear();
+      mail_to_cpu_ = 0;
+      dac_running_ = false;
+      send_mail(kMailDspInit, false);
+    }
     return;
   }
   regs_[offset / 2] = value;
   if (offset == kArDmaCntLo) start_aram_dma();
   if (offset == kMailToDspLo) {
-    // The DSP takes the mail at once: the unread bit clears.
+    // The DSP takes the mail, as written, at once: the unread bit clears.
+    const uint32_t mail = uint32_t(regs_[kMailToDspHi / 2]) << 16 | value;
     regs_[kMailToDspHi / 2] &= 0x7FFF;
-    receive_mail(uint32_t(regs_[kMailToDspHi / 2] | 0x8000) << 16 | value);
+    receive_mail(mail);
   }
 }
 
@@ -76,8 +91,25 @@ void Dsp::start_aram_dma() {
   regs_[kCsr / 2] |= kCsrArInt;
 }
 
-void Dsp::send_mail(uint32_t mail) {
+void Dsp::send_mail(uint32_t mail, bool interrupt) {
+  if (mail_to_cpu_ & 0x80000000) {
+    mails_.emplace_back(mail, interrupt);
+    return;
+  }
   mail_to_cpu_ = mail | 0x80000000;
+  if (interrupt) regs_[kCsr / 2] |= kCsrDspInt;
+}
+
+// The microcode is recognized by its fingerprint; AX otherwise.
+void Dsp::start_microcode() {
+  uint32_t hash = 0;
+  for (uint32_t i = 0; i < ucode_size_ && ucode_address_ + i < 0x01800000; ++i) {
+    hash ^= ram_[ucode_address_ + i];
+    hash = hash << 3 | hash >> 29;
+  }
+  dac_running_ = DacMicrocode::recognizes(hash);
+  if (dac_running_) dac_.start();
+  else send_mail(0xDCD10000, true);
 }
 
 // Boot ROM task protocol (YAGCD): 0x80F3xxxx commands, each followed by a value, describe the microcode to load;
@@ -86,14 +118,17 @@ void Dsp::receive_mail(uint32_t mail) {
   if (boot_command_) {
     const uint32_t command = boot_command_;
     boot_command_ = 0;
-    if (command == 0x80F3D001) {
-      send_mail(0xDCD10000);
-      regs_[kCsr / 2] |= kCsrDspInt;
-    }
+    if (command == 0x80F3A001) ucode_address_ = mail & 0x01FFFFFF;
+    if (command == 0x80F3A002) ucode_size_ = mail & 0xFFFF;
+    if (command == 0x80F3D001) start_microcode();
     return;
   }
   if ((mail >> 16) == 0x80F3) {
     boot_command_ = mail;
+    return;
+  }
+  if (dac_running_) {
+    dac_.receive(mail);
     return;
   }
   // AX microcode: 0xBABE0000 | list size, then the list address. The list runs at once; the microcode's
@@ -114,8 +149,7 @@ void Dsp::receive_mail(uint32_t mail) {
       std::fprintf(stderr, "\n");
     }
     ax_.run_list(mail, ax_list_size_);
-    send_mail(0xDCD10001);
-    regs_[kCsr / 2] |= kCsrDspInt;
+    send_mail(0xDCD10001, true);
     return;
   }
   std::fprintf(stderr, "dsp: mail %08X\n", mail);

@@ -300,11 +300,16 @@ Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso
   démarre comme le laisse le menu de la console (affichage allumé dans le format de la région, interruptions
   d'affichage actives), sinon `VIInit` repasse en NTSC et `VIConfigure` panique (« change mode … forbidden ») ;
   la SRAM active l'option 60 Hz européenne (EuRGB60). Fire Emblem reste identique (traces, 60 images/s).
-- **Bloqué sur l'audio** : le microcode de JAudio (bibliothèque son des jeux JSystem de Nintendo), chargé à
-  0x8034D4C0 (0x1D20 octets), n'est pas AX. Après l'amorçage (`DCD10000`), le jeu attend un premier message du
-  microcode (`800A1C00` : `DSPCheckMailFromDSP` en boucle). Pistes : réponses minimales (jeu muet), HLE de ce
-  microcode, ou interpréteur DSP générique.
-
+- **Son (JAudio)** : le microcode des jeux JSystem (empreinte HashEctor `0x2FCDF1EC`, la même pour Zelda Four
+  Swords et Pikmin 2) n'est pas AX. Il est reconnu au démarrage du DSP (`Dsp::start_microcode`) et recalculé en HLE :
+  protocole dans `runtime/dac.cpp` (commandes par mails, synchro par groupes de 16 voix, accusés `DCD10004`,
+  fin de rendu `DCD10005`), mixage dans `runtime/dac_mixer.cpp` (format dans `docs/audio.md`). Les mails du
+  DSP passent par une file (`Dsp::send_mail`) ; la boîte aux lettres transmet désormais les mails tels quels
+  (forcer le bit 31 cassait les en-têtes de commande). `PPC_TRACE_DAC=1` trace les mails. Enregistré sans
+  rendu (`--wav`) : voix, jingles, propres ; **écoute par l'utilisateur à faire**.
+- **Image noire** avec `--render` : le jeu dessine (~300 tracés par image, copies vers l'écran `BP 52 = 004C03`,
+  EFB 608×448, format RGBA6) mais rien ne s'affiche. Écarté : format RGBA6 (forcé en RGB8, toujours noir).
+  Natif et interpréteur identiques sur 300 000 accès.
 ## Reprendre le travail (mémo de continuité)
 Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de
 l'utilisateur, 2026-12-09), car la conversation peut être supprimée.

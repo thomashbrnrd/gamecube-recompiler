@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-typedef void (*PPCFunc)(PPCState* s);
+typedef void (*PPCFunc)(PPC_NOESCAPE PPCState* s);
 
 typedef struct PPCFuncEntry {
   uint32_t addr;
@@ -19,21 +19,37 @@ typedef struct PPCFuncEntry {
 
 void ppc_register_functions(const PPCFuncEntry* list, size_t count);
 PPCFunc ppc_lookup(uint32_t addr);
+/* Fills ppc_call_table from the registered functions, without OSSaveContext and OSLoadContext. */
+void ppc_enable_direct_calls(uint32_t save_context, uint32_t load_context);
 
 /* Provided by the runtime. */
 
 /* Runs the guest code at `target` until it returns to `return_pc`: natively when `target` is a recompiled
  * function, otherwise in the interpreter (e.g. exception vectors the OS copies to low memory at run time). */
-void ppc_call(PPCState* s, uint32_t target, uint32_t return_pc);
+void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t return_pc);
+
+/* The same for bctrl and blrl: most reach a recompiled function (all but the two context switches are in the table). */
+typedef struct PPCCallTable {
+  const PPCFunc* functions; /* by (address - base) / 4 */
+  uint32_t base, count;
+} PPCCallTable;
+extern PPCCallTable ppc_call_table;
+
+static inline void ppc_call_indirect(PPCState* s, uint32_t target, uint32_t return_pc) {
+  const uint32_t i = (target - ppc_call_table.base) >> 2;
+  const PPCFunc fn = i < ppc_call_table.count ? ppc_call_table.functions[i] : 0;
+  if (__builtin_expect(fn != 0, 1)) fn(s);
+  else ppc_call(s, target, return_pc);
+}
 
 /* Takes a pending interrupt before the instruction at `pc`. `idle`: head of a busy-wait loop. */
-void ppc_safepoint(PPCState* s, uint32_t pc, int idle);
+void ppc_safepoint(PPC_NOESCAPE PPCState* s, uint32_t pc, int idle);
 
 /* Call to OSSaveContext: the thread resumes here, at `resume_pc`, when OSLoadContext loads that context. */
-jmp_buf* ppc_save_point(PPCState* s, uint32_t resume_pc);
+jmp_buf* ppc_save_point(PPC_NOESCAPE PPCState* s, uint32_t resume_pc);
 
 /* OSLoadContext: continues the thread whose context r3 points to. */
-void ppc_load_context(PPCState* s) __attribute__((noreturn));
+void ppc_load_context(PPC_NOESCAPE PPCState* s) __attribute__((noreturn));
 
 #ifdef __cplusplus
 }

@@ -24,6 +24,7 @@ SOUND = {
         "sound_from": 18.0,
     },
     "GM4P01": {"input": None, "sound_mmio": 5_000_000, "sound_from": 0.0},
+    "GOME01": {"input": None, "sound_mmio": 4_000_000, "sound_from": 62.0},  # the logos are silent
 }
 TRACE_MMIO = 300_000
 MIN_RMS = 300  # of 32767: well above silence, well below any real mix
@@ -86,6 +87,10 @@ class FireEmblem(GameTests, unittest.TestCase):
 
 class MarioKart(GameTests, unittest.TestCase):
     game_id = "GM4P01"
+
+
+class MarioTennis(GameTests, unittest.TestCase):
+    game_id = "GOME01"
 
 
 if __name__ == "__main__":

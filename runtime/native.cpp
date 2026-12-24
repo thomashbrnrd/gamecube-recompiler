@@ -132,11 +132,14 @@ void thread_main(Fiber*) {
 }
 
 // Interrupt taken in interpreted code: the handler runs on in the interpreter loop of the caller.
-uint32_t pending_vector(PPCState* s, bool idle) { return hardware().pending_exception(s, idle); }
+uint32_t pending_vector(PPCState* s, bool idle) {
+  check_limits(s);
+  return hardware().pending_exception(s, idle);
+}
 
 }  // namespace
 
-extern "C" void ppc_load_context(PPCState* s) {
+extern "C" void ppc_load_context(PPC_NOESCAPE PPCState* s) {
   const uint32_t ctx = s->gpr[3];
   // The game's own code restores the registers, recompiled with its final rfi only setting PC and MSR.
   static const PPCFunc restore = ppc_lookup(ppc_gen_load_context);
@@ -156,14 +159,14 @@ extern "C" void ppc_load_context(PPCState* s) {
   start_thread();
 }
 
-extern "C" jmp_buf* ppc_save_point(PPCState* s, uint32_t resume_pc) { return &bind(s->gpr[3], resume_pc)->buf; }
+extern "C" jmp_buf* ppc_save_point(PPC_NOESCAPE PPCState* s, uint32_t resume_pc) { return &bind(s->gpr[3], resume_pc)->buf; }
 
-extern "C" void ppc_safepoint(PPCState* s, uint32_t pc, int idle) {
+extern "C" void ppc_safepoint(PPC_NOESCAPE PPCState* s, uint32_t pc, int idle) {
   const uint32_t vector = pending_vector(s, idle);
   if (!vector) return;
   Resume* r = bind(current_os_context(s), pc);
   if (_setjmp(r->buf)) return;  // the handler resumed the interrupted context
-  log_exception(vector, pc);
+  log_exception(s, vector, pc);
   ppc_exception(s, vector, pc);
   ppc_call(s, s->npc, pc);
 }
@@ -186,7 +189,53 @@ extern "C" void native_print_tail() {
   }
 }
 
-extern "C" void ppc_call(PPCState* s, uint32_t target, uint32_t return_pc) {
+// The SDK's exception vector, the same in every game but for three words: the exception number and the default
+// handler's address. Run natively when RAM holds exactly this code. It runs each time the CPU wakes up, with cold
+// caches, where the interpreter's scattered code costs several microseconds.
+namespace {
+#define SDK_VECTOR(X)                                                                                              \
+  X(0, mtspr, 0x7C9043A6) X(1, lwz, 0x808000C0) X(2, stw, 0x9064000C) X(3, mfspr, 0x7C7042A6)                       \
+  X(4, stw, 0x90640010) X(5, stw, 0x90A40014) X(6, lhz, 0xA06401A2) X(7, ori, 0x60630002) X(8, sth, 0xB06401A2)     \
+  X(9, mfcr, 0x7C600026) X(10, stw, 0x90640080) X(11, mfspr, 0x7C6802A6) X(12, stw, 0x90640084)                     \
+  X(13, mfspr, 0x7C6902A6) X(14, stw, 0x90640088) X(15, mfspr, 0x7C6102A6) X(16, stw, 0x9064008C)                   \
+  X(17, mfspr, 0x7C7A02A6) X(18, stw, 0x90640198) X(19, mfspr, 0x7C7B02A6) X(20, stw, 0x9064019C)                   \
+  X(21, or, 0x7C651B78) X(22, ori, 0x60000000) X(23, mfmsr, 0x7C6000A6) X(24, ori, 0x60630030)                      \
+  X(25, mtspr, 0x7C7B03A6)
+constexpr uint32_t kVectorTail[] = {0x808000D4, 0x54A507BD, 0x40820014, 0, 0, 0x7CBA03A6, 0x4C000064,
+                                    0x546515BA, 0x80A53000, 0x7CBA03A6, 0x4C000064};  // from word 27
+
+bool run_sdk_vector(PPCState* s) {
+  uint32_t code[27 + std::size(kVectorTail)];
+  for (uint32_t i = 0; i < std::size(code); ++i) code[i] = ppc_read32(s, s->pc + 4 * i);
+  bool same = code[26] >> 16 == 0x3860 && code[30] >> 16 == 0x3CA0 && code[31] >> 16 == 0x38A5;  // li r3; lis, addi r5
+#define X(i, op, word) same &= code[i] == word;
+  SDK_VECTOR(X)
+#undef X
+  for (uint32_t i = 0; i < std::size(kVectorTail); ++i) same &= code[27 + i] == kVectorTail[i] || i == 3 || i == 4;
+  if (!same) return false;
+#define X(i, op, word) ppc_op_##op(s, word);
+#define ppc_op_or ppc_op_or_
+  SDK_VECTOR(X)
+#undef ppc_op_or
+#undef X
+  ppc_op_addi(s, code[26]);
+  ppc_op_lwz(s, code[27]);
+  ppc_op_rlwinm(s, code[28]);
+  if (s->gpr[5]) {  // recoverable: the handler registered for this exception
+    ppc_op_rlwinm(s, code[34]);
+    ppc_op_lwz(s, code[35]);
+  } else {
+    ppc_op_addis(s, code[30]);
+    ppc_op_addi(s, code[31]);
+  }
+  ppc_op_mtspr(s, code[32]);
+  ppc_op_rfi(s, code[33]);
+  s->pc = s->npc;
+  return true;
+}
+}  // namespace
+
+extern "C" void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t return_pc) {
   static const bool tail_init = [] {
     if (const char* n = std::getenv("PPC_TRACE_TAIL")) g_tail.resize(std::strtoul(n, nullptr, 0));
     return true;
@@ -217,7 +266,7 @@ extern "C" void ppc_call(PPCState* s, uint32_t target, uint32_t return_pc) {
           after_rfi = true;
           continue;
         }
-        log_exception(vector, s->pc);
+        log_exception(s, vector, s->pc);
         ppc_exception(s, vector, s->pc);
         s->pc = s->npc;
       }
@@ -232,6 +281,10 @@ extern "C" void ppc_call(PPCState* s, uint32_t target, uint32_t return_pc) {
       after_rfi = false;
       continue;
     }
+    if ((s->pc & ~0xF00u) == 0 && g_tail.empty() && run_sdk_vector(s)) {
+      after_rfi = true;
+      continue;
+    }
     const uint32_t w = ppc_read32(s, s->pc);
     if (!g_tail.empty()) g_tail[g_tail_next++ % g_tail.size()] = {s->pc, s->gpr[1], s->lr};
     ppc::execute(s, w);
@@ -242,7 +295,7 @@ extern "C" void ppc_call(PPCState* s, uint32_t target, uint32_t return_pc) {
           after_rfi = true;
           continue;
         }
-        log_exception(vector, s->pc);
+        log_exception(s, vector, s->pc);
         ppc_exception(s, vector, s->pc);
         s->pc = s->npc;
       }

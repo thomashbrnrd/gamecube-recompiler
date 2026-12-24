@@ -1,7 +1,72 @@
-#include "ppc_state.h"
+#include "ppc_sem.h"
 
-extern "C" uint32_t ppc_read_slow(PPCState* s, uint32_t ea, int size) {
-  uint8_t* p = ppc_l2c_ptr(s, ea, (uint32_t)size);
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+
+#if PPC_MIRRORED_RAM
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
+extern "C" uint8_t* ppc_alloc_ram(uint8_t** l2c) {
+#if PPC_MIRRORED_RAM
+  constexpr size_t kSpan = 0x100000000 + 8;  // an access at the last address stays inside
+  char name[32];  // shared memory, to map it twice; its name goes at once
+  std::snprintf(name, sizeof name, "/ppcram.%d.%p", int(getpid()), static_cast<void*>(name));
+  const int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+  if (fd >= 0) shm_unlink(name);
+  void* base = mmap(nullptr, kSpan, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+  bool ok = fd >= 0 && ftruncate(fd, PPC_RAM_SIZE) == 0 && base != MAP_FAILED;
+  for (size_t at : {size_t(0), size_t(0x80000000), size_t(0xC0000000)})
+    ok = ok && mmap(static_cast<uint8_t*>(base) + at, PPC_RAM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd,
+                    0) != MAP_FAILED;
+  if (fd >= 0) close(fd);
+  *l2c = static_cast<uint8_t*>(base) + PPC_L2C_BASE;
+  if (ok) return static_cast<uint8_t*>(base);
+  std::perror("cannot map the game's memory");
+  std::exit(1);
+#else
+  *l2c = static_cast<uint8_t*>(std::calloc(PPC_L2C_SIZE, 1));
+  return static_cast<uint8_t*>(std::calloc(PPC_RAM_SIZE, 1));
+#endif
+}
+
+// `name` for recompiled code (PPC_RARE_CALL), over `name_c`, a normal C function. In assembly because Apple clang 17
+// miscompiles large preserve_all functions: it saves registers outside a frame of more than 504 bytes. The ones left
+// to it below call nothing but such functions, so they hardly need a frame.
+#if defined(__aarch64__) && __has_attribute(preserve_all)
+#ifdef __APPLE__
+#define ASM_NAME(name) "_" #name
+#else
+#define ASM_NAME(name) #name
+#endif
+#define RARE_CALL_OVER(name)                                                                       \
+  asm(".text\n.p2align 2\n.globl " ASM_NAME(name) "\n" ASM_NAME(name) ":\n"                         \
+      "stp x29, x30, [sp, #-464]!\nmov x29, sp\n"                                                  \
+      "stp x9, x10, [sp, #16]\nstp x11, x12, [sp, #32]\nstp x13, x14, [sp, #48]\nstr x15, [sp, #64]\n" \
+      "stp q8, q9, [sp, #80]\nstp q10, q11, [sp, #112]\nstp q12, q13, [sp, #144]\n"                \
+      "stp q14, q15, [sp, #176]\nstp q16, q17, [sp, #208]\nstp q18, q19, [sp, #240]\n"             \
+      "stp q20, q21, [sp, #272]\nstp q22, q23, [sp, #304]\nstp q24, q25, [sp, #336]\n"             \
+      "stp q26, q27, [sp, #368]\nstp q28, q29, [sp, #400]\nstp q30, q31, [sp, #432]\n"             \
+      "bl " ASM_NAME(name##_c) "\n"                                                                \
+      "ldp x9, x10, [sp, #16]\nldp x11, x12, [sp, #32]\nldp x13, x14, [sp, #48]\nldr x15, [sp, #64]\n" \
+      "ldp q8, q9, [sp, #80]\nldp q10, q11, [sp, #112]\nldp q12, q13, [sp, #144]\n"                \
+      "ldp q14, q15, [sp, #176]\nldp q16, q17, [sp, #208]\nldp q18, q19, [sp, #240]\n"             \
+      "ldp q20, q21, [sp, #272]\nldp q22, q23, [sp, #304]\nldp q24, q25, [sp, #336]\n"             \
+      "ldp q26, q27, [sp, #368]\nldp q28, q29, [sp, #400]\nldp q30, q31, [sp, #432]\n"             \
+      "ldp x29, x30, [sp], #464\nret\n")
+#define RARE_CALL_BODY(name) name##_c
+#else
+#define RARE_CALL_OVER(name)
+#define RARE_CALL_BODY(name) name
+#endif
+
+RARE_CALL_OVER(ppc_read_slow);
+extern "C" [[gnu::used]] uint32_t RARE_CALL_BODY(ppc_read_slow)(PPCState* s, uint32_t ea, int size) {
+  uint8_t* p = ppc_ram_ptr(s, ea, (uint32_t)size);  // through its uncached view
+  if (!p) p = ppc_l2c_ptr(s, ea, (uint32_t)size);
   if (p) {
     uint32_t v = 0;
     for (int i = 0; i < size; ++i) v = (v << 8) | p[i];
@@ -10,11 +75,62 @@ extern "C" uint32_t ppc_read_slow(PPCState* s, uint32_t ea, int size) {
   return s->host && s->host->mmio_read ? s->host->mmio_read(s, ea, size) : 0;
 }
 
-extern "C" void ppc_write_slow(PPCState* s, uint32_t ea, uint32_t v, int size) {
-  uint8_t* p = ppc_l2c_ptr(s, ea, (uint32_t)size);
+extern "C" PPC_RARE_CALL void ppc_write_elsewhere(PPCState* s, uint32_t ea, uint32_t v, int size);
+RARE_CALL_OVER(ppc_write_elsewhere);
+extern "C" [[gnu::used]] void RARE_CALL_BODY(ppc_write_elsewhere)(PPCState* s, uint32_t ea, uint32_t v, int size) {
+  uint8_t* p = ppc_ram_ptr(s, ea, (uint32_t)size);  // through its uncached view
+  if (!p) p = ppc_l2c_ptr(s, ea, (uint32_t)size);
   if (p) {
     for (int i = size - 1; i >= 0; --i, v >>= 8) p[i] = (uint8_t)v;
     return;
   }
   if (s->host && s->host->mmio_write) s->host->mmio_write(s, ea, v, size);
+}
+
+extern "C" PPC_RARE_CALL void ppc_rare_pipe_burst(PPCPipe* pipe);
+RARE_CALL_OVER(ppc_rare_pipe_burst);
+extern "C" [[gnu::used]] void RARE_CALL_BODY(ppc_rare_pipe_burst)(PPCPipe* pipe) { ppc_pipe_burst(pipe); }
+
+namespace {
+
+// Most writes only add to the GX pipe: this path calls nothing, hence saves no register.
+template <int kSize>
+inline PPC_RARE_CALL void write_slow(PPCState* s, uint32_t ea, uint32_t v) {
+  if ((ea & 0xFFFFF000) != PPC_PIPE_BASE || !s->pipe) return ppc_write_elsewhere(s, ea, v, kSize);
+  if (ppc_pipe_append(s->pipe, v, kSize)) ppc_rare_pipe_burst(s->pipe);
+}
+
+}  // namespace
+
+extern "C" PPC_RARE_CALL void ppc_write_slow8(PPCState* s, uint32_t ea, uint32_t v) { write_slow<1>(s, ea, v); }
+extern "C" PPC_RARE_CALL void ppc_write_slow16(PPCState* s, uint32_t ea, uint32_t v) { write_slow<2>(s, ea, v); }
+extern "C" PPC_RARE_CALL void ppc_write_slow32(PPCState* s, uint32_t ea, uint32_t v) { write_slow<4>(s, ea, v); }
+
+extern "C" double ppc_single_to_double(uint32_t v) { return ppc_bits_f64(ppc_single_to_double_bits(v)); }
+extern "C" uint32_t ppc_double_to_single(double d) { return ppc_double_to_single_bits(ppc_f64_bits(d)); }
+
+RARE_CALL_OVER(ppc_psq_load_slow);
+extern "C" [[gnu::used]] ppc_v2d RARE_CALL_BODY(ppc_psq_load_slow)(PPCState* s, uint32_t ea, uint32_t wbit, uint32_t gqr) {
+  const uint32_t type = (gqr >> 16) & 7, scale = (gqr >> 24) & 0x3F;
+  const double first = ppc_dequantize(s, ea, type, scale);
+  return {first, wbit ? 1.0 : ppc_dequantize(s, ea + ppc_quant_size(type), type, scale)};
+}
+
+extern "C" PPC_RARE_CALL void ppc_psq_store_elsewhere(PPCState* s, uint32_t ea, ppc_v2d v, uint32_t wbit, uint32_t gqr);
+RARE_CALL_OVER(ppc_psq_store_elsewhere);
+extern "C" [[gnu::used]] void RARE_CALL_BODY(ppc_psq_store_elsewhere)(PPCState* s, uint32_t ea, ppc_v2d v, uint32_t wbit,
+                                                                    uint32_t gqr) {
+  const uint32_t type = gqr & 7, scale = (gqr >> 8) & 0x3F;
+  ppc_quantize(s, ea, v[0], type, scale);
+  if (!wbit) ppc_quantize(s, ea + ppc_quant_size(type), v[1], type, scale);
+}
+
+extern "C" PPC_RARE_CALL void ppc_psq_store_slow(PPCState* s, uint32_t ea, ppc_v2d v, uint32_t wbit, uint32_t gqr) {
+  const ppc_v2f f = __builtin_convertvector(v, ppc_v2f);
+  if (!wbit && (gqr & 7) < 4 && s->pipe && (ea & 0xFFFFF000) == PPC_PIPE_BASE && f[0] == v[0] && f[1] == v[1]) {
+    for (int i = 0; i < 2; ++i)  // matrices sent to the GPU
+      if (ppc_pipe_append(s->pipe, ppc_f32_bits(f[i]), 4)) ppc_rare_pipe_burst(s->pipe);
+    return;
+  }
+  ppc_psq_store_elsewhere(s, ea, v, wbit, gqr);
 }

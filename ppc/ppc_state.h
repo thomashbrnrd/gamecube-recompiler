@@ -24,6 +24,14 @@ enum {
 
 typedef struct PPCState PPCState;
 
+/* Generated functions take the state as `PPCState* restrict` and callees promise not to keep the pointer: the
+ * compiler then knows that guest memory never overlaps the registers and holds them in host registers. */
+#if defined(__clang__)
+#define PPC_NOESCAPE __attribute__((noescape))
+#else
+#define PPC_NOESCAPE
+#endif
+
 /* Hooks into the rest of the machine. Any may be null: the access is then ignored (reads return 0). */
 typedef struct PPCHost {
   uint32_t (*mmio_read)(PPCState* s, uint32_t addr, int size);
@@ -36,13 +44,23 @@ typedef struct PPCHost {
   void (*icache_invalidate)(PPCState* s, uint32_t addr);
 } PPCHost;
 
+/* Gather pipe: stores to 0xCC008000, handed over in 32-byte bursts. */
+#define PPC_PIPE_BASE 0xCC008000u
+typedef struct PPCPipe {
+  uint8_t data[40];
+  uint32_t len;
+  void (*burst)(void* user); /* takes the first 32 bytes */
+  void* user;
+} PPCPipe;
+
 struct PPCState {
   uint32_t gpr[32];
   double ps[32][2];  /* FPR i is ps[i][0]; ps[i][1] is the second paired-single slot */
-  uint32_t cr;       /* CR0 in bits 31..28 */
+  int64_t crf[9];    /* CR fields 0-7, then FPSCR[FPCC], as compare results: see "condition fields" in ppc_sem.h */
+  uint8_t crso[9];   /* their SO (or unordered) bits */
   uint32_t lr, ctr;
   uint32_t xer_so, xer_ov, xer_ca, xer_bc;
-  uint32_t fpscr, msr;
+  uint32_t fpscr, msr; /* fpscr without FPCC: read it with ppc_fpscr() */
   uint32_t pc, npc;  /* npc: next pc, written by branch semantics */
   uint32_t sr[16];
   uint32_t spr[1024]; /* every SPR not held above: GQRs, SRR0/1, HIDs, BATs, ... */
@@ -51,6 +69,8 @@ struct PPCState {
   uint8_t* l2c;      /* locked cache, PPC_L2C_SIZE bytes */
   const PPCHost* host;
   void* user;
+  PPCState* self;    /* this state, for the slow paths below (set by ppc_init_state) */
+  PPCPipe* pipe;     /* when set, pipe stores skip mmio_write: games send tens of thousands a frame */
 };
 
 /* ---- memory ---- */
@@ -66,64 +86,146 @@ static inline uint8_t* ppc_l2c_ptr(PPCState* s, uint32_t ea, uint32_t size) {
   return off <= PPC_L2C_SIZE - size ? s->l2c + off : 0;
 }
 
-/* Locked cache and hardware registers. Out of line: inlining them at every access almost doubles code size. */
-uint32_t ppc_read_slow(PPCState* s, uint32_t ea, int size);
-void ppc_write_slow(PPCState* s, uint32_t ea, uint32_t v, int size);
+static inline void ppc_init_state(PPCState* s) {
+  s->self = s;
+  for (int i = 0; i < 9; ++i) s->crf[i] = (int64_t)0x4000000000000001; /* LT, GT and EQ clear */
+}
+
+/* Locked cache and hardware registers. Out of line: inlining them at every access almost doubles code size.
+ * They take `s->self`, not `s`: the compiler sees they cannot touch the registers, and need not write them back
+ * before a call that hardly ever happens. So a hardware access must not look at guest registers. */
+/* The rare paths keep nearly every register themselves (all but x0-x8, x16-x18 and v0-v7), so that recompiled code
+ * need not spill its own around them. */
+#if __has_attribute(preserve_all) && defined(__aarch64__)
+#define PPC_RARE_CALL __attribute__((preserve_all))
+#else
+#define PPC_RARE_CALL
+#endif
+PPC_RARE_CALL uint32_t ppc_read_slow(PPCState* self, uint32_t ea, int size);
+PPC_RARE_CALL void ppc_write_slow8(PPCState* self, uint32_t ea, uint32_t v); /* one per size: most calls feed the GX pipe */
+PPC_RARE_CALL void ppc_write_slow16(PPCState* self, uint32_t ea, uint32_t v);
+PPC_RARE_CALL void ppc_write_slow32(PPCState* self, uint32_t ea, uint32_t v);
+
+/* s->ram and s->l2c come from here. With PPC_MIRRORED_RAM, s->ram heads a 4 GiB range laid out as the guest sees it:
+ * MEM1 at 0, 0x80000000 and 0xC0000000, the locked cache at 0xE0000000, blank memory elsewhere. An access then needs
+ * one bit test instead of a masked range check, and none at all when it cannot be to hardware registers. Set it to 0
+ * where address space cannot be laid out so (WebAssembly). */
+#ifndef PPC_MIRRORED_RAM
+#define PPC_MIRRORED_RAM 1
+#endif
+uint8_t* ppc_alloc_ram(uint8_t** l2c);
+
+/* Whether [ea, ea + size) is in MEM1, at offset *p. The accesses below load s->ram before testing it: the compiler
+ * then loads it once per function instead of once per access. */
+static inline int ppc_in_ram(uint32_t ea, uint32_t size, uint32_t* p) {
+#if PPC_MIRRORED_RAM
+  (void)size;
+  *p = ea;
+  return __builtin_expect(!(ea & 0x40000000u), 1); /* a set bit: uncached RAM, hardware or locked cache */
+#else
+  *p = ea & 0x3FFFFFFFu;
+  return __builtin_expect(*p <= PPC_RAM_SIZE - size, 1);
+#endif
+}
+
+/* Eight bytes at once are never read from a hardware register: with mirrored RAM, any address will do. */
+static inline int ppc_in_ram_read8(uint32_t ea, uint32_t* p) {
+#if PPC_MIRRORED_RAM
+  *p = ea;
+  return 1;
+#else
+  return ppc_in_ram(ea, 8, p);
+#endif
+}
 
 static inline uint8_t ppc_read8(PPCState* s, uint32_t ea) {
-  uint8_t* p = ppc_ram_ptr(s, ea, 1);
-  return p ? *p : (uint8_t)ppc_read_slow(s, ea, 1);
+  uint8_t* ram = s->ram;
+  uint32_t p;
+  return ppc_in_ram(ea, 1, &p) ? ram[p] : (uint8_t)ppc_read_slow(s->self, ea, 1);
 }
 
 static inline uint16_t ppc_read16(PPCState* s, uint32_t ea) {
-  uint8_t* p = ppc_ram_ptr(s, ea, 2);
-  if (!p) return (uint16_t)ppc_read_slow(s, ea, 2);
+  uint8_t* ram = s->ram;
+  uint32_t p;
   uint16_t v;
-  memcpy(&v, p, 2);
+  if (!ppc_in_ram(ea, 2, &p)) return (uint16_t)ppc_read_slow(s->self, ea, 2);
+  memcpy(&v, ram + p, 2);
   return __builtin_bswap16(v);
 }
 
 static inline uint32_t ppc_read32(PPCState* s, uint32_t ea) {
-  uint8_t* p = ppc_ram_ptr(s, ea, 4);
-  if (!p) return ppc_read_slow(s, ea, 4);
-  uint32_t v;
-  memcpy(&v, p, 4);
+  uint8_t* ram = s->ram;
+  uint32_t p, v;
+  if (!ppc_in_ram(ea, 4, &p)) return ppc_read_slow(s->self, ea, 4);
+  memcpy(&v, ram + p, 4);
   return __builtin_bswap32(v);
 }
 
 static inline uint64_t ppc_read64(PPCState* s, uint32_t ea) {
-  return ((uint64_t)ppc_read32(s, ea) << 32) | ppc_read32(s, ea + 4);
+  uint8_t* ram = s->ram;
+  uint32_t p;
+  uint64_t v;
+  if (!ppc_in_ram_read8(ea, &p)) return (uint64_t)ppc_read32(s, ea) << 32 | ppc_read32(s, ea + 4);
+  memcpy(&v, ram + p, 8);
+  return __builtin_bswap64(v);
 }
 
 static inline void ppc_write8(PPCState* s, uint32_t ea, uint8_t v) {
-  uint8_t* p = ppc_ram_ptr(s, ea, 1);
-  if (p) *p = v;
-  else ppc_write_slow(s, ea, v, 1);
+  uint8_t* ram = s->ram;
+  uint32_t p;
+  if (ppc_in_ram(ea, 1, &p)) ram[p] = v;
+  else ppc_write_slow8(s->self, ea, v);
 }
 
 static inline void ppc_write16(PPCState* s, uint32_t ea, uint16_t v) {
-  uint8_t* p = ppc_ram_ptr(s, ea, 2);
-  if (!p) {
-    ppc_write_slow(s, ea, v, 2);
+  uint8_t* ram = s->ram;
+  uint32_t p;
+  if (!ppc_in_ram(ea, 2, &p)) {
+    ppc_write_slow16(s->self, ea, v);
     return;
   }
   v = __builtin_bswap16(v);
-  memcpy(p, &v, 2);
+  memcpy(ram + p, &v, 2);
 }
 
 static inline void ppc_write32(PPCState* s, uint32_t ea, uint32_t v) {
-  uint8_t* p = ppc_ram_ptr(s, ea, 4);
-  if (!p) {
-    ppc_write_slow(s, ea, v, 4);
+  uint8_t* ram = s->ram;
+  uint32_t p;
+  if (!ppc_in_ram(ea, 4, &p)) {
+    ppc_write_slow32(s->self, ea, v);
     return;
   }
   v = __builtin_bswap32(v);
-  memcpy(p, &v, 4);
+  memcpy(ram + p, &v, 4);
 }
 
 static inline void ppc_write64(PPCState* s, uint32_t ea, uint64_t v) {
-  ppc_write32(s, ea, (uint32_t)(v >> 32));
-  ppc_write32(s, ea + 4, (uint32_t)v);
+  uint8_t* ram = s->ram;
+  uint32_t p;
+  if (!ppc_in_ram(ea, 8, &p)) {
+    ppc_write32(s, ea, (uint32_t)(v >> 32));
+    ppc_write32(s, ea + 4, (uint32_t)v);
+    return;
+  }
+  v = __builtin_bswap64(v);
+  memcpy(ram + p, &v, 8);
+}
+
+/* Whether the pipe now holds a whole burst. */
+static inline int ppc_pipe_append(PPCPipe* pipe, uint32_t v, int size) {
+  v = __builtin_bswap32(v << (32 - 8 * size));
+  memcpy(pipe->data + pipe->len, &v, 4);
+  return (pipe->len += (uint32_t)size) >= 32;
+}
+
+static inline void ppc_pipe_burst(PPCPipe* pipe) {
+  pipe->burst(pipe->user);
+  pipe->len -= 32;
+  memcpy(pipe->data, pipe->data + 32, 4);
+}
+
+static inline void ppc_pipe_store(PPCPipe* pipe, uint32_t v, int size) {
+  if (ppc_pipe_append(pipe, v, size)) ppc_pipe_burst(pipe);
 }
 
 #ifdef __cplusplus

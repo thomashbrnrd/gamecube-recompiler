@@ -42,21 +42,27 @@ class AuroraSink final : public GxSink {
 
   void command(const uint8_t* p, size_t size) override {
     const uint8_t op = p[0];
-    if (op == 0x61) bp(be32(p + 1));
+    if (op == 0x61) {
+      // Aurora keeps one count of colour channels and texture coordinates, set by genMode and by its XF twins.
+      if (p[1] == 0x00) xf_known_[0x1009] = xf_known_[0x103F] = false;
+      bp(be32(p + 1));
+    }
+    if (op == 0x10 && redundant_xf(p, size)) return;
+    if (op >= 0x20 && op < 0x40) forget_xf(be32(p + 1));
     bool depth_replaced = false;
     if (op >= 0x80 && op < 0xC0) {
       size_arrays(p, size);
-      flush_textures();
-      ++draws_;
-      ++frame_draws_;
-      if (state_changed_) ++frame_calls_;
-      state_changed_ = false;
-      depth_replaced = replace_depth();
-    } else if (op != 0x00) {
+      depth_replaced = begin_draws(1);
+    } else {
       state_changed_ = true;
     }
     // Array bases are physical addresses: Aurora only takes them as host pointers.
-    if (op == 0x08) cp_[p[1]] = be32(p + 2);
+    if (op == 0x08) {
+      cp_[p[1]] = be32(p + 2);
+      if (p[1] == 0x30) xf_known_[0x1018] = false;  // Aurora keeps one matrix index for both
+      if (is_vertex_format(p[1]))
+        for (Layout& l : layouts_) l.known = false;
+    }
     if (op == 0x48) stale_ = ~0u, pushed_ = 0;  // Aurora drops its copies too
     if (op == 0x08 && p[1] >= 0xA0 && p[1] <= 0xAF) {
       cp(p[1], be32(p + 2));
@@ -70,8 +76,71 @@ class AuroraSink final : public GxSink {
       scissor(be32(p + 1));
       return;
     }
-    fifo::write_data(p, uint32_t(size));
+    // "Cull all" (genMode bits 14-15) is fatal in Aurora: such triangles are not sent, lines and points still draw.
+    const bool cull_all = (bp_[0x00] >> 14 & 3) == 3;
+    if (cull_all && op >= 0x80 && op < 0xA8) {
+      if (depth_replaced) write_viewport(viewport_);
+      return;
+    }
+    if (cull_all && op == 0x61 && p[1] == 0x00) {
+      const uint8_t none[5] = {p[0], p[1], p[2], uint8_t(p[3] & 0x3F), p[4]};
+      fifo::write_data(none, sizeof none);
+      return;
+    }
+    if (op == 0x61) fifo::write_data(p, 5);  // constant size: copied in line
+    else fifo::write_data(p, uint32_t(size));
     if (depth_replaced) write_viewport(viewport_);
+    if (split_frame(size)) return;
+    if (op == 0x61 && (p[1] == 0x52) && (be32(p + 1) & (1u << 14))) next_frame();
+  }
+
+  void draw_list(const DrawList& list) override {
+    if (list.triangles.empty()) return;
+    const size_t size = list.vertex_data.size() + 2 * list.triangles.size();
+    size_arrays(list);
+    const bool depth_replaced = begin_draws(list.draws);
+    if ((bp_[0x00] >> 14 & 3) != 3) {  // "cull all": see command()
+      aurora(GX_AURORA_DRAW_INDEXED);
+      fifo::write_u8(list.vat);
+      fifo::write_u32(list.vertices);
+      fifo::write_u32(uint32_t(list.triangles.size()));
+      fifo::write_data(list.vertex_data.data(), uint32_t(list.vertex_data.size()));
+      fifo::write_data(list.triangles.data(), uint32_t(2 * list.triangles.size()));
+    }
+    if (depth_replaced) write_viewport(viewport_);
+    split_frame(size);
+  }
+
+ private:
+  // State the next draws need. Returns whether the viewport was replaced (to restore after them).
+  bool begin_draws(uint32_t count) {
+    flush_textures();
+    draws_ += count;
+    frame_draws_ += count;
+    if (state_changed_) ++frame_calls_;
+    state_changed_ = false;
+    return replace_depth();
+  }
+
+  // Like Gx::command for BP registers: XF memory (matrices, lights) and registers, compared with what was last sent.
+  bool redundant_xf(const uint8_t* p, size_t size) {
+    const uint32_t first = be32(p + 1) & 0xFFFF, count = uint32_t(size - 5) / 4;
+    if (first + count > kXfWords) return false;
+    bool same = !std::memcmp(&xf_[first], p + 5, 4 * count);
+    for (uint32_t i = first; same && i < first + count; ++i) same = xf_known_[i];
+    if (same) return true;
+    std::memcpy(&xf_[first], p + 5, 4 * count);
+    std::fill(&xf_known_[first], &xf_known_[first] + count, true);
+    return false;
+  }
+
+  // An indexed load fills XF memory from RAM: index << 16 | (count - 1) << 12 | address.
+  void forget_xf(uint32_t load) {
+    const uint32_t first = load & 0xFFF, count = ((load >> 12) & 0xF) + 1;
+    for (uint32_t i = first; i < std::min(first + count, kXfWords); ++i) xf_known_[i] = false;
+  }
+
+  bool split_frame(size_t size) {
     // Aurora's per-frame buffers are fixed (it aborts past them): a frame about to outgrow them, or a long
     // stretch without a copy to the display (loading, fades), is cut into frames that re-present the last image.
     frame_bytes_ += size;
@@ -82,12 +151,11 @@ class AuroraSink final : public GxSink {
                      frame_draws_, frame_storage_);
       split_reported_ = true;
       next_frame();
-      return;
+      return true;
     }
-    if (op == 0x61 && (p[1] == 0x52) && (be32(p + 1) & (1u << 14))) next_frame();
+    return false;
   }
 
- private:
   // Physical addresses are 26 bits; MEM1 (24 MiB) is not a power of two, so it is bounded, not masked.
   static uint32_t physical(uint32_t addr) {
     addr &= 0x03FFFFFF;
@@ -216,32 +284,35 @@ class AuroraSink final : public GxSink {
     fifo::write_u8(0);  // big-endian
   }
 
-  void size_arrays(const uint8_t* p, size_t size) {
+  struct Layout {
     VertexAttribute attrs[kMaxVertexAttributes];
-    uint32_t count = 0;
-    const uint32_t vertex = vertex_layout(cp_, p[0] & 7, attrs, &count);
-    const uint32_t vertices = uint32_t(p[1]) << 8 | p[2];
-    if (!vertex || 3 + size_t(vertices) * vertex > size) return;
-    uint32_t max_index[12] = {}, used = 0;
-    const uint8_t* v = p + 3;
-    for (uint32_t i = 0; i < vertices; ++i) {
-      for (uint32_t a = 0; a < count; ++a) {
-        const VertexAttribute& attr = attrs[a];
-        if (attr.array < 12) {
-          used |= 1u << attr.array;
-          for (uint32_t k = 0; k < attr.indices; ++k) {
-            const uint8_t* at = v + k * attr.index_bytes;
-            const uint32_t index = attr.index_bytes == 1 ? at[0] : uint32_t(at[0]) << 8 | at[1];
-            max_index[attr.array] = std::max(max_index[attr.array], index);
-          }
-        }
-        v += attr.size;
-      }
+    uint32_t count, size;
+    bool known;
+  };
+
+  const Layout& layout(uint32_t vat) {
+    Layout& l = layouts_[vat];
+    if (!l.known) {
+      l.size = vertex_layout(cp_, vat, l.attrs, &l.count);
+      l.known = true;
     }
+    return l;
+  }
+
+  void size_arrays(const uint8_t* p, size_t size) {
+    const Layout& l = layout(p[0] & 7);
+    const uint32_t vertices = uint32_t(p[1]) << 8 | p[2];
+    if (!l.size || 3 + size_t(vertices) * l.size > size) return;
+    DrawList draw;
+    scan_indices(p + 3, vertices, l.attrs, l.count, l.size, &draw);
+    size_arrays(draw);
+  }
+
+  void size_arrays(const DrawList& draw) {
     for (uint32_t a = 0; a < 12; ++a) {
-      if (!(used >> a & 1)) continue;
+      if (!(draw.arrays >> a & 1)) continue;
       // Stride (0xB0 + array), plus room for the largest element (9 floats: normal, binormal, tangent).
-      const uint32_t needed = (max_index[a] + 1) * std::max<uint32_t>(cp_[0xB0 + a] & 0xFF, 1) + 36;
+      const uint32_t needed = (draw.highest[a] + 1) * std::max<uint32_t>(cp_[0xB0 + a] & 0xFF, 1) + 36;
       if (needed > declared_[a]) {
         declared_[a] = std::min(std::max(needed, declared_[a] * 2), PPC_RAM_SIZE - base_[a]);
         declare(a);
@@ -370,7 +441,11 @@ class AuroraSink final : public GxSink {
     aurora_end_frame();
     glyphs_.update();
     if (++frames_ % 60 == 0) {
-      std::fprintf(stderr, "frame %u: %u draws, %u texture binds, %u texture copies\n", frames_, draws_, textures_, copies_);
+      const AuroraStats* stats = aurora_get_stats();
+      std::fprintf(stderr, "frame %u: %u draws, %u texture binds, %u texture copies; last frame %u GPU draw calls, "
+                   "%u merged, %u KB vertices, %u KB uniforms, %u KB arrays\n", frames_, draws_, textures_, copies_,
+                   stats->drawCallCount, stats->mergedDrawCallCount, stats->lastVertSize >> 10,
+                   stats->lastUniformSize >> 10, stats->lastStorageSize >> 10);
       draws_ = textures_ = copies_ = 0;
     }
     for (const AuroraEvent* e = aurora_update(); e && e->type != AURORA_NONE; ++e) {
@@ -389,9 +464,13 @@ class AuroraSink final : public GxSink {
   uint8_t* ram_;
   Glyphs glyphs_;
   uint32_t cp_[0x100] = {};  // CP registers as the stream set them (vertex formats, array strides)
+  Layout layouts_[8] = {};
   uint32_t base_[16] = {}, declared_[16] = {};
   uint32_t bp_[0x100] = {};
   uint32_t bp_mask_ = 0xFFFFFF;
+  static constexpr uint32_t kXfWords = 0x1058;
+  uint32_t xf_[kXfWords] = {};  // as sent by the game (big-endian)
+  bool xf_known_[kXfWords] = {};
   uint32_t viewport_[6] = {};  // XF 0x101A-0x101F as sent to Aurora
   bool pending_tex_[8] = {};
   Tlut tluts_[kSlots];
@@ -491,7 +570,10 @@ namespace {
 SDL_AudioStream* g_stream = nullptr;
 uint32_t g_stream_rate = 0;
 double g_audio_speed = 1;
+bool g_muted = false;
 }  // namespace
+
+void mute_playback() { g_muted = true; }
 
 void set_playback_speed(double factor) {
   aurora_enable_vsync(factor <= 1);
@@ -509,6 +591,7 @@ void play_audio(const int16_t* frames, size_t count, uint32_t rate) {
     if (!stream) return;
     stream_rate = rate;
     SDL_SetAudioStreamFrequencyRatio(stream, float(g_audio_speed));
+    if (g_muted) SDL_SetAudioStreamGain(stream, 0);
     SDL_ResumeAudioStreamDevice(stream);
   }
   if (rate != stream_rate) {

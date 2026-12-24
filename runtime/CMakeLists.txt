@@ -8,7 +8,9 @@ if(PPC_GEN_DIR)
   add_library(ppcgen STATIC ${gen_sources})
   target_include_directories(ppcgen PRIVATE ${PPC_GEN_DIR})
   target_link_libraries(ppcgen PUBLIC ppc)
-  target_compile_options(ppcgen PRIVATE -Wno-unused-parameter)
+  target_compile_options(ppcgen PRIVATE -Wno-unused-parameter -Wno-unused-variable)
+  # macOS turns memcpy into __memcpy_chk, which hides from the compiler that guest RAM never aliases the registers.
+  target_compile_definitions(ppcgen PRIVATE _FORTIFY_SOURCE=0)
 
   add_executable(ppcrun_native main.cpp ax.cpp dsp.cpp dvd.cpp gx.cpp hw.cpp si.cpp control.cpp exi.cpp dac.cpp dac_mixer.cpp native.cpp)
   target_compile_definitions(ppcrun_native PRIVATE PPC_NATIVE)

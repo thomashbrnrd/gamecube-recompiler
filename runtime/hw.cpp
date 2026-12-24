@@ -41,7 +41,7 @@ uint32_t Hardware::read(uint32_t addr, int size) {
 
 void Hardware::write(uint32_t addr, uint32_t value, int size) {
   if ((addr & 0xFFFFF000) == 0xCC008000) {
-    gather_pipe(value, size);
+    ppc_pipe_store(&pipe_, value, size);
   } else if ((addr & 0xFFFFFF00) == 0xCC006400 && size == 4) {
     si_.write32(addr & 0xFF, value, now_);
   } else if ((addr & 0xFFFFFFC0) == 0xCC006800 && size == 4) {
@@ -199,24 +199,16 @@ void Hardware::write_ai(uint32_t reg, uint32_t value) {
   ai_[0] = (value & ~(kAiReset | kAiInt)) | (ai_[0] & kAiInt & ~value);
 }
 
-void Hardware::gather_pipe(uint32_t value, int size) {
-  for (int i = size - 1; i >= 0; --i) {
-    pipe_[pipe_len_++] = uint8_t(value >> (8 * i));
-    if (pipe_len_ == sizeof pipe_) flush_pipe();
-  }
-}
-
 void Hardware::flush_pipe() {
-  pipe_len_ = 0;
   auto reg32 = [&](uint32_t off) { return uint32_t(pi_[off / 2]) << 16 | pi_[off / 2 + 1]; };
   const uint32_t base = reg32(kPiFifoBase) & 0x03FFFFE0, end = reg32(kPiFifoEnd) & 0x03FFFFE0;
   uint32_t write = reg32(kPiFifoWrite);
   const uint32_t ptr = write & 0x03FFFFE0;
-  if (ptr + sizeof pipe_ <= 0x01800000) std::memcpy(ram_ + ptr, pipe_, sizeof pipe_);
-  write = ptr + sizeof pipe_ >= end ? base | 1u << 26 : (write & (1u << 26)) | (ptr + sizeof pipe_);
+  if (ptr + kBurst <= 0x01800000) std::memcpy(ram_ + ptr, pipe_.data, kBurst);
+  write = ptr + kBurst >= end ? base | 1u << 26 : (write & (1u << 26)) | (ptr + kBurst);
   pi_[kPiFifoWrite / 2] = uint16_t(write >> 16);
   pi_[kPiFifoWrite / 2 + 1] = uint16_t(write);
-  gx_.fifo_written(pipe_, sizeof pipe_, ptr, now_ + kGpuLatency);
+  gx_.fifo_written(pipe_.data, kBurst, ptr, now_ + kGpuLatency);
 }
 
 void Hardware::pace() {
@@ -282,8 +274,8 @@ void Hardware::run_events() {
 
 uint32_t Hardware::pending_exception(const PPCState* s, bool idle) {
   // An interrupt already pending is taken before any time passes.
-  const bool deliverable = (s->msr & 0x8000) && ((interrupt_cause() & pi_[0x06 / 2]) || dec_pending_);
-  if (idle && !deliverable) {
+  const bool wait = idle && !((s->msr & 0x8000) && ((interrupt_cause() & pi_[0x06 / 2]) || dec_pending_));
+  if (wait) {
     uint64_t next = next_event();
     // A busy wait on the audio sample counter waits for its next sample, not for the next event.
     if (ai_polled_ && (ai_[0] & kAiPlay)) {

@@ -49,6 +49,7 @@ class Hardware {
   Si& si() { return si_; }
   Exi& exi() { return exi_; }
   void set_decrementer(uint32_t value);
+  PPCPipe* pipe() { return &pipe_; }
 
   // Exception vector to take now (0x500 external interrupt, 0x900 decrementer) or 0. When `idle`, the CPU is
   // busy-waiting and the clock first jumps to the next event. A returned decrementer exception is acknowledged.
@@ -62,7 +63,6 @@ class Hardware {
   uint64_t next_event() const;
   uint64_t decrementer_event() const;
   uint16_t interrupt_cause() const;
-  void gather_pipe(uint32_t value, int size);
   uint32_t ai_samples() const;
   uint64_t ai_event() const;
   uint64_t aid_block_ticks() const;
@@ -75,8 +75,8 @@ class Hardware {
   Exi exi_;
   Si si_;
   Gx gx_;
-  uint8_t pipe_[32] = {};  // gather pipe: stores to 0xCC008000 reach the FIFO in 32-byte bursts
-  uint32_t pipe_len_ = 0;
+  static constexpr uint32_t kBurst = 32;
+  PPCPipe pipe_ = {.data = {}, .len = 0, .burst = [](void* hw) { static_cast<Hardware*>(hw)->flush_pipe(); }, .user = this};
   uint16_t vi_[0x40] = {};  // 0xCC002000, 16-bit registers
   uint16_t pi_[0x40] = {};  // 0xCC003000
   uint32_t ai_[4] = {};  // 0xCC006C00, 32-bit: control, volume, sample counter, interrupt timing

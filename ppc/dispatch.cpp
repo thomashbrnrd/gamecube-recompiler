@@ -22,6 +22,15 @@ extern "C" void ppc_register_functions(const PPCFuncEntry* list, size_t count) {
   for (size_t i = 0; i < count; ++i) g_table[(list[i].addr - lo) >> 2] = list[i].fn;
 }
 
+PPCCallTable ppc_call_table = {nullptr, 0, 0};
+
+extern "C" void ppc_enable_direct_calls(uint32_t save_context, uint32_t load_context) {
+  static std::vector<PPCFunc> direct = g_table;
+  for (uint32_t addr : {save_context, load_context})
+    if (ppc_lookup(addr)) direct[(addr - g_base) >> 2] = nullptr;
+  ppc_call_table = {direct.data(), g_base, uint32_t(direct.size())};
+}
+
 extern "C" PPCFunc ppc_lookup(uint32_t addr) {
   const uint32_t i = (addr - g_base) >> 2;
   return !(addr & 3) && i < g_table.size() ? g_table[i] : nullptr;

@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace {
 
@@ -69,7 +70,7 @@ void Gx::drain() {
   if (!(control & kCpReadEnable) || !(control & kCpLink)) return;
   const bool breaks = control & kCpBreakEnable;
   const uint32_t at = cp32(kCpBreakpoint);
-  size_t limit = pending_.size();
+  size_t limit = tail_ - head_;
   if (breaks)
     for (size_t k = 0; k < pending_chunks_.size(); ++k)
       if (pending_chunks_[k] == at && k * kChunk >= chunk_offset_) {
@@ -77,10 +78,19 @@ void Gx::drain() {
         break;
       }
   size_t done = 0;
-  while (done < limit)
-    if (size_t n = command(pending_.data() + done, limit - done)) done += n;
-    else break;
-  pending_.erase(pending_.begin(), pending_.begin() + done);
+  while (done < limit && limit - done >= need_) {
+    const size_t n = command(pending_.data() + head_ + done, limit - done);
+    if (!n) break;
+    need_ = 0;
+    done += n;
+  }
+  head_ += done;
+  // The leftover moves to the front once it is the smaller part, so each byte moves at most once or so.
+  if (head_ * 2 >= tail_) {
+    std::memmove(pending_.data(), pending_.data() + head_, tail_ - head_);
+    tail_ -= head_;
+    head_ = 0;
+  }
   chunk_offset_ += done;
   while (!pending_chunks_.empty() && chunk_offset_ >= kChunk) {
     pending_chunks_.pop_front();
@@ -88,7 +98,7 @@ void Gx::drain() {
   }
   const uint32_t read = read_pointer();
   set_cp32(kCpRead, read);
-  set_cp32(kCpDistance, uint32_t(pending_.size()));
+  set_cp32(kCpDistance, uint32_t(tail_ - head_));
   if (breaks && !cp_break_ && read == at) signal(Signal::kBreakpoint);
 }
 
@@ -173,19 +183,145 @@ void Gx::fifo_written(const uint8_t* bytes, size_t count, uint32_t addr, uint64_
   if (next >= (end & 0x03FFFFE0)) next = cp32(0x20);
   set_cp32(kCpWrite, next);
   pending_chunks_.push_back(addr & 0x03FFFFE0);
-  pending_.insert(pending_.end(), bytes, bytes + count);
+  if (tail_ + count > pending_.size()) pending_.resize(pending_.size() * 2 + count);
+  std::memcpy(pending_.data() + tail_, bytes, count);
+  tail_ += count;
+  if (tail_ - head_ < need_ && !(cp_[kCpControl / 2] & kCpBreakEnable)) {
+    set_cp32(kCpDistance, uint32_t(tail_ - head_));  // the command at the front is still incomplete
+    return;
+  }
   drain();
+}
+
+namespace {
+
+// Folded 64x64-bit products, 16 bytes at a time: a few microseconds for all the lists of a frame.
+uint64_t hash_bytes(const uint8_t* p, size_t n) {
+  auto mix = [](uint64_t a, uint64_t b) {
+    const auto m = static_cast<unsigned __int128>(a) * b;
+    return uint64_t(m) ^ uint64_t(m >> 64);
+  };
+  uint64_t h = 0x9E3779B97F4A7C15ull ^ n, w[2];
+  for (; n >= 16; p += 16, n -= 16) {
+    std::memcpy(w, p, 16);
+    h = mix(w[0] ^ 0xA0761D6478BD642Full, w[1] ^ h);
+  }
+  w[0] = w[1] = 0;
+  std::memcpy(w, p, n);
+  return mix(w[0] ^ 0xE7037ED1A0B428DBull, w[1] ^ h);
+}
+
+const bool g_trace = std::getenv("PPC_TRACE_GX") != nullptr;
+
+}  // namespace
+
+void scan_indices(const uint8_t* vertices, uint32_t count, const VertexAttribute* attrs, uint32_t attr_count,
+                  uint32_t vertex_size, DrawList* list) {
+  const uint8_t* at = vertices;
+  for (uint32_t a = 0; a < attr_count; at += attrs[a].size, ++a) {
+    const VertexAttribute& attr = attrs[a];
+    if (attr.array >= 12) continue;
+    uint32_t top = list->highest[attr.array];
+    for (uint32_t k = 0; k < attr.indices; ++k) {
+      const uint8_t* v = at + k * attr.index_bytes;
+      if (attr.index_bytes == 1)
+        for (uint32_t i = 0; i < count; ++i, v += vertex_size) top = std::max<uint32_t>(top, v[0]);
+      else
+        for (uint32_t i = 0; i < count; ++i, v += vertex_size) top = std::max(top, uint32_t(v[0]) << 8 | v[1]);
+    }
+    list->highest[attr.array] = top;
+    list->arrays |= 1u << attr.array;
+  }
+}
+
+namespace {
+
+// The triangles of a quad list, triangle list, strip or fan, their winding kept.
+void add_triangles(uint8_t primitive, uint32_t first, uint32_t count, std::vector<uint16_t>* out) {
+  auto add = [&](uint32_t a, uint32_t b, uint32_t c) {
+    for (uint32_t v : {a, b, c}) out->push_back(uint16_t(first + v));
+  };
+  switch (primitive) {
+    case 0x80: case 0x88:
+      for (uint32_t v = 0; v + 4 <= count; v += 4) add(v, v + 1, v + 2), add(v + 2, v + 3, v);
+      break;
+    case 0x90:
+      for (uint32_t v = 0; v + 3 <= count; v += 3) add(v, v + 1, v + 2);
+      break;
+    case 0x98:
+      for (uint32_t v = 2; v < count; ++v) v & 1 ? add(v - 1, v - 2, v) : add(v - 2, v - 1, v);
+      break;
+    case 0xA0:
+      for (uint32_t v = 2; v < count; ++v) add(0, v - 1, v);
+      break;
+  }
+}
+
+}  // namespace
+
+bool Gx::same_format(const CachedList& c) const {
+  const uint32_t now[5] = {cp_regs_[kCpVcdLo], cp_regs_[kCpVcdHi], cp_regs_[kCpVatA + c.draws.vat], cp_regs_[kCpVatB + c.draws.vat],
+                           cp_regs_[kCpVatC + c.draws.vat]};
+  return !std::memcmp(now, c.format, sizeof now);
+}
+
+const Gx::CachedList& Gx::analyse(uint32_t addr, uint32_t size) {
+  const uint8_t* p = ram_ + addr;
+  const uint64_t hash = hash_bytes(p, size);
+  CachedList& c = lists_[addr];
+  if (c.size == size && c.hash == hash && (!c.draws.draws || same_format(c))) return c;
+  c = {};
+  c.hash = hash;
+  c.size = size;
+  VertexAttribute attrs[kMaxVertexAttributes];
+  uint32_t attr_count = 0, vertex = 0;
+  for (size_t done = 0; done < size;) {
+    const uint8_t op = p[done];
+    if (op == 0x00) {
+      ++done;
+      continue;
+    }
+    if (op < 0x80 || op >= 0xA8 || size - done < 3) return c;  // not a triangle draw
+    if (!c.draws.draws) {
+      c.draws.vat = op & 7;
+      for (uint32_t i = 0; i < 2; ++i) c.format[i] = cp_regs_[kCpVcdLo + 0x10 * i];
+      for (uint32_t i = 0; i < 3; ++i) c.format[2 + i] = cp_regs_[kCpVatA + 0x10 * i + c.draws.vat];
+      vertex = vertex_layout(cp_regs_, c.draws.vat, attrs, &attr_count);
+    }
+    const uint32_t count = uint32_t(p[done + 1]) << 8 | p[done + 2];
+    if ((op & 7) != c.draws.vat || size - done < 3 + size_t(count) * vertex) return c;
+    if (c.draws.vertices + count > 0xFFFF) return c;  // 16-bit indices
+    scan_indices(p + done + 3, count, attrs, attr_count, vertex, &c.draws);
+    add_triangles(op & 0xF8, c.draws.vertices, count, &c.draws.triangles);
+    c.draws.vertex_data.insert(c.draws.vertex_data.end(), p + done + 3, p + done + 3 + size_t(count) * vertex);
+    ++c.draws.draws;
+    c.draws.vertices += count;
+    done += 3 + size_t(count) * vertex;
+  }
+  c.only_draws = c.draws.draws != 0;
+  return c;
 }
 
 void Gx::display_list(uint32_t addr, uint32_t size) {
   ++stats_.display_lists;
   addr &= 0x01FFFFFF;
   if (addr + size > 0x01800000) return;
+  if (sink_ && !g_trace) {
+    const CachedList& c = analyse(addr, size);
+    if (c.only_draws) {
+      stats_.commands += c.draws.draws;
+      stats_.draws += c.draws.draws;
+      stats_.vertices += c.draws.vertices;
+      sink_->draw_list(c.draws);
+      return;
+    }
+  }
   for (size_t done = 0; done < size;) {
     const size_t n = command(ram_ + addr + done, size - done);
     if (!n) break;
     done += n;
   }
+  need_ = 0;  // a truncated list says nothing of the FIFO's next command
 }
 
 void Gx::bp_write(uint32_t value) {
@@ -232,21 +368,53 @@ uint32_t vertex_layout(const uint32_t* r, uint32_t vat, VertexAttribute* attrs, 
   return size;
 }
 
-uint32_t Gx::vertex_size(uint32_t vat) const { return vertex_layout(cp_regs_, vat, nullptr, nullptr); }
+uint32_t Gx::vertex_size(uint32_t vat) {
+  if (!vertex_size_known_[vat]) {
+    vertex_sizes_[vat] = vertex_layout(cp_regs_, vat, nullptr, nullptr);
+    vertex_size_known_[vat] = true;
+  }
+  return vertex_sizes_[vat];
+}
 
 size_t Gx::command(const uint8_t* p, size_t n) {
   if (!n || desynced_) return 0;
   const uint8_t op = p[0];
   size_t size;
+  // Writing a state register the value it holds changes nothing: games resend most of their state for each material
+  // (Mario Kart: 60 % of the BP writes). Registers that act when written always go through: draw done and tokens,
+  // copies, palette loads, cache invalidation, the write mask and the write it applies to, and texture addresses
+  // (the texels may have changed).
+  if (op == 0x61 && n >= 5 && !g_trace) {
+    const uint32_t value = be32(p + 1), reg = value >> 24;
+    if (bp_sent_[reg] == value && !bp_masked_) return 5;
+    const bool state = reg <= 0x43 || reg == 0x59 || (reg >= 0x80 && reg < 0x94) || (reg >= 0xA0 && reg < 0xB4) ||
+                       (reg >= 0xC0 && reg < 0xFE);
+    bp_sent_[reg] = state && !bp_masked_ ? value : ~value;  // ~value: another register's, never matched
+    bp_masked_ = reg == 0xFE;
+  }
   switch (op) {
-    case 0x00:  // NOP
+    case 0x00:  // NOP: padding, by the thousand
+      size = 1;
+      if (!g_trace) {
+        while (size < n && !p[size]) ++size;
+        return size;
+      }
+      break;
     case 0x44:
     case 0x48:  // invalidate vertex cache
       size = 1;
       break;
     case 0x08:  // LOAD_CP_REG: register byte, 32-bit value
       size = 6;
-      if (n >= size) cp_regs_[p[1]] = be32(p + 2);
+      if (n >= size) {
+        const uint32_t value = be32(p + 2);
+        // Array bases always go through: setting one again can mean its data changed.
+        const bool array_base = p[1] >= 0xA0 && p[1] < 0xB0;
+        if (!g_trace && cp_known_[p[1]] && cp_regs_[p[1]] == value && !array_base) return size;
+        cp_regs_[p[1]] = value;
+        cp_known_[p[1]] = true;
+        if (is_vertex_format(p[1])) std::fill(vertex_size_known_, vertex_size_known_ + 8, false);
+      }
       break;
     case 0x10:  // LOAD_XF_REG: (count - 1) << 16 | address, then the values
       if (n < 5) return 0;
@@ -280,9 +448,11 @@ size_t Gx::command(const uint8_t* p, size_t n) {
       desynced_ = true;
       return 0;
   }
-  if (n < size) return 0;
-  static const bool trace = std::getenv("PPC_TRACE_GX") != nullptr;  // read once: this runs per command
-  if (trace) {
+  if (n < size) {
+    need_ = size;
+    return 0;
+  }
+  if (g_trace) {
     std::fprintf(stderr, "gx %02X", op);
     for (size_t i = 1; i < size && i < 64; ++i) std::fprintf(stderr, " %02X", p[i]);
     std::fprintf(stderr, size > 64 ? " ... (%zu)\n" : "\n", size);

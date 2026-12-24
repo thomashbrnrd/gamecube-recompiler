@@ -31,3 +31,5 @@ bool controller_present(uint32_t port);
 void play_audio(const int16_t* frames, size_t count, uint32_t rate);
 // Follows a sped-up game: audio plays `factor` times faster (pitch rises), vsync is off above 1.
 void set_playback_speed(double factor);
+// Silent output; the sound is still mixed and queued, so timing and cost do not change.
+void mute_playback();

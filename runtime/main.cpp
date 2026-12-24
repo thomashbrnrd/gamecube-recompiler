@@ -31,6 +31,7 @@ extern "C" const PPCFuncEntry ppc_gen_functions[];
 extern "C" const size_t ppc_gen_function_count;
 extern "C" const uint32_t ppc_gen_spin_loops[];
 extern "C" const size_t ppc_gen_spin_loop_count;
+extern "C" const uint32_t ppc_gen_save_context, ppc_gen_load_context;
 extern "C" const uint32_t ppc_gen_entry;
 #endif
 
@@ -71,7 +72,7 @@ uint64_t register_digest(const PPCState* s) {
   uint64_t h = 0xCBF29CE484222325ull;
   h = fnv(h, s->gpr, sizeof s->gpr);
   h = fnv(h, s->ps, sizeof s->ps);
-  const uint32_t regs[] = {s->cr, s->lr, s->ctr, s->xer_so, s->xer_ov, s->xer_ca, s->xer_bc, s->fpscr, s->msr};
+  const uint32_t regs[] = {ppc_cr(s), s->lr, s->ctr, s->xer_so, s->xer_ov, s->xer_ca, s->xer_bc, ppc_fpscr(s), s->msr};
   return fnv(h, regs, sizeof regs);
 }
 
@@ -114,26 +115,40 @@ void dump_registers(const PPCState* s) {
   for (int i = 0; i < 32; ++i)
     std::printf("f%-2d %016llX %016llX\n", i, (unsigned long long)ppc_f64_bits_host(s->ps[i][0]),
                 (unsigned long long)ppc_f64_bits_host(s->ps[i][1]));
-  std::printf("cr %08X lr %08X ctr %08X xer %u%u%u/%u fpscr %08X msr %08X\n", s->cr, s->lr, s->ctr, s->xer_so, s->xer_ov,
-              s->xer_ca, s->xer_bc, s->fpscr, s->msr);
+  std::printf("cr %08X lr %08X ctr %08X xer %u%u%u/%u fpscr %08X msr %08X\n", ppc_cr(s), s->lr, s->ctr, s->xer_so, s->xer_ov,
+              s->xer_ca, s->xer_bc, ppc_fpscr(s), s->msr);
 }
 
-void log_mmio(PPCState* s, char kind, uint32_t addr, uint32_t value, int size) {
+void log_mmio(char kind, uint32_t addr, uint32_t value, int size) {
   if (g_run.quiet) return;
-  std::printf("%6llu %c%-2d %08X = %08X  regs %016llX  t %llu\n", (unsigned long long)g_run.mmio_accesses, kind, size * 8,
-              addr, value, (unsigned long long)register_digest(s), (unsigned long long)g_run.hw->now());
-  if (g_run.mmio_accesses == g_run.dump_at) dump_registers(s);
-  if (++g_run.mmio_accesses == g_run.max_mmio) finish(s, "hardware access limit");
+  std::printf("%6llu %c%-2d %08X = %08X  t %llu\n", (unsigned long long)g_run.mmio_accesses, kind, size * 8, addr, value,
+              (unsigned long long)g_run.hw->now());
+  ++g_run.mmio_accesses;
 }
 
-uint32_t host_mmio_read(PPCState* s, uint32_t addr, int size) {
+}  // namespace
+
+// Recompiled code only writes the guest registers back at calls and safe points: they are looked at here, once the
+// access count is reached, never during a hardware access.
+void check_limits(PPCState* s) {
+  if (g_run.quiet) return;
+  if (g_run.mmio_accesses > g_run.dump_at) {
+    dump_registers(s);
+    g_run.dump_at = UINT64_MAX;
+  }
+  if (g_run.mmio_accesses >= g_run.max_mmio) finish(s, "hardware access limit");
+}
+
+namespace {
+
+uint32_t host_mmio_read(PPCState*, uint32_t addr, int size) {
   const uint32_t value = g_run.hw->read(addr, size);
-  log_mmio(s, 'R', addr, value, size);
+  log_mmio('R', addr, value, size);
   return value;
 }
 
-void host_mmio_write(PPCState* s, uint32_t addr, uint32_t value, int size) {
-  log_mmio(s, 'W', addr, value, size);
+void host_mmio_write(PPCState*, uint32_t addr, uint32_t value, int size) {
+  log_mmio('W', addr, value, size);
   g_run.hw->write(addr, value, size);
 }
 
@@ -169,8 +184,9 @@ void host_spr_written(PPCState* s, uint32_t spr) {
 
 // Interpreter only: takes a pending exception before the instruction at s->pc.
 void take_exception(PPCState* s, bool idle) {
+  check_limits(s);
   if (const uint32_t vector = g_run.hw->pending_exception(s, idle)) {
-    log_exception(vector, s->pc);
+    log_exception(s, vector, s->pc);
     ppc_exception(s, vector, s->pc);
     s->pc = s->npc;
   }
@@ -315,7 +331,7 @@ int usage() {
                "                                 default is ~/Library/Application Support/ppcrecomp/<game id>/)\n"
                "              [--control PIPE]   commands while running: press a+start [fields], stick X Y [fields],\n"
                "                                 wait fields, speed N (see runtime/control.hpp)\n"
-               "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen] [--stretch] [--glyphs auto|playstation|original]]\n"
+               "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen] [--stretch] [--mute] [--glyphs auto|playstation|original]]\n"
                "                                 play in a window: N times faster; N times the original resolution (0 =\n"
                "                                 window pixels). Settings chosen in the menu bar are kept in\n"
                "                                 ~/Library/Application Support/ppcrecomp/settings.ini\n");
@@ -326,8 +342,9 @@ int usage() {
 
 Hardware& hardware() { return *g_run.hw; }
 
-void log_exception(uint32_t vector, uint32_t pc) {
-  if (!g_run.quiet) std::printf("       exception %03X at %08X\n", vector, pc);
+void log_exception(const PPCState* s, uint32_t vector, uint32_t pc) {
+  if (!g_run.quiet)
+    std::printf("       exception %03X at %08X  regs %016llX\n", vector, pc, (unsigned long long)register_digest(s));
 }
 
 void set_spin_loops(const uint32_t* heads, size_t count) {
@@ -390,6 +407,7 @@ int main(int argc, char** argv) {
              std::sscanf(argv[++i], "%ux%u", &render.width, &render.height) == 2) {}
     else if (!std::strcmp(argv[i], "--fullscreen")) render.settings.fullscreen = true;
     else if (!std::strcmp(argv[i], "--stretch")) render.settings.keep_aspect = false;
+    else if (!std::strcmp(argv[i], "--mute")) mute_playback();
     else if (!std::strcmp(argv[i], "--glyphs") && i + 1 < argc) {
       const std::string g = argv[++i];
       render.settings.glyphs = g == "playstation" ? Settings::Glyphs::kPlayStation
@@ -438,13 +456,11 @@ int main(int argc, char** argv) {
   if (dol->entry != ppc_gen_entry)
     return fail(app, "This build was translated from another game's disc; choose that disc instead.");
 #endif
-  auto ram = std::make_unique<uint8_t[]>(PPC_RAM_SIZE);
-  auto l2c = std::make_unique<uint8_t[]>(PPC_L2C_SIZE);
-  std::memset(ram.get(), 0, PPC_RAM_SIZE);
-  std::memset(l2c.get(), 0, PPC_L2C_SIZE);
-  for (const auto& sec : dol->sections) std::memcpy(ram.get() + (sec.address & 0x3FFFFFFF), sec.bytes.data(), sec.bytes.size());
-  boot_globals(ram.get());
-  g_run.hw = std::make_unique<Hardware>(ram.get());
+  uint8_t* l2c;
+  uint8_t* const ram = ppc_alloc_ram(&l2c);  // blank
+  for (const auto& sec : dol->sections) std::memcpy(ram + (sec.address & 0x3FFFFFFF), sec.bytes.data(), sec.bytes.size());
+  boot_globals(ram);
+  g_run.hw = std::make_unique<Hardware>(ram);
   if (wav_path) {
     static Wav wav;
     if (!wav.open(wav_path)) {
@@ -487,7 +503,7 @@ int main(int argc, char** argv) {
     sources.push_back([](uint32_t port, PadInput& pad) { control.apply(port, pad); });
     presences.push_back([](uint32_t port) { return control.drives(port); });
   }
-  if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram.get(), &error)) return fail(app, error);
+  if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram, &error)) return fail(app, error);
 #ifdef PPC_MENU
   if (icon_path) {  // for tools/make_app.sh: the game's ID and title, and its icon
     Banner banner;
@@ -496,7 +512,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "error: no banner on this disc\n");
       return 1;
     }
-    std::printf("%.6s\t%s\n", reinterpret_cast<const char*>(ram.get()), banner.title.c_str());
+    std::printf("%.6s\t%s\n", reinterpret_cast<const char*>(ram), banner.title.c_str());
     return 0;
   }
 #endif
@@ -505,7 +521,7 @@ int main(int argc, char** argv) {
 #ifdef PPC_RENDER
   if (!memcard_path && g_run.quiet && std::getenv("HOME")) {
     const std::string dir = std::string(std::getenv("HOME")) + "/Library/Application Support/ppcrecomp/" +
-                            std::string(reinterpret_cast<const char*>(ram.get()), 6);
+                            std::string(reinterpret_cast<const char*>(ram), 6);
     std::filesystem::create_directories(dir);
     default_card = dir + "/MemoryCardA.raw";
     memcard_path = default_card.c_str();
@@ -525,7 +541,7 @@ int main(int argc, char** argv) {
     Banner banner;
     const bool has_banner = read_banner(g_run.hw->dvd(), &banner);
     if (has_banner) render.title = banner.title;
-    renderer = start_renderer(ram.get(), render, argc, argv);
+    renderer = start_renderer(ram, render, argc, argv);
 #ifdef PPC_MENU
     if (has_banner) set_app_icon(banner.rgba.data(), Banner::kWidth, Banner::kHeight);
 #endif
@@ -586,9 +602,11 @@ int main(int argc, char** argv) {
                                .timebase = host_timebase,
                                .trap = host_trap};
   auto s = std::make_unique<PPCState>();
-  s->ram = ram.get();
-  s->l2c = l2c.get();
+  ppc_init_state(s.get());
+  s->ram = ram;
+  s->l2c = l2c;
   s->host = &host;
+  if (g_run.quiet) s->pipe = g_run.hw->pipe();  // the access log and limit see every store otherwise
   s->msr = 0x2032;  // FP, IR, DR, RI
   if (!run_apploader(s.get(), g_run.hw->dvd()) && !g_run.quiet) std::printf("apploader failed: FST placed by default\n");
   s->pc = dol->entry;
@@ -624,6 +642,7 @@ int main(int argc, char** argv) {
 #ifdef PPC_NATIVE
   set_spin_loops(ppc_gen_spin_loops, ppc_gen_spin_loop_count);
   ppc_register_functions(ppc_gen_functions, ppc_gen_function_count);
+  ppc_enable_direct_calls(ppc_gen_save_context, ppc_gen_load_context);
   ppc_call(s.get(), dol->entry, 0);
   finish(s.get(), "entry point returned");
 #endif

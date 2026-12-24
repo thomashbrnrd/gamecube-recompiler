@@ -25,21 +25,57 @@ PPC_SEM double ppc_bits_f64(uint64_t u) { double d; memcpy(&d, &u, 8); return d;
 PPC_SEM uint32_t ppc_f32_bits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 PPC_SEM float ppc_bits_f32(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
 
-PPC_SEM void ppc_set_cr_field(PPCState* s, uint32_t field, uint32_t bits4) {
-  uint32_t shift = 28 - 4 * field;
-  s->cr = (s->cr & ~(0xFu << shift)) | ((bits4 & 0xF) << shift);
+/* ---- condition fields ----
+ * One instruction in eight is a compare, and most results are only read by the next branch. A field therefore keeps
+ * the difference of the operands instead of its four bits, which cost ten instructions to build and insert in CR:
+ *   LT = bit 63 (the difference is negative), GT = bit 62 clear and not zero, EQ = low 32 bits zero.
+ * An integer difference fits in 33 bits, so bits 62 and 63 are both its sign; other values come from ppc_set_cr_field. */
+PPC_SEM void ppc_set_crf(PPCState* s, uint32_t field, int64_t v, uint32_t so) {
+  s->crf[field] = v;
+  s->crso[field] = (uint8_t)so;
 }
 
-PPC_SEM uint32_t ppc_cr_bit(PPCState* s, uint32_t bit) { return (s->cr >> (31 - bit)) & 1; }
+/* Bit 0 to 3 of a field: LT, GT, EQ, SO. */
+PPC_SEM uint32_t ppc_field_bit(const PPCState* s, uint32_t field, uint32_t bit) {
+  int64_t v = s->crf[field];
+  switch (bit) {
+    case 0: return v < 0;
+    case 1: return !((v >> 62) & 1) && v != 0;
+    case 2: return (uint32_t)v == 0;
+    default: return s->crso[field];
+  }
+}
+
+PPC_SEM uint32_t ppc_field(const PPCState* s, uint32_t field) {
+  return ppc_field_bit(s, field, 0) << 3 | ppc_field_bit(s, field, 1) << 2 | ppc_field_bit(s, field, 2) << 1 | s->crso[field];
+}
+
+PPC_SEM void ppc_set_cr_field(PPCState* s, uint32_t field, uint32_t bits4) {
+  uint64_t v = 1ull << 33 | (uint64_t)((bits4 >> 3) & 1) << 63 | (uint64_t)(~(bits4 >> 2) & 1) << 62 | (~(bits4 >> 1) & 1);
+  ppc_set_crf(s, field, (int64_t)v, bits4 & 1);
+}
+
+PPC_SEM uint32_t ppc_cr_bit(PPCState* s, uint32_t bit) { return ppc_field_bit(s, bit >> 2, bit & 3); }
 
 PPC_SEM void ppc_set_cr_bit(PPCState* s, uint32_t bit, uint32_t v) {
-  s->cr = (s->cr & ~(1u << (31 - bit))) | ((v & 1) << (31 - bit));
+  uint32_t mask = 8u >> (bit & 3), f = ppc_field(s, bit >> 2);
+  ppc_set_cr_field(s, bit >> 2, (v & 1) ? f | mask : f & ~mask);
 }
 
-PPC_SEM void ppc_set_cr0(PPCState* s, uint32_t r) {
-  uint32_t bits = (int32_t)r < 0 ? 8 : (r ? 4 : 2);
-  ppc_set_cr_field(s, 0, bits | (s->xer_so & 1));
+PPC_SEM uint32_t ppc_cr(const PPCState* s) {
+  uint32_t cr = 0;
+  for (uint32_t i = 0; i < 8; ++i) cr = cr << 4 | ppc_field(s, i);
+  return cr;
 }
+
+/* FPCC, the last floating-point compare, is the ninth field. */
+PPC_SEM uint32_t ppc_fpscr(const PPCState* s) { return (s->fpscr & ~0xF000u) | ppc_field(s, 8) << 12; }
+PPC_SEM void ppc_set_fpscr(PPCState* s, uint32_t v) {
+  s->fpscr = v;
+  ppc_set_cr_field(s, 8, (v >> 12) & 0xF);
+}
+
+PPC_SEM void ppc_set_cr0(PPCState* s, uint32_t r) { ppc_set_crf(s, 0, (int32_t)r, s->xer_so); }
 
 PPC_SEM void ppc_set_ov(PPCState* s, uint32_t ov) {
   s->xer_ov = ov;
@@ -170,11 +206,11 @@ PPC_SEM void ppc_op_divwu(PPCState* s, uint32_t w) {
 /* ---- compare ---- */
 
 PPC_SEM void ppc_cmp_signed(PPCState* s, uint32_t field, int32_t a, int32_t b) {
-  ppc_set_cr_field(s, field, (a < b ? 8 : a > b ? 4 : 2) | (s->xer_so & 1));
+  ppc_set_crf(s, field, (int64_t)a - (int64_t)b, s->xer_so);
 }
 
 PPC_SEM void ppc_cmp_unsigned(PPCState* s, uint32_t field, uint32_t a, uint32_t b) {
-  ppc_set_cr_field(s, field, (a < b ? 8 : a > b ? 4 : 2) | (s->xer_so & 1));
+  ppc_set_crf(s, field, (int64_t)a - (int64_t)b, s->xer_so);
 }
 
 PPC_SEM void ppc_op_cmp(PPCState* s, uint32_t w) {
@@ -349,7 +385,7 @@ PPC_CRLOGIC(crxor, a ^ b)
 #undef PPC_CRLOGIC
 
 PPC_SEM void ppc_op_mcrf(PPCState* s, uint32_t w) {
-  ppc_set_cr_field(s, ppc_crfD(w), s->cr >> (28 - 4 * ppc_crfS(w)));
+  ppc_set_crf(s, ppc_crfD(w), s->crf[ppc_crfS(w)], s->crso[ppc_crfS(w)]);
 }
 
 PPC_SEM void ppc_op_mcrxr(PPCState* s, uint32_t w) {
@@ -357,13 +393,12 @@ PPC_SEM void ppc_op_mcrxr(PPCState* s, uint32_t w) {
   s->xer_so = s->xer_ov = s->xer_ca = 0;
 }
 
-PPC_SEM void ppc_op_mfcr(PPCState* s, uint32_t w) { s->gpr[ppc_rD(w)] = s->cr; }
+PPC_SEM void ppc_op_mfcr(PPCState* s, uint32_t w) { s->gpr[ppc_rD(w)] = ppc_cr(s); }
 
 PPC_SEM void ppc_op_mtcrf(PPCState* s, uint32_t w) {
-  uint32_t crm = (w >> 12) & 0xFF, mask = 0;
-  for (int i = 0; i < 8; ++i)
-    if (crm & (0x80 >> i)) mask |= 0xF0000000u >> (4 * i);
-  s->cr = (s->cr & ~mask) | (s->gpr[ppc_rS(w)] & mask);
+  uint32_t crm = (w >> 12) & 0xFF, v = s->gpr[ppc_rS(w)];
+  for (uint32_t i = 0; i < 8; ++i)
+    if (crm & (0x80 >> i)) ppc_set_cr_field(s, i, (v >> (28 - 4 * i)) & 0xF);
 }
 
 /* ---- system registers ---- */
@@ -453,7 +488,16 @@ PPC_SEM void ppc_op_icbi(PPCState* s, uint32_t w) {
 
 /* ---- integer loads and stores ---- */
 
-PPC_SEM uint32_t ppc_ea_d(PPCState* s, uint32_t w) { return ppc_ra0(s, w) + (uint32_t)ppc_simm(w); }
+/* The stack and the two small data areas (r1, r2, r13 in the EABI) are memory, never hardware: the compiler drops
+ * the test of ppc_in_ram. */
+PPC_SEM uint32_t ppc_memory_base(uint32_t w, uint32_t ea) {
+#if PPC_MIRRORED_RAM
+  const uint32_t a = ppc_rA(w);
+  if (a == 1 || a == 2 || a == 13) __builtin_assume(!(ea & 0x40000000u));
+#endif
+  return ea;
+}
+PPC_SEM uint32_t ppc_ea_d(PPCState* s, uint32_t w) { return ppc_memory_base(w, ppc_ra0(s, w) + (uint32_t)ppc_simm(w)); }
 
 #define PPC_LOAD(name, EA, EXPR, UPDATE)                         \
   PPC_SEM void ppc_op_##name(PPCState* s, uint32_t w) {         \
@@ -523,12 +567,31 @@ PPC_SEM void ppc_op_stwcx_rc(PPCState* s, uint32_t w) {
 
 PPC_SEM void ppc_op_lmw(PPCState* s, uint32_t w) {
   uint32_t ea = ppc_ea_d(s, w);
-  for (uint32_t r = ppc_rD(w); r < 32; ++r, ea += 4) s->gpr[r] = ppc_read32(s, ea);
+  uint8_t* ram = s->ram;
+  uint32_t first = ppc_rD(w), p;
+  if (ppc_in_ram(ea, 4 * (32 - first), &p)) { /* one check: most functions save and restore registers this way */
+    for (uint32_t r = first; r < 32; ++r) {
+      uint32_t v;
+      memcpy(&v, ram + p + 4 * (r - first), 4);
+      s->gpr[r] = __builtin_bswap32(v);
+    }
+    return;
+  }
+  for (uint32_t r = first; r < 32; ++r, ea += 4) s->gpr[r] = ppc_read_slow(s->self, ea, 4);
 }
 
 PPC_SEM void ppc_op_stmw(PPCState* s, uint32_t w) {
   uint32_t ea = ppc_ea_d(s, w);
-  for (uint32_t r = ppc_rS(w); r < 32; ++r, ea += 4) ppc_write32(s, ea, s->gpr[r]);
+  uint8_t* ram = s->ram;
+  uint32_t first = ppc_rS(w), p;
+  if (ppc_in_ram(ea, 4 * (32 - first), &p)) {
+    for (uint32_t r = first; r < 32; ++r) {
+      uint32_t v = __builtin_bswap32(s->gpr[r]);
+      memcpy(ram + p + 4 * (r - first), &v, 4);
+    }
+    return;
+  }
+  for (uint32_t r = first; r < 32; ++r, ea += 4) ppc_write_slow32(s->self, ea, s->gpr[r]);
 }
 
 PPC_SEM void ppc_load_string(PPCState* s, uint32_t ea, uint32_t rd, uint32_t n) {
@@ -566,7 +629,7 @@ PPC_SEM void ppc_op_stswx(PPCState* s, uint32_t w) { ppc_store_string(s, ppc_ea_
 /* ---- floating point: format conversions (bit-exact, as the architecture defines them) ---- */
 
 /* Single to double without quieting signalling NaNs, which a host float->double conversion would do. */
-PPC_SEM uint64_t ppc_single_to_double(uint32_t v) {
+PPC_SEM uint64_t ppc_single_to_double_bits(uint32_t v) {
   uint64_t sign = (uint64_t)(v & 0x80000000u) << 32;
   uint32_t exp = (v >> 23) & 0xFF, frac = v & 0x7FFFFF;
   if (exp == 0xFF) return sign | (0x7FFull << 52) | ((uint64_t)frac << 29);
@@ -581,7 +644,7 @@ PPC_SEM uint64_t ppc_single_to_double(uint32_t v) {
 }
 
 /* stfs: no rounding; values below the single range are denormalized by shifting. */
-PPC_SEM uint32_t ppc_double_to_single(uint64_t v) {
+PPC_SEM uint32_t ppc_double_to_single_bits(uint64_t v) {
   uint32_t exp = (uint32_t)(v >> 52) & 0x7FF;
   if (exp > 896 || exp == 0 || exp < 874) {
     return (uint32_t)((v >> 32) & 0xC0000000u) | (uint32_t)((v >> 29) & 0x3FFFFFFFu);
@@ -592,9 +655,27 @@ PPC_SEM uint32_t ppc_double_to_single(uint64_t v) {
   return sign | (uint32_t)(frac >> 29);
 }
 
-PPC_SEM double ppc_load_single(PPCState* s, uint32_t ea) { return ppc_bits_f64(ppc_single_to_double(ppc_read32(s, ea))); }
+/* The same, out of line (ppc/memory.cpp): for the values a host conversion gets wrong, all rare. */
+double ppc_single_to_double(uint32_t v) __attribute__((const));
+uint32_t ppc_double_to_single(double d) __attribute__((const));
 
-PPC_SEM void ppc_store_single(PPCState* s, uint32_t ea, double d) { ppc_write32(s, ea, ppc_double_to_single(ppc_f64_bits(d))); }
+/* A host conversion only differs on signalling NaNs. */
+PPC_SEM double ppc_load_single(PPCState* s, uint32_t ea) {
+  uint32_t v = ppc_read32(s, ea);
+  double d = (double)ppc_bits_f32(v);
+  return __builtin_expect(d == d, 1) ? d : ppc_single_to_double(v);
+}
+
+/* A host conversion is exact, hence the same, whenever converting back gives the value. */
+PPC_SEM void ppc_store_single(PPCState* s, uint32_t ea, double d) {
+  float f = (float)d;
+  ppc_write32(s, ea, __builtin_expect((double)f == d, 1) ? ppc_f32_bits(f) : ppc_double_to_single(d));
+}
+
+/* The same for a value known to be a single: only a NaN needs care. */
+PPC_SEM void ppc_store_known_single(PPCState* s, uint32_t ea, double d) {
+  ppc_write32(s, ea, __builtin_expect(d == d, 1) ? ppc_f32_bits((float)d) : ppc_double_to_single(d));
+}
 
 /* Round to single precision, as single-precision arithmetic results are. */
 PPC_SEM double ppc_round_single(double d) { return (double)(float)d; }
@@ -641,6 +722,7 @@ PPC_LFD(lfdux, ppc_ea_x, 1)
     if (UPDATE) s->gpr[ppc_rA(w)] = ea;                          \
   }
 PPC_STF(stfs, ppc_ea_d, ppc_store_single(s, ea, d), 0)
+PPC_STF(stfs_sc, ppc_ea_d, ppc_store_known_single(s, ea, d), 0)
 PPC_STF(stfsu, ppc_ea_d, ppc_store_single(s, ea, d), 1)
 PPC_STF(stfsx, ppc_ea_x, ppc_store_single(s, ea, d), 0)
 PPC_STF(stfsux, ppc_ea_x, ppc_store_single(s, ea, d), 1)
@@ -678,6 +760,12 @@ PPC_SEM double ppc_fc(PPCState* s, uint32_t w) { return s->ps[ppc_rC(w)][0]; }
     ppc_fp_rc(s, w);                                     \
   }
 
+/* The same with frC, rounded unless the recompiler knows it already holds a single (ppc_op_<name>_sc). */
+#define PPC_FSC(name, EXPR)                                                                    \
+  PPC_SEM double ppc_##name##_expr(double a, double b, double c) { (void)b; return (EXPR); } \
+  PPC_FS(name, ppc_##name##_expr(ppc_fa(s, w), ppc_fb(s, w), ppc_round_c(ppc_fc(s, w))))      \
+  PPC_FS(name##_sc, ppc_##name##_expr(ppc_fa(s, w), ppc_fb(s, w), ppc_fc(s, w)))
+
 PPC_SEM double ppc_negate_unless_nan(double d) { return isnan(d) ? d : -d; }
 
 PPC_FD(fadd, ppc_fa(s, w) + ppc_fb(s, w))
@@ -685,7 +773,7 @@ PPC_FS(fadds, ppc_fa(s, w) + ppc_fb(s, w))
 PPC_FD(fsub, ppc_fa(s, w) - ppc_fb(s, w))
 PPC_FS(fsubs, ppc_fa(s, w) - ppc_fb(s, w))
 PPC_FD(fmul, ppc_fa(s, w) * ppc_fc(s, w))
-PPC_FS(fmuls, ppc_fa(s, w) * ppc_round_c(ppc_fc(s, w)))
+PPC_FSC(fmuls, a * c)
 PPC_FD(fdiv, ppc_fa(s, w) / ppc_fb(s, w))
 PPC_FS(fdivs, ppc_fa(s, w) / ppc_fb(s, w))
 /* Hardware uses estimate tables; these are exact results. To validate. */
@@ -693,13 +781,13 @@ PPC_FS(fres, 1.0 / ppc_fb(s, w))
 PPC_FD(frsqrte, 1.0 / sqrt(ppc_fb(s, w)))
 PPC_FD(fsel, ppc_fa(s, w) >= 0.0 ? ppc_fc(s, w) : ppc_fb(s, w))
 PPC_FD(fmadd, fma(ppc_fa(s, w), ppc_fc(s, w), ppc_fb(s, w)))
-PPC_FS(fmadds, fma(ppc_fa(s, w), ppc_round_c(ppc_fc(s, w)), ppc_fb(s, w)))
+PPC_FSC(fmadds, fma(a, c, b))
 PPC_FD(fmsub, fma(ppc_fa(s, w), ppc_fc(s, w), -ppc_fb(s, w)))
-PPC_FS(fmsubs, fma(ppc_fa(s, w), ppc_round_c(ppc_fc(s, w)), -ppc_fb(s, w)))
+PPC_FSC(fmsubs, fma(a, c, -b))
 PPC_FD(fnmadd, ppc_negate_unless_nan(fma(ppc_fa(s, w), ppc_fc(s, w), ppc_fb(s, w))))
-PPC_FS(fnmadds, ppc_negate_unless_nan(fma(ppc_fa(s, w), ppc_round_c(ppc_fc(s, w)), ppc_fb(s, w))))
+PPC_FSC(fnmadds, ppc_negate_unless_nan(fma(a, c, b)))
 PPC_FD(fnmsub, ppc_negate_unless_nan(fma(ppc_fa(s, w), ppc_fc(s, w), -ppc_fb(s, w))))
-PPC_FS(fnmsubs, ppc_negate_unless_nan(fma(ppc_fa(s, w), ppc_round_c(ppc_fc(s, w)), -ppc_fb(s, w))))
+PPC_FSC(fnmsubs, ppc_negate_unless_nan(fma(a, c, -b)))
 
 /* Sign manipulations and moves act on raw bits, NaNs included. */
 PPC_FD(fabs, ppc_bits_f64(ppc_f64_bits(ppc_fb(s, w)) & ~(1ull << 63)))
@@ -708,6 +796,7 @@ PPC_FD(fneg, ppc_bits_f64(ppc_f64_bits(ppc_fb(s, w)) ^ (1ull << 63)))
 PPC_FD(fmr, ppc_fb(s, w))
 #undef PPC_FD
 #undef PPC_FS
+#undef PPC_FSC
 
 PPC_SEM void ppc_op_frsp(PPCState* s, uint32_t w) {
   double r = ppc_round_single(ppc_fb(s, w));
@@ -735,22 +824,22 @@ PPC_SEM void ppc_fctiw_common(PPCState* s, uint32_t w, uint32_t rn) {
 PPC_SEM void ppc_op_fctiw(PPCState* s, uint32_t w) { ppc_fctiw_common(s, w, s->fpscr & 3); }
 PPC_SEM void ppc_op_fctiwz(PPCState* s, uint32_t w) { ppc_fctiw_common(s, w, 1); }
 
-PPC_SEM uint32_t ppc_fcmp_bits(double a, double b) {
-  if (isnan(a) || isnan(b)) return 1;
-  return a < b ? 8 : a > b ? 4 : 2;
-}
-
 PPC_SEM void ppc_fcmp(PPCState* s, uint32_t field, double a, double b) {
-  uint32_t c = ppc_fcmp_bits(a, b);
-  ppc_set_cr_field(s, field, c);
-  s->fpscr = (s->fpscr & ~0xF000u) | (c << 12);
+  if (__builtin_expect(__builtin_isunordered(a, b), 0)) {
+    ppc_set_cr_field(s, field, 1);
+    ppc_set_cr_field(s, 8, 1);
+    return;
+  }
+  int64_t v = a < b ? -1 : a > b;
+  ppc_set_crf(s, field, v, 0);
+  ppc_set_crf(s, 8, v, 0);
 }
 
 PPC_SEM void ppc_op_fcmpu(PPCState* s, uint32_t w) { ppc_fcmp(s, ppc_crfD(w), ppc_fa(s, w), ppc_fb(s, w)); }
 PPC_SEM void ppc_op_fcmpo(PPCState* s, uint32_t w) { ppc_fcmp(s, ppc_crfD(w), ppc_fa(s, w), ppc_fb(s, w)); }
 
 PPC_SEM void ppc_op_mffs(PPCState* s, uint32_t w) {
-  s->ps[ppc_rD(w)][0] = ppc_bits_f64(0xFFF8000000000000ull | s->fpscr);
+  s->ps[ppc_rD(w)][0] = ppc_bits_f64(0xFFF8000000000000ull | ppc_fpscr(s));
   ppc_fp_rc(s, w);
 }
 
@@ -759,29 +848,29 @@ PPC_SEM void ppc_op_mtfsf(PPCState* s, uint32_t w) {
   uint32_t fm = (w >> 17) & 0xFF, mask = 0, v = (uint32_t)ppc_f64_bits(ppc_fb(s, w));
   for (int i = 0; i < 8; ++i)
     if (fm & (0x80 >> i)) mask |= 0xF0000000u >> (4 * i);
-  s->fpscr = (s->fpscr & ~mask) | (v & mask);
+  ppc_set_fpscr(s, (ppc_fpscr(s) & ~mask) | (v & mask));
   ppc_fp_rc(s, w);
 }
 
 PPC_SEM void ppc_op_mtfsfi(PPCState* s, uint32_t w) {
   uint32_t shift = 28 - 4 * ppc_crfD(w);
-  s->fpscr = (s->fpscr & ~(0xFu << shift)) | (((w >> 12) & 0xF) << shift);
+  ppc_set_fpscr(s, (ppc_fpscr(s) & ~(0xFu << shift)) | (((w >> 12) & 0xF) << shift));
   ppc_fp_rc(s, w);
 }
 
 PPC_SEM void ppc_op_mtfsb0(PPCState* s, uint32_t w) {
-  s->fpscr &= ~(1u << (31 - ppc_rD(w)));
+  ppc_set_fpscr(s, ppc_fpscr(s) & ~(1u << (31 - ppc_rD(w))));
   ppc_fp_rc(s, w);
 }
 
 PPC_SEM void ppc_op_mtfsb1(PPCState* s, uint32_t w) {
-  s->fpscr |= 1u << (31 - ppc_rD(w));
+  ppc_set_fpscr(s, ppc_fpscr(s) | 1u << (31 - ppc_rD(w)));
   ppc_fp_rc(s, w);
 }
 
 PPC_SEM void ppc_op_mcrfs(PPCState* s, uint32_t w) {
   uint32_t shift = 28 - 4 * ppc_crfS(w);
-  ppc_set_cr_field(s, ppc_crfD(w), s->fpscr >> shift);
+  ppc_set_cr_field(s, ppc_crfD(w), (ppc_fpscr(s) >> shift) & 0xF);
   /* Exception bits copied out are cleared (FX and the sticky exception bits). */
   s->fpscr &= ~((0xFu << shift) & 0x9FF80700u);
 }
@@ -828,21 +917,71 @@ PPC_SEM void ppc_quantize(PPCState* s, uint32_t ea, double v, uint32_t type, uin
   }
 }
 
+/* Both slots of a register, handled at once. */
+typedef double ppc_v2d __attribute__((vector_size(16)));
+typedef int64_t ppc_v2i __attribute__((vector_size(16)));
+typedef float ppc_v2f __attribute__((vector_size(8)));
+typedef uint8_t ppc_v8b __attribute__((vector_size(8)));
+
+PPC_SEM ppc_v2d ppc_ps(PPCState* s, uint32_t r) { ppc_v2d v; memcpy(&v, s->ps[r], 16); return v; }
+PPC_SEM void ppc_set_ps(PPCState* s, uint32_t r, ppc_v2d v) { memcpy(s->ps[r], &v, 16); }
+PPC_SEM ppc_v2d ppc_round_single2(ppc_v2d v) { return __builtin_convertvector(__builtin_convertvector(v, ppc_v2f), ppc_v2d); }
+PPC_SEM ppc_v8b ppc_bswap2(ppc_v8b v) { return __builtin_shufflevector(v, v, 3, 2, 1, 0, 7, 6, 5, 4); }
+
+/* Quantized types, single slots, NaNs, locked cache: out of line (ppc/memory.cpp). */
+PPC_RARE_CALL ppc_v2d ppc_psq_load_slow(PPCState* self, uint32_t ea, uint32_t wbit, uint32_t gqr);
+PPC_RARE_CALL void ppc_psq_store_slow(PPCState* self, uint32_t ea, ppc_v2d v, uint32_t wbit, uint32_t gqr);
+
 PPC_SEM void ppc_psq_load(PPCState* s, uint32_t fd, uint32_t ea, uint32_t wbit, uint32_t i) {
-  uint32_t gqr = s->spr[PPC_SPR_GQR0 + i], type = (gqr >> 16) & 7, scale = (gqr >> 24) & 0x3F;
-  s->ps[fd][0] = ppc_dequantize(s, ea, type, scale);
-  s->ps[fd][1] = wbit ? 1.0 : ppc_dequantize(s, ea + ppc_quant_size(type), type, scale);
+  uint32_t gqr = s->spr[PPC_SPR_GQR0 + i], p;
+  uint8_t* ram = s->ram;
+  ppc_v2d d;
+  if (wbit && __builtin_expect(!(gqr & 0x40000), 1)) { /* one float: wbit is a constant in recompiled code */
+    ppc_set_ps(s, fd, (ppc_v2d){ppc_load_single(s, ea), 1.0});
+    return;
+  }
+  if (!wbit && ppc_in_ram_read8(ea, &p) && __builtin_expect(!(gqr & 0x40000), 1)) { /* two floats */
+    ppc_v8b b;
+    memcpy(&b, ram + p, 8);
+    d = __builtin_convertvector((ppc_v2f)ppc_bswap2(b), ppc_v2d);
+    double sum = d[0] + d[1]; /* NaN if either is: one pairwise add, where isunordered costs seven instructions */
+    if (__builtin_expect(sum == sum, 1)) {
+      ppc_set_ps(s, fd, d);
+      return;
+    }
+  }
+  ppc_set_ps(s, fd, ppc_psq_load_slow(s->self, ea, wbit, gqr));
 }
 
-PPC_SEM void ppc_psq_store(PPCState* s, uint32_t fs, uint32_t ea, uint32_t wbit, uint32_t i) {
-  uint32_t gqr = s->spr[PPC_SPR_GQR0 + i], type = gqr & 7, scale = (gqr >> 8) & 0x3F;
-  ppc_quantize(s, ea, s->ps[fs][0], type, scale);
-  if (!wbit) ppc_quantize(s, ea + ppc_quant_size(type), s->ps[fs][1], type, scale);
+/* `singles`: the recompiler knows that both slots hold singles. */
+PPC_SEM void ppc_psq_store(PPCState* s, uint32_t fs, uint32_t ea, uint32_t wbit, uint32_t i, int singles) {
+  uint32_t gqr = s->spr[PPC_SPR_GQR0 + i], p;
+  uint8_t* ram = s->ram;
+  if (wbit && __builtin_expect(!(gqr & 4), 1)) {
+    ppc_store_single(s, ea, s->ps[fs][0]);
+    return;
+  }
+  ppc_v2d v = ppc_ps(s, fs);
+  ppc_v2f f = __builtin_convertvector(v, ppc_v2f);
+  int exact;
+  if (singles) {
+    double sum = v[0] + v[1]; /* see ppc_psq_load */
+    exact = sum == sum;
+  } else {
+    ppc_v2i same = __builtin_convertvector(f, ppc_v2d) == v;
+    exact = (int)(same[0] & same[1]);
+  }
+  if (!wbit && ppc_in_ram(ea, 8, &p) && __builtin_expect(!(gqr & 4) && exact, 1)) {
+    ppc_v8b b = ppc_bswap2((ppc_v8b)f);
+    memcpy(ram + p, &b, 8);
+    return;
+  }
+  ppc_psq_store_slow(s->self, ea, v, wbit, gqr);
 }
 
 /* D-form: W at bit 15, I at bits 14-12, 12-bit displacement. X-form: W at bit 10, I at bits 9-7. */
 PPC_SEM uint32_t ppc_psq_ea_d(PPCState* s, uint32_t w) {
-  return ppc_ra0(s, w) + (uint32_t)(((int32_t)(w << 20)) >> 20);
+  return ppc_memory_base(w, ppc_ra0(s, w) + (uint32_t)(((int32_t)(w << 20)) >> 20));
 }
 
 PPC_SEM void ppc_op_psq_l(PPCState* s, uint32_t w) {
@@ -862,54 +1001,71 @@ PPC_SEM void ppc_op_psq_lux(PPCState* s, uint32_t w) {
   s->gpr[ppc_rA(w)] = ea;
 }
 PPC_SEM void ppc_op_psq_st(PPCState* s, uint32_t w) {
-  ppc_psq_store(s, ppc_rS(w), ppc_psq_ea_d(s, w), (w >> 15) & 1, (w >> 12) & 7);
+  ppc_psq_store(s, ppc_rS(w), ppc_psq_ea_d(s, w), (w >> 15) & 1, (w >> 12) & 7, 0);
+}
+PPC_SEM void ppc_op_psq_st_sc(PPCState* s, uint32_t w) {
+  ppc_psq_store(s, ppc_rS(w), ppc_psq_ea_d(s, w), (w >> 15) & 1, (w >> 12) & 7, 1);
 }
 PPC_SEM void ppc_op_psq_stu(PPCState* s, uint32_t w) {
   uint32_t ea = ppc_psq_ea_d(s, w);
-  ppc_psq_store(s, ppc_rS(w), ea, (w >> 15) & 1, (w >> 12) & 7);
+  ppc_psq_store(s, ppc_rS(w), ea, (w >> 15) & 1, (w >> 12) & 7, 0);
   s->gpr[ppc_rA(w)] = ea;
 }
 PPC_SEM void ppc_op_psq_stx(PPCState* s, uint32_t w) {
-  ppc_psq_store(s, ppc_rS(w), ppc_ea_x(s, w), (w >> 10) & 1, (w >> 7) & 7);
+  ppc_psq_store(s, ppc_rS(w), ppc_ea_x(s, w), (w >> 10) & 1, (w >> 7) & 7, 0);
 }
 PPC_SEM void ppc_op_psq_stux(PPCState* s, uint32_t w) {
   uint32_t ea = ppc_ea_x(s, w);
-  ppc_psq_store(s, ppc_rS(w), ea, (w >> 10) & 1, (w >> 7) & 7);
+  ppc_psq_store(s, ppc_rS(w), ea, (w >> 10) & 1, (w >> 7) & 7, 0);
   s->gpr[ppc_rA(w)] = ea;
 }
 
-#define PPC_PS(name, E0, E1)                                         \
-  PPC_SEM void ppc_op_##name(PPCState* s, uint32_t w) {             \
-    const double* a = s->ps[ppc_rA(w)];                             \
-    const double* b = s->ps[ppc_rB(w)];                             \
-    const double* c = s->ps[ppc_rC(w)];                             \
-    (void)a; (void)b; (void)c;                                      \
-    double r0 = ppc_round_single(E0), r1 = ppc_round_single(E1);    \
-    s->ps[ppc_rD(w)][0] = r0;                                       \
-    s->ps[ppc_rD(w)][1] = r1;                                       \
-    ppc_fp_rc(s, w);                                                \
+PPC_SEM ppc_v2d ppc_round_c2(ppc_v2d c) {
+  ppc_v2i u = (ppc_v2i)c;
+  return (ppc_v2d)((u & (int64_t)0xFFFFFFFFF8000000ull) + (u & 0x8000000ll));
+}
+PPC_SEM ppc_v2d ppc_fma2(ppc_v2d a, ppc_v2d c, ppc_v2d b) {
+#if __has_builtin(__builtin_elementwise_fma)
+  return __builtin_elementwise_fma(a, c, b);
+#else
+  return (ppc_v2d){fma(a[0], c[0], b[0]), fma(a[1], c[1], b[1])};
+#endif
+}
+PPC_SEM ppc_v2d ppc_negate_unless_nan2(ppc_v2d d) { return (ppc_v2d)((ppc_v2i)d ^ ((d == d) & INT64_MIN)); }
+PPC_SEM ppc_v2d ppc_dup(ppc_v2d v, int slot) { return (ppc_v2d){v[slot], v[slot]}; }
+
+#define PPC_PS(name, EXPR)                                                       \
+  PPC_SEM void ppc_op_##name(PPCState* s, uint32_t w) {                         \
+    ppc_v2d a = ppc_ps(s, ppc_rA(w)), b = ppc_ps(s, ppc_rB(w)), c = ppc_ps(s, ppc_rC(w)); \
+    (void)a; (void)b; (void)c;                                                  \
+    ppc_set_ps(s, ppc_rD(w), ppc_round_single2(EXPR));                          \
+    ppc_fp_rc(s, w);                                                            \
   }
 
-PPC_PS(ps_add, a[0] + b[0], a[1] + b[1])
-PPC_PS(ps_sub, a[0] - b[0], a[1] - b[1])
-PPC_PS(ps_mul, a[0] * ppc_round_c(c[0]), a[1] * ppc_round_c(c[1]))
-PPC_PS(ps_div, a[0] / b[0], a[1] / b[1])
-PPC_PS(ps_madd, fma(a[0], ppc_round_c(c[0]), b[0]), fma(a[1], ppc_round_c(c[1]), b[1]))
-PPC_PS(ps_msub, fma(a[0], ppc_round_c(c[0]), -b[0]), fma(a[1], ppc_round_c(c[1]), -b[1]))
-PPC_PS(ps_nmadd, ppc_negate_unless_nan(fma(a[0], ppc_round_c(c[0]), b[0])),
-       ppc_negate_unless_nan(fma(a[1], ppc_round_c(c[1]), b[1])))
-PPC_PS(ps_nmsub, ppc_negate_unless_nan(fma(a[0], ppc_round_c(c[0]), -b[0])),
-       ppc_negate_unless_nan(fma(a[1], ppc_round_c(c[1]), -b[1])))
-PPC_PS(ps_madds0, fma(a[0], ppc_round_c(c[0]), b[0]), fma(a[1], ppc_round_c(c[0]), b[1]))
-PPC_PS(ps_madds1, fma(a[0], ppc_round_c(c[1]), b[0]), fma(a[1], ppc_round_c(c[1]), b[1]))
-PPC_PS(ps_muls0, a[0] * ppc_round_c(c[0]), a[1] * ppc_round_c(c[0]))
-PPC_PS(ps_muls1, a[0] * ppc_round_c(c[1]), a[1] * ppc_round_c(c[1]))
-PPC_PS(ps_sum0, a[0] + b[1], c[1])
-PPC_PS(ps_sum1, c[0], a[0] + b[1])
+#define PPC_PSC(name, C, EXPR)                                                                         \
+  PPC_SEM ppc_v2d ppc_##name##_expr(ppc_v2d a, ppc_v2d b, ppc_v2d c) { (void)b; return (EXPR); }     \
+  PPC_PS(name, ppc_##name##_expr(a, b, ppc_round_c2(C)))                                              \
+  PPC_PS(name##_sc, ppc_##name##_expr(a, b, C))
+
+PPC_PS(ps_add, a + b)
+PPC_PS(ps_sub, a - b)
+PPC_PSC(ps_mul, c, a * c)
+PPC_PS(ps_div, a / b)
+PPC_PSC(ps_madd, c, ppc_fma2(a, c, b))
+PPC_PSC(ps_msub, c, ppc_fma2(a, c, -b))
+PPC_PSC(ps_nmadd, c, ppc_negate_unless_nan2(ppc_fma2(a, c, b)))
+PPC_PSC(ps_nmsub, c, ppc_negate_unless_nan2(ppc_fma2(a, c, -b)))
+PPC_PSC(ps_madds0, ppc_dup(c, 0), ppc_fma2(a, c, b))
+PPC_PSC(ps_madds1, ppc_dup(c, 1), ppc_fma2(a, c, b))
+PPC_PSC(ps_muls0, ppc_dup(c, 0), a * c)
+PPC_PSC(ps_muls1, ppc_dup(c, 1), a * c)
+PPC_PS(ps_sum0, ((ppc_v2d){a[0] + b[1], c[1]}))
+PPC_PS(ps_sum1, ((ppc_v2d){c[0], a[0] + b[1]}))
 /* Hardware uses estimate tables; these are exact results. To validate. */
-PPC_PS(ps_res, 1.0 / b[0], 1.0 / b[1])
-PPC_PS(ps_rsqrte, 1.0 / sqrt(b[0]), 1.0 / sqrt(b[1]))
+PPC_PS(ps_res, 1.0 / b)
+PPC_PS(ps_rsqrte, ((ppc_v2d){1.0 / sqrt(b[0]), 1.0 / sqrt(b[1])}))
 #undef PPC_PS
+#undef PPC_PSC
 
 /* Selects, moves and merges copy values without rounding. */
 #define PPC_PSMOVE(name, E0, E1)                                     \

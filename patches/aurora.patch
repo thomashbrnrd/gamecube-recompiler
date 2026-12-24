@@ -1,0 +1,328 @@
+diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
+index 60a64be..d926a3b 100644
+--- a/include/dolphin/gx/GXAurora.h
++++ b/include/dolphin/gx/GXAurora.h
+@@ -99,6 +99,13 @@ extern "C" {
+  */
+ #define GX_AURORA_DRAW_SIZED 0x0040
+ 
++/**
++ * Draws indexed triangles: many small primitives prepared as one.
++ * Must be followed by a u8 vertex format, a u32 vertex count (at most 65535), a u32 index count, the vertices
++ * (in the current layout of that format), then the u16 indices, in host order.
++ */
++#define GX_AURORA_DRAW_INDEXED 0x0041
++
+ /**
+  * Draw pre-merged triangles with a prebuilt index buffer, as written by the display
+  * list optimizer (aurora::gx::dl::optimize). Must be followed by a u8 draw opcode
+diff --git a/lib/gfx/encoding.cpp b/lib/gfx/encoding.cpp
+index 7f05dc6..dfe9f39 100644
+--- a/lib/gfx/encoding.cpp
++++ b/lib/gfx/encoding.cpp
+@@ -33,6 +33,7 @@ using webgpu::g_queue;
+ namespace {
+ constexpr Module Log{"aurora::gfx"};
+ WGPURenderPipeline g_currentPipeline = nullptr;
++uint32_t g_bindingEpoch = 0;
+ 
+ void apply_viewport(const wgpu::RenderPassEncoder& pass, const Viewport& vp) {
+   const float minDepth = gx::UseReversedZ ? 1.f - vp.zfar : vp.znear;
+@@ -108,6 +109,7 @@ void execute_encoder_task(wgpu::CommandEncoder& cmd, FramePacket& frame, const E
+ void render_pass(const wgpu::RenderPassEncoder& pass, FramePacket& frame, RenderPass& passInfo) {
+   ZoneScoped;
+   g_currentPipeline = nullptr;
++  ++g_bindingEpoch;
+ #ifdef AURORA_GFX_DEBUG_GROUPS
+   std::vector<std::string> lastDebugGroupStack;
+ #endif
+@@ -161,6 +163,7 @@ void render_pass(const wgpu::RenderPassEncoder& pass, FramePacket& frame, Render
+     case CommandType::CustomDraw: {
+       render_custom_draw(cmd.data.customDraw, pass, passInfo);
+       g_currentPipeline = nullptr;
++  ++g_bindingEpoch;
+       pass.SetBindGroup(0, resources().staticBindGroup);
+       pass.SetBindGroup(2, gx::g_emptyTextureBindGroup);
+       if (hasViewport) {
+@@ -459,6 +462,8 @@ void bind_pipeline(const wgpu::RenderPipeline& pipeline, const wgpu::RenderPassE
+   g_currentPipeline = pipeline.Get();
+ }
+ 
++uint32_t binding_epoch() { return g_bindingEpoch; }
++
+ bool bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass) {
+   CompiledPipeline pipeline;
+   if (!get_pipeline(ref, pipeline)) {
+diff --git a/lib/gfx/encoding.hpp b/lib/gfx/encoding.hpp
+index 1920bc8..589ebcc 100644
+--- a/lib/gfx/encoding.hpp
++++ b/lib/gfx/encoding.hpp
+@@ -5,6 +5,8 @@
+ namespace aurora::gfx {
+ 
+ bool bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass);
++// Changes whenever the bindings of the previous draw no longer hold (new pass, custom draw).
++uint32_t binding_epoch();
+ void bind_pipeline(const wgpu::RenderPipeline& pipeline, const wgpu::RenderPassEncoder& pass);
+ 
+ namespace detail {
+diff --git a/lib/gfx/render_worker.cpp b/lib/gfx/render_worker.cpp
+index 8a56d78..f3be4b7 100644
+--- a/lib/gfx/render_worker.cpp
++++ b/lib/gfx/render_worker.cpp
+@@ -11,7 +11,7 @@
+ namespace aurora::gfx::render_worker {
+ namespace {
+ constexpr size_t QueueCapacity = 256;
+-constexpr auto IdlePumpInterval = std::chrono::milliseconds{1};
++constexpr auto IdlePumpInterval = std::chrono::milliseconds{250};
+ 
+ BoundedQueue g_queue{QueueCapacity};
+ thread::Thread g_thread;
+diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
+index e846a89..fcfd8f3 100644
+--- a/lib/gx/command_processor.cpp
++++ b/lib/gx/command_processor.cpp
+@@ -573,6 +573,43 @@ static void draw_prim(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, ByteReader&
+   handle_draw_unmerged(prim, fmt, vtxCount, vertRange);
+ }
+ 
++static void handle_draw_indexed(ByteReader& reader) noexcept {
++  const auto fmt = static_cast<GXVtxFmt>(reader.read<u8>());
++  const u32 vtxCount = reader.read<u32>();
++  const u32 numIndices = reader.read<u32>();
++  const u32 vtxSize = g_gxState.lastVtxFmt == fmt ? g_gxState.lastVtxSize : calc_vtx_size(fmt);
++  const auto vertices = reader.take(size_t(vtxCount) * vtxSize);
++  const auto indices = reader.take(size_t(numIndices) * sizeof(u16));
++
++  const bool cleanState = g_gxState.dirty == 0 && fmt == sDrawCache.lastDrawFmt && sDrawCache.lineMode == 0;
++  auto* lastDraw = cleanState ? gfx::get_last_draw_command<DrawData>() : nullptr;
++  const bool canMerge = lastDraw != nullptr && lastDraw->instanceCount == 1 && lastDraw->indexCount != 0 &&
++                        lastDraw->vtxCount + vtxCount <= 0xFFFF;
++  const gfx::Range vertRange = gfx::push_verts(vertices.data(), vertices.size(), canMerge ? 0 : 4);
++  gfx::Range idxRange;
++  if (canMerge) {
++    static std::vector<u16> rebased;
++    rebased.resize(numIndices);
++    std::memcpy(rebased.data(), indices.data(), indices.size());
++    const u16 base = static_cast<u16>(lastDraw->vtxCount);
++    for (u16& index : rebased) {
++      index += base;
++    }
++    idxRange = gfx::push_indices(reinterpret_cast<const uint8_t*>(rebased.data()), indices.size(), 0);
++    CHECK(lastDraw->vertRange.offset + lastDraw->vertRange.size == vertRange.offset &&
++              lastDraw->idxRange.offset + lastDraw->idxRange.size == idxRange.offset,
++          "Non-consecutive ranges in a merged indexed draw");
++    lastDraw->vertRange.size += vertRange.size;
++    lastDraw->idxRange.size += idxRange.size;
++    lastDraw->vtxCount += vtxCount;
++    lastDraw->indexCount += numIndices;
++    gfx::detail::increment_merged_draw_count();
++    return;
++  }
++  idxRange = gfx::push_indices(indices.data(), indices.size(), 4);
++  push_gx_draw(GX_TRIANGLES, fmt, static_cast<u16>(vtxCount), vertRange, idxRange, numIndices);
++}
++
+ static void handle_draw(u8 cmd, ByteReader& reader) noexcept {
+   const auto fmt = static_cast<GXVtxFmt>(cmd & CP_VAT_MASK);
+   const auto prim = static_cast<GXPrimitive>(cmd & CP_OPCODE_MASK);
+@@ -616,6 +653,8 @@ void handle_aurora(ByteReader& reader) noexcept {
+       g_gxState.xfRegValid.reset(reg);
+     }
+     g_gxState.dirty |= DirtyUniform;
++  } else if (subCmd == GX_AURORA_DRAW_INDEXED) {
++    handle_draw_indexed(reader);
+   } else if (subCmd >= GX_AURORA_LOAD_ARRAYBASE && subCmd <= (GX_AURORA_LOAD_ARRAYBASE | 0x0f)) {
+     const u32 attrIdx = subCmd - GX_AURORA_LOAD_ARRAYBASE + GX_VA_POS;
+     const u64 arrayAddr = reader.read<u64>();
+diff --git a/lib/gx/gx.cpp b/lib/gx/gx.cpp
+index 490de4c..d87c344 100644
+--- a/lib/gx/gx.cpp
++++ b/lib/gx/gx.cpp
+@@ -11,6 +11,7 @@
+ #include "../gfx/resource_cache.hpp"
+ #include "../gfx/texture.hpp"
+ #include "gx_fmt.hpp"
++#include "shader_info.hpp"
+ 
+ #include <absl/container/flat_hash_map.h>
+ #include <tracy/Tracy.hpp>
+@@ -35,8 +36,14 @@ namespace {
+ wgpu::Sampler sEmptySampler;
+ wgpu::Texture sEmptyTexture;
+ wgpu::TextureView sEmptyTextureView;
+-wgpu::BindGroupLayout sTextureBindGroupLayout;
+-wgpu::PipelineLayout sPipelineLayout;
++// By number of texture slots, less one: Metal is sent every binding of a group, used or not.
++std::array<wgpu::BindGroupLayout, MaxTextures> sTextureBindGroupLayouts;
++std::array<wgpu::PipelineLayout, MaxTextures> sPipelineLayouts;
++
++// Slots up to the highest texture sampled, at least one: each draw then binds the group its pipeline expects.
++static u32 texture_slots(const ShaderInfo& info) noexcept {
++  return std::max<u32>(1, std::bit_width(static_cast<u32>(info.sampledTextures.to_ulong())));
++}
+ 
+ std::atomic<int> sPendingViewportPolicy{-1};
+ 
+@@ -359,7 +366,7 @@ wgpu::RenderPipeline build_pipeline(const PipelineConfig& config, const gfx::Ren
+   };
+   const wgpu::RenderPipelineDescriptor descriptor{
+       .label = label,
+-      .layout = sPipelineLayout,
++      .layout = sPipelineLayouts[texture_slots(build_shader_info(config.shaderConfig)) - 1],
+       .vertex =
+           {
+               .module = shader,
+@@ -496,14 +503,10 @@ void populate_pipeline_config(PipelineConfig& config, GXPrimitive primitive, GXV
+ GXBindGroups build_bind_groups(const ShaderInfo& info) noexcept {
+   ZoneScoped;
+ 
+-  if (!info.sampledTextures.any() && !info.sampledIndTextures.any()) {
+-    // Don't bother re-binding anything
+-    return {};
+-  }
+-
+   // Using C WGPU types instead of C++ wrappers to avoid destructor overhead
+   std::array<WGPUBindGroupEntry, MaxTextures * 2> textureEntries{};
+-  for (u32 i = 0; i < MaxTextures; ++i) {
++  const u32 slots = texture_slots(info);
++  for (u32 i = 0; i < slots; ++i) {
+     const auto& tex = g_gxState.textures[i];
+     WGPUBindGroupEntry& textureEntry = textureEntries[i * 2];
+     WGPUBindGroupEntry& samplerEntry = textureEntries[i * 2 + 1];
+@@ -519,8 +522,8 @@ GXBindGroups build_bind_groups(const ShaderInfo& info) noexcept {
+   }
+   const WGPUBindGroupDescriptor textureBindGroupDescriptor{
+       .label = {"GX Texture Bind Group", WGPU_STRLEN},
+-      .layout = sTextureBindGroupLayout.Get(),
+-      .entryCount = textureEntries.size(),
++      .layout = sTextureBindGroupLayouts[slots - 1].Get(),
++      .entryCount = slots * 2,
+       .entries = textureEntries.data(),
+   };
+   return {
+@@ -547,12 +550,14 @@ void initialize() noexcept {
+           .sampler = {.type = wgpu::SamplerBindingType::Filtering},
+       };
+     }
+-    const wgpu::BindGroupLayoutDescriptor descriptor{
+-        .label = "GX Texture Bind Group Layout",
+-        .entryCount = textureEntries.size(),
+-        .entries = textureEntries.data(),
+-    };
+-    sTextureBindGroupLayout = g_device.CreateBindGroupLayout(&descriptor);
++    for (u32 slots = 1; slots <= MaxTextures; ++slots) {
++      const wgpu::BindGroupLayoutDescriptor descriptor{
++          .label = "GX Texture Bind Group Layout",
++          .entryCount = slots * 2,
++          .entries = textureEntries.data(),
++      };
++      sTextureBindGroupLayouts[slots - 1] = g_device.CreateBindGroupLayout(&descriptor);
++    }
+   }
+   {
+     constexpr wgpu::SamplerDescriptor descriptor{.label = "Empty sampler"};
+@@ -582,17 +587,17 @@ void initialize() noexcept {
+     }
+     const wgpu::BindGroupDescriptor desc{
+         .label = "GX Empty Texture Bind Group",
+-        .layout = sTextureBindGroupLayout,
++        .layout = sTextureBindGroupLayouts.back(),
+         .entryCount = entries.size(),
+         .entries = entries.data(),
+     };
+     g_emptyTextureBindGroup = g_device.CreateBindGroup(&desc);
+   }
+-  {
++  for (u32 i = 0; i < MaxTextures; ++i) {
+     const std::array layouts{
+         gfx::detail::resources().staticBindGroupLayout,
+         gfx::detail::resources().uniformBindGroupLayout,
+-        sTextureBindGroupLayout,
++        sTextureBindGroupLayouts[i],
+     };
+     const wgpu::PipelineLayoutDescriptor desc{
+         .label = "GX Pipeline Layout",
+@@ -600,13 +605,14 @@ void initialize() noexcept {
+         .bindGroupLayouts = layouts.data(),
+         .immediateSize = sizeof(DrawImmediateData),
+     };
+-    sPipelineLayout = g_device.CreatePipelineLayout(&desc);
++    sPipelineLayouts[i] = g_device.CreatePipelineLayout(&desc);
+   }
+ }
+ 
+ void shutdown() noexcept {
+   // TODO we should probably store this all in g_state.gx instead
+-  sTextureBindGroupLayout = {};
++  sTextureBindGroupLayouts = {};
++  sPipelineLayouts = {};
+   for (auto& item : g_gxState.textures) {
+     item.ref.reset();
+   }
+diff --git a/lib/gx/pipeline.cpp b/lib/gx/pipeline.cpp
+index aaf7c60..ef78699 100644
+--- a/lib/gx/pipeline.cpp
++++ b/lib/gx/pipeline.cpp
+@@ -8,6 +8,8 @@
+ #include "gx_fmt.hpp"
+ #include "shader_info.hpp"
+ 
++#include <cstring>
++
+ #include <tracy/Tracy.hpp>
+ 
+ namespace aurora::gx {
+@@ -63,13 +65,26 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
+     return;
+   }
+   const auto& resources = gfx::detail::resources();
+-  pass.SetImmediates(0, &data.immediateData, sizeof(data.immediateData));
++  // What the previous draw of this pass bound: rebinding it costs as much as binding something new.
++  static uint32_t epoch = 0;
++  static gfx::BindGroupRef textures{};
++  static DrawImmediateData immediates;
++  const bool fresh = epoch != gfx::binding_epoch();
++  epoch = gfx::binding_epoch();
++  if (fresh || std::memcmp(&immediates, &data.immediateData, sizeof immediates) != 0) {
++    immediates = data.immediateData;
++    pass.SetImmediates(0, &data.immediateData, sizeof(data.immediateData));
++  }
+   const std::array offsets{data.uniformRange.offset};
+   pass.SetBindGroup(1, resources.uniformBindGroup, offsets.size(), offsets.data());
+-  if (data.bindGroups.textureBindGroup) {
++  if (fresh) {
++    textures = {};
++    pass.SetIndexBuffer(resources.indexBuffer, wgpu::IndexFormat::Uint16);
++  }
++  if (data.bindGroups.textureBindGroup && data.bindGroups.textureBindGroup != textures) {
++    textures = data.bindGroups.textureBindGroup;
+     pass.SetBindGroup(2, gfx::find_bind_group(data.bindGroups.textureBindGroup));
+   }
+-  pass.SetIndexBuffer(resources.indexBuffer, wgpu::IndexFormat::Uint16, data.idxRange.offset, data.idxRange.size);
+   if (data.dstAlpha != UINT32_MAX) {
+     const wgpu::Color color{0.f, 0.f, 0.f, data.dstAlpha / 255.f};
+     pass.SetBlendConstant(&color);
+@@ -78,7 +93,7 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
+     if (data.indexCount == 0) {
+       pass.Draw(data.vtxCount, data.instanceCount);
+     } else {
+-      pass.DrawIndexed(data.indexCount, data.instanceCount);
++      pass.DrawIndexed(data.indexCount, data.instanceCount, data.idxRange.offset / sizeof(u16));
+     }
+   };
+   if (pipeline.prepass) {
+diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
+index 97f886f..c45fc11 100644
+--- a/lib/webgpu/gpu.cpp
++++ b/lib/webgpu/gpu.cpp
+@@ -930,7 +930,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+         "skip_validation",
+         "disable_robustness",
+ #endif
+-#ifndef ANDROID
++#if !defined(ANDROID) && !defined(NDEBUG)
+         "use_user_defined_labels_in_backend",
+ #endif
+         "disable_symbol_renaming",

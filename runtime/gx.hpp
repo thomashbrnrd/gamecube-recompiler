@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <unordered_map>
 #include <vector>
 
 // One vertex attribute as a draw stores it: direct data, or indices into array 0..11 (position, normal, two
@@ -17,12 +18,32 @@ constexpr uint32_t kMaxVertexAttributes = 21;
 // Layout of a vertex of format `vat` from the CP registers (descriptor 0x50/0x60, formats 0x70/0x80/0x90).
 // Fills `attrs` (if given) in stream order and returns the vertex size.
 uint32_t vertex_layout(const uint32_t* cp_regs, uint32_t vat, VertexAttribute* attrs, uint32_t* count);
+// Whether a CP register takes part in it.
+constexpr bool is_vertex_format(uint32_t cp_reg) { return cp_reg >= 0x50 && cp_reg < 0xA0; }
 
-// Receives every decoded command, display lists expanded in place of their call.
+// What a display list made only of triangle draws of one vertex format holds.
+struct DrawList {
+  uint32_t draws = 0, vertices = 0;
+  uint32_t arrays = 0;        // bit n: array n is indexed
+  uint32_t highest[12] = {};  // highest index into each
+  uint8_t vat = 0;            // their one vertex format
+  // The draws as one set of indexed triangles: games send thousands of short strips a frame.
+  std::vector<uint8_t> vertex_data;
+  std::vector<uint16_t> triangles;
+};
+
+// Adds the array indices of a draw's vertices to `list`.
+void scan_indices(const uint8_t* vertices, uint32_t count, const VertexAttribute* attrs, uint32_t attr_count,
+                  uint32_t vertex_size, DrawList* list);
+
+// Receives the decoded commands, display lists expanded in place of their call. Commands without effect are left
+// out: no-ops, CP registers written with the value they hold.
 class GxSink {
  public:
   virtual ~GxSink() = default;
   virtual void command(const uint8_t* bytes, size_t size) = 0;
+  // A display list of triangle draws and no-ops only, whole.
+  virtual void draw_list(const DrawList& list) = 0;
 };
 
 // Graphics command processor (CP, 0xCC000000) and pixel engine (PE, 0xCC001000), after YAGCD.
@@ -62,7 +83,7 @@ class Gx {
   void set_cp32(uint32_t off, uint32_t value);
   uint32_t read_pointer() const;
   void drain();
-  uint32_t vertex_size(uint32_t vat) const;
+  uint32_t vertex_size(uint32_t vat);
 
   uint8_t* ram_;
   uint16_t cp_[0x40] = {};
@@ -84,7 +105,25 @@ class Gx {
   bool cp_break_ = false;  // FIFO breakpoint reached
   uint64_t fifo_done_ = 0;
   uint32_t cp_regs_[0x100] = {};  // LOAD_CP_REG state: vertex descriptor and attribute formats
-  std::vector<uint8_t> pending_;  // FIFO bytes not yet decoded
+  // Display lists already analysed. Games rebuild some at the same address: the contents' hash tells.
+  struct CachedList {
+    uint64_t hash = 0;
+    uint32_t size = 0;
+    uint32_t format[5] = {};  // CP registers the vertex layout comes from
+    bool only_draws = false;
+    DrawList draws;
+  };
+  const CachedList& analyse(uint32_t addr, uint32_t size);
+  bool same_format(const CachedList& c) const;
+  std::unordered_map<uint32_t, CachedList> lists_;
+  bool cp_known_[0x100] = {};  // written at least once: only then can a write be redundant
+  uint32_t bp_sent_[0x100] = {~0u};  // last value of each BP state register, with its number
+  bool bp_masked_ = false;           // the next BP write is a partial one
+  uint32_t vertex_sizes_[8] = {};
+  bool vertex_size_known_[8] = {};
+  std::vector<uint8_t> pending_;  // FIFO bytes not yet decoded: [head_, tail_)
+  size_t head_ = 0, tail_ = 0;
+  size_t need_ = 0;  // bytes the command at the front takes (known so far): no use decoding it before
   static constexpr size_t kChunk = 32;   // the CPU writes the FIFO in 32-byte bursts
   std::deque<uint32_t> pending_chunks_;  // FIFO address of each burst in `pending_`
   size_t chunk_offset_ = 0;              // bytes of the first burst already decoded

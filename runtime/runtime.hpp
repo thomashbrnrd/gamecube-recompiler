@@ -20,7 +20,8 @@ inline bool is_rfi(uint32_t w) { return w == 0x4C000064; }
 inline bool is_mtmsr(uint32_t w) { return (w >> 26) == 31 && ((w >> 1) & 0x3FF) == 146; }
 
 // Exception taken: logged in the same trace as hardware accesses.
-void log_exception(uint32_t vector, uint32_t pc);
+void log_exception(const PPCState* s, uint32_t vector, uint32_t pc);
+void check_limits(PPCState* s);
 
 // Address of the running thread's OSContext (OS global at 0x800000D4).
 inline uint32_t current_os_context(PPCState* s) { return ppc_read32(s, 0x800000D4); }

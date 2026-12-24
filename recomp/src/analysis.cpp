@@ -4,7 +4,7 @@
 #include <deque>
 #include <optional>
 
-#include "ppc_decode.hpp"
+#include "effects.hpp"
 
 namespace ppc {
 
@@ -277,55 +277,33 @@ class Analyzer {
 
 }  // namespace
 
-// Register effects of the instructions a busy-wait loop may contain, as GPR bitmasks; false for any other.
-bool spin_loop_effects(Op op, uint32_t w, uint32_t& reads, uint32_t& writes) {
-  auto bit = [](uint32_t r) { return 1u << r; };
-  const uint32_t a0 = ppc_rA(w) ? bit(ppc_rA(w)) : 0;  // rA = 0 reads as zero in address computations
-  reads = writes = 0;
+// The instructions a busy-wait loop may contain: loads, compares, simple arithmetic.
+bool may_busy_wait(Op op, uint32_t w) {
   switch (op) {
-    case Op::lbz: case Op::lhz: case Op::lha: case Op::lwz: reads = a0; writes = bit(ppc_rD(w)); return true;
-    case Op::lbzx: case Op::lhzx: case Op::lhax: case Op::lwzx:
-      reads = a0 | bit(ppc_rB(w));
-      writes = bit(ppc_rD(w));
+    case Op::lbz: case Op::lhz: case Op::lha: case Op::lwz: case Op::lbzx: case Op::lhzx: case Op::lhax: case Op::lwzx:
+    case Op::cmp: case Op::cmpl: case Op::cmpi: case Op::cmpli:
+    case Op::rlwinm: case Op::rlwimi: case Op::andi_rc: case Op::andis_rc: case Op::ori: case Op::oris:
+    case Op::extsb: case Op::extsh: case Op::cntlzw: case Op::and_: case Op::or_: case Op::xor_:
+    case Op::addi: case Op::addis: case Op::add: case Op::subf:
       return true;
-    case Op::cmp: case Op::cmpl: reads = bit(ppc_rA(w)) | bit(ppc_rB(w)); return true;
-    case Op::cmpi: case Op::cmpli: reads = bit(ppc_rA(w)); return true;
-    case Op::rlwinm: case Op::andi_rc: case Op::andis_rc: case Op::ori: case Op::oris: case Op::extsb:
-    case Op::extsh: case Op::cntlzw:
-      reads = bit(ppc_rS(w));
-      writes = bit(ppc_rA(w));
-      return true;
-    case Op::rlwimi: reads = bit(ppc_rS(w)) | bit(ppc_rA(w)); writes = bit(ppc_rA(w)); return true;
-    case Op::and_: case Op::or_: case Op::xor_:
-      reads = bit(ppc_rS(w)) | bit(ppc_rB(w));
-      writes = bit(ppc_rA(w));
-      return true;
-    case Op::addi: case Op::addis: reads = a0; writes = bit(ppc_rD(w)); return true;
-    case Op::add: case Op::subf: reads = bit(ppc_rA(w)) | bit(ppc_rB(w)); writes = bit(ppc_rD(w)); return true;
     case Op::b: return !ppc_lk(w);
     case Op::bc: return !ppc_lk(w) && (ppc_bo(w) & 4);  // no CTR decrement: not a counted loop
     default: return false;
   }
 }
 
-// A busy-wait loop only re-reads memory: no register carries a value from one iteration to the next.
+// A busy-wait loop only re-reads memory: no GPR carries a value from one iteration to the next.
 bool is_spin_loop(const Dol& dol, uint32_t head, uint32_t branch) {
-  uint32_t all_writes = 0;
+  RegSet written = 0, read_first = 0;
   for (uint32_t a = head; a <= branch; a += 4) {
     const uint32_t w = *dol.read32(a);
-    uint32_t r, wr;
-    if (!spin_loop_effects(decode(w), w, r, wr)) return false;
-    all_writes |= wr;
+    const Op op = decode(w);
+    RegSet reads, writes;
+    if (!may_busy_wait(op, w) || !register_effects(op, w, &reads, &writes)) return false;
+    read_first |= reads & ~written;
+    written |= writes;
   }
-  uint32_t written = 0;
-  for (uint32_t a = head; a <= branch; a += 4) {
-    const uint32_t w = *dol.read32(a);
-    uint32_t r, wr;
-    spin_loop_effects(decode(w), w, r, wr);
-    if (r & all_writes & ~written) return false;
-    written |= wr;
-  }
-  return true;
+  return !(read_first & written & kGprs);
 }
 
 void find_spin_loops(const Dol& dol, Analysis& an) {

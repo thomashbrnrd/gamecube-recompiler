@@ -1,9 +1,10 @@
-# Path of Radiance — recompilation statique
+# Recompilation statique GameCube → macOS
 
-Projet personnel : recompilateur statique de jeux GameCube (PowerPC Gekko) vers du code natif, avec un
-runtime qui remplace la console (rendu moderne via Aurora, son recalculé, manettes via SDL3). Première
-cible : *Fire Emblem: Path of Radiance* (version européenne `GFEP01`), jouable sur Mac (Apple Silicon) ;
-deuxième : *Mario Kart: Double Dash!!* (`GM4P01`), en cours.
+Projet personnel : un recompilateur statique général, qui prend un jeu GameCube (PowerPC Gekko) et en fait un jeu
+natif jouable sur Mac (Apple Silicon), avec un runtime qui remplace la console (rendu moderne via Aurora, son
+recalculé, manettes via SDL3). But : faire mieux que Dolphin sur les plus gros jeux. Deux jeux de référence, chacun
+avec son benchmark (`docs/benchmarks/`) : *Fire Emblem: Path of Radiance* (`GFEP01`, jouable), *Mario Kart: Double
+Dash!!* (`GM4P01`, jouable). En cours, hors benchmark : *Mario Power Tennis* (`GOME01`, match à l'image noire).
 
 Ce dépôt ne contient et ne contiendra **aucun contenu du jeu**. Il faut fournir son propre dump ; la
 traduction du code se fait sur sa machine.
@@ -23,7 +24,8 @@ le reste est surtout des données au milieu du code.
 | Natif identique à l'interpréteur de référence | oui, sur 1,5 M d'accès matériels | oui, sur 300 000 accès matériels |
 | Fidélité instruction par instruction face à Dolphin | pas encore mesurée | pas encore mesurée |
 | État | jouable : image, son, manette, sauvegardes | jouable : course complète à la manette, image et son |
-| CPU face à Dolphin | 33 % contre 47,5 % d'un cœur sur la carte du prologue ; 66 s contre 99 s jusqu'à l'écran-titre | — |
+| Instructions par image face à Dolphin (`docs/benchmarks/`, 2026-12-24) | carte : 16,1 M contre 43,0 M | titre : 5,0 M contre 7,3 M ; course : 38,8 M contre 43,3 M |
+| Temps CPU à 60 images/s face à Dolphin | carte : 34 % contre 52 % d'un cœur | titre : 21 % contre 23 % ; course : 48 % contre 39 % (Dolphin devant) |
 
 Détails et méthode : `docs/comparaison.md` ; pistes d'optimisation : `docs/optimisations.md`.
 
@@ -43,6 +45,7 @@ build/cmake/recomp/ppcrecomp emit build/GFEP01.dol build/gen
 cmake -S . -B build/cmake -DPPC_GEN_DIR=$PWD/build/gen && cmake --build build/cmake
 build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc <game.iso>  # recompiled code, same log format
 ctest --test-dir build/cmake                              # semantics tests
+python3 tools/record_profile.py GFEP01                    # optional: optimise the build for what a played scene runs
 # Rendering with Aurora (MIT, checkout outside the repository):
 cmake -S . -B build/cmake -DAURORA_DIR=<aurora checkout> && cmake --build build/cmake --target ppcrun_native
 build/cmake/runtime/ppcrun_native --disc <game.iso> --render

@@ -50,6 +50,7 @@ Carte du prologue, deux fenêtres de 20 s à vitesse normale (l'écart entre mes
   par seconde) : du vrai travail, pas une attente à endormir.
 
 ## Mario Kart, démo de course (2026-12-10)
+*(Ancienne mesure, faite sans le savoir en ×4,5 ; voir `docs/benchmarks/` pour les chiffres à conditions égales.)*
 Notre port consomme ~40 % d'un cœur sur 120 s de vidéo, titre et démos (dispersion ±5 points entre trois mesures,
 `tools/bench_dolphin.py GM4P01 --only ours`). Presque tout sur le thread principal (`ps -M` : ~30 s sur 110 s), le
 fil de rendu d'Aurora reste léger. Profil `sample` 10 s en démo de course, pas de poste dominant : notre adaptateur
@@ -61,22 +62,89 @@ Mario Kart est bien plus bavard que Fire Emblem, et le flux est décodé deux fo
   ne l'utilisent pas) ; remplacé par une puissance de deux écrite dans l'exposant, et seulement pour les types
   quantifiés. Résultat identique au bit près ; gain non mesurable dans la dispersion.
 
+## Ce que le compilateur doit savoir (2026-12-24)
+Profil de la course de Mario Kart (`tools/profile_scene.py`), instructions par image, son et rendu compris :
+**105,5 M au départ, 53,8 M après ce qui suit** ; mesures face à Dolphin dans `docs/benchmarks/`. L'essentiel des
+gains du code généré vient de pièges de clang, invisibles sans lire l'assembleur :
+- **Pas d'alias** : `PPCState* restrict` et `noescape` sur tous les appels ; les chemins lents reçoivent `s->self`.
+  Le compilateur sait alors que la RAM émulée et les chemins lents ne touchent pas aux registres. Exception : les
+  fonctions qui appellent `OSSaveContext` (`setjmp`), émises sans `restrict`. Conséquence : les registres ne sont à
+  jour en mémoire qu'aux appels et aux points sûrs (l'empreinte des registres est donc relevée aux exceptions et à
+  l'arrêt, plus à chaque accès matériel).
+- **`_FORTIFY_SOURCE=0`** : macOS transforme `memcpy` en `__memcpy_chk`, opaque pour cette analyse.
+- **Champs de CR paresseux** (piste 4) : un champ garde la différence des opérandes, pas ses quatre bits
+  (`ppc_sem.h`, « condition fields ») : 12 → 5 instructions par comparaison entière, 20 → 8 en flottant.
+- **Arrondi de frC** omis quand l'émetteur sait que l'opérande est déjà un simple (variantes `_sc`, quatre
+  multiplications sur cinq).
+- **Flottants vectoriels** : `psq_l`/`psq_st` et les paired singles en NEON, repli exact pour les cas rares.
+
+- **RAM en miroir** (piste 5, `PPC_MIRRORED_RAM` dans `ppc_state.h`) : une réserve de 4 Gio disposée comme la voit le
+  jeu (RAM en 0, 0x80000000 et 0xC0000000, cache verrouillé en 0xE0000000, mémoire vierge ailleurs). Un accès ne teste
+  plus qu'un bit (30, à 1 pour le matériel), sans gestionnaire de faute ; ceux de r1, r2 et r13 (pile, petites données)
+  n'en testent aucun. 58,4 → 53,8 M. À 0, la version portable (WebAssembly) reste disponible.
+- **Vecteur d'exception du SDK en natif** (piste 2, `run_sdk_vector` dans `native.cpp`) : 34 instructions, identiques
+  dans les trois jeux à trois mots près. Une vingtaine d'interruptions par image chez Mario Kart, mais ~6 µs chacune
+  dans l'interpréteur : le processeur sort de veille, caches froids. Chemins lents : 225 → 93 échantillons.
+- `psq_l`/`psq_st` d'un seul flottant en ligne ; `psq_st` vers le tube GX (matrices) en une fois.
+- Sans effet mesurable : `-mcpu=native`.
+
+Côté GX : tube d'écriture en ligne (`PPCPipe`), écritures CP, BP et XF redondantes ignorées (60 % des BP, 90 % des
+CP), listes d'affichage ne contenant que des tracés transmises d'un bloc. Aurora : son fil de rendu ne se réveille
+plus 1 000 fois par seconde (`patches/aurora.patch`).
+
+### Course de Mario Kart : de 52,7 à ~41,5 M d'instructions par image (2026-12-24)
+Mesures de `tools/profile_scene.py` (5 s, ±1 M d'un passage à l'autre) ; face à Dolphin : `docs/benchmarks/GM4P01.md`.
+- **Listes d'affichage en un seul tracé indexé** (52,7 → 45,6 M) : la liste est analysée une fois, ses bandes de
+  triangles converties en indices, puis envoyée d'un bloc (`GX_AURORA_DRAW_INDEXED`, ajouté à Aurora).
+- **Écritures BP redondantes** écartées dès le décodeur, **appels indirects** par table directe (`ppc_call_indirect`) :
+  45,6 → ~44 M.
+- `psq_l`/`lfd` sans test d'adresse (un registre matériel ne se lit pas par 8
+  octets), `stfs`/`psq_st` sans contrôle d'exactitude quand la valeur est déjà un simple : ~44 → ~43 M.
+- **Textures** (43 → 41,5 M) : Aurora attachait 8 textures et 8 échantillonneurs à chaque changement ; il n'attache
+  plus que les emplacements utilisés. Étiquettes de débogage de Metal coupées en Release.
+
+Essayé sans suite : `-O3` pour le code généré (déjà actif) ; registres volatils morts au retour (sur cinq fichiers,
+3,4 % des écritures en moins au mieux, pour une analyse risquée).
+
+### Registres locaux, LTO et profil de jeu (2026-12-24)
+Course à vitesse libre, instructions par image (tout le processus) : 42,7 M au départ ; registres locaux 41,4 ;
+avec le profil 40,3 ; avec le LTO **39,1 à 39,5 M**.
+- **Registres en variables locales** (piste 3, `recomp/src/locals.*`) : dans une boucle, un seul accès mémoire à chemin
+  lent suffit pour que clang garde les registres du jeu en mémoire, malgré `restrict`. Chaque fonction travaille donc
+  sur une copie locale, chargée avant le premier usage et rendue aux appels et aux retours : lectures de registres
+  divisées par deux. Ce que lit et écrit chaque instruction est décrit une seule fois (`recomp/src/effects.*`),
+  et vérifié contre la sémantique par `tests/test_effects.cpp`. Exception : les fonctions à `setjmp`.
+- **Chemins lents qui préservent tous les registres** (`preserve_all`), flottants compris. Apple clang 17 compile mal
+  une telle fonction dès que son cadre dépasse 504 octets (`[sp, #0x200]` devient `[sp, #-0x200]`) : la sauvegarde est
+  donc écrite en assembleur (`RARE_CALL_OVER`, `ppc/memory.cpp`), ne pas l'écrire en C.
+- **LTO et profil** (piste 9) : `tools/record_profile.py <ID>` joue un trajet versionné avec un exécutable instrumenté et
+  règle `PPC_PROFILE`. Trajet différent de la scène du banc, pour ne pas mesurer ce qu'on a appris. À refaire après un
+  gros changement du code généré. Les options spéciales de clang d'avant (`-capture-tracking…`,
+  `-fno-split-cold-code`) n'apportent plus rien : retirées.
+
+Restent : le code du jeu (la moitié du fil principal), une quinzaine de passes de rendu par image, le hachage des
+textures (~6 % du fil principal ; 265 liaisons par image pour 175 textures distinctes entre deux invalidations, soit
+1,6 Mo sur 2,5 à hacher de toute façon : au mieux ~2 %, sans suivi des écritures), `Gx::command` et `flush_pipe`.
+**Dolphin garde l'avantage** sur la course : en temps CPU à 60 images/s (39 contre 48 %) et en énergie à vitesse libre
+(11,6 contre 18,4 mJ/image). À 60 images/s, macOS place 25 à 47 % de notre travail sur les cœurs lents, contre 9 % pour
+Dolphin : temps et cycles n'y sont donc pas comparables, et notre énergie y est plus basse (5,3 contre 7,3 mJ).
+
 ## Pistes, par gain attendu
 
 | # | Piste | Gain attendu | Coût | Quand |
 |---|---|---|---|---|
 | 1 | Profil `sample` du thread principal sur une scène de jeu, pour savoir où va le temps | décide de tout le reste | faible | dès qu'on atteint le jeu lui-même |
-| 2 | **Moins d'interpréteur** (fait pour les gestionnaires et `OSLoadContext`) : restent les vecteurs d'exception 0x500 / 0x900 (code connu, recopié en RAM au démarrage), ~2 % des échantillons | faible | moyen | plus tard |
+| 2 (fait) | **Moins d'interpréteur** (fait pour les gestionnaires et `OSLoadContext`) : restent les vecteurs d'exception 0x500 / 0x900 (code connu, recopié en RAM au démarrage), ~2 % des échantillons | faible | moyen | plus tard |
 | 2b | **Matériel émulé moins bavard** : `Exi::interrupt_pending` parcourt les périphériques à chaque lecture de la cause d'interruption ; `host_spr_written` à chaque écriture de SPR. `gettimeofday` vient d'Aurora : son fil de rendu attend sa file avec un délai de 1 ms (`IdlePumpInterval`, `render_worker.cpp`) et se réveille 1 000 fois par seconde pour rien (~6 % des échantillons actifs) ; à proposer en amont (attente sans délai). Fait : plus de `printf` par exception en jeu (~5 % des échantillons actifs, 33,5 % → ~32 % d'un cœur, dans le bruit de mesure) | faible à moyen | faible | prochaine petite piste |
-| 2c | **Chemin rapide pour le FIFO GX** : les écritures à `0xCC008000` (des dizaines de milliers par image chez Mario Kart) passent par `ppc_write_slow` → `Hardware::write` → `Gx`. Les reconnaître dans le code généré (adresse constante après `lis r?,0xCC01`) ou en tête du chemin lent, et ajouter directement au tampon | moyen sur les jeux bavards en GX | faible à moyen | prochaine piste Mario Kart |
-| 2d | **Un seul décodage du flux GX** : notre décodeur (`Gx::command`) et l'adaptateur (`vertex_layout` par tracé) lisent chaque commande, puis Aurora la relit. Mémoriser la taille de sommet par format (invalidée sur écriture CP) plutôt que la recalculer à chaque tracé | moyen | faible | avec 2c |
-| 3 | **Registres en variables locales** dans le C généré (CTR, XER, CR, réservation, puis GPR non volatils) au lieu des champs de `PPCState` : clang peut alors les garder en registres. XenonRecomp le propose (`cr_as_local`, `xer_as_local`, `non_volatile_as_local`…), sûr tant que le jeu respecte l'ABI | fort sur le code du jeu | moyen (analyse de vivacité, sorties de fonction) | quand le code du jeu domine le profil |
-| 4 | **Indicateurs paresseux** : ne calculer CR0 / XER[CA] / XER[SO] que s'ils sont lus ensuite (analyse dans l'émetteur) | moyen | moyen | avec la piste 3 |
-| 5 | **Accès mémoire rapides** : aujourd'hui, chaque accès teste la plage et inverse les octets. Une réservation de mémoire virtuelle (`mmap` de 4 Gio, miroirs) supprime les tests ; contraire à la porte WebAssembly (décision de portabilité), donc à garder optionnel | moyen | moyen | à mesurer d'abord |
+| 2c (fait) | **Chemin rapide pour le FIFO GX** : les écritures à `0xCC008000` (des dizaines de milliers par image chez Mario Kart) passent par `ppc_write_slow` → `Hardware::write` → `Gx`. Les reconnaître dans le code généré (adresse constante après `lis r?,0xCC01`) ou en tête du chemin lent, et ajouter directement au tampon | moyen sur les jeux bavards en GX | faible à moyen | prochaine piste Mario Kart |
+| 2d (fait) | **Un seul décodage du flux GX** : notre décodeur (`Gx::command`) et l'adaptateur (`vertex_layout` par tracé) lisent chaque commande, puis Aurora la relit. Mémoriser la taille de sommet par format (invalidée sur écriture CP) plutôt que la recalculer à chaque tracé | moyen | faible | avec 2c |
+| 3 (fait) | **Registres en variables locales** dans le C généré (CTR, XER, CR, réservation, puis GPR non volatils) au lieu des champs de `PPCState` : clang peut alors les garder en registres. XenonRecomp le propose (`cr_as_local`, `xer_as_local`, `non_volatile_as_local`…), sûr tant que le jeu respecte l'ABI | fort sur le code du jeu | moyen (analyse de vivacité, sorties de fonction) | quand le code du jeu domine le profil |
+| 4 (fait pour CR) | **Indicateurs paresseux** : ne calculer CR0 / XER[CA] / XER[SO] que s'ils sont lus ensuite (analyse dans l'émetteur) | moyen | moyen | avec la piste 3 |
+| 5 (fait) | **Accès mémoire rapides** : aujourd'hui, chaque accès teste la plage et inverse les octets. Une réservation de mémoire virtuelle (`mmap` de 4 Gio, miroirs) supprime les tests ; contraire à la porte WebAssembly (décision de portabilité), donc à garder optionnel | moyen | moyen | à mesurer d'abord |
 | 6 | **Textures** : sans identifiant, Aurora hache le contenu de chaque texture à chaque liaison. Essayé avec un hachage une fois par image : sans gain sur la carte (voir plus haut). À reprendre seulement si une scène lie la même texture souvent, ou avec un suivi des écritures (sans hachage) | faible ici | moyen | si un profil le montre |
 | 7 | **Rendu sur un autre cœur** : Aurora en `GX_PROCESSING_THREAD` au lieu de `DRAIN`. Libère le thread du jeu ; le CPU total ne baisse pas forcément, mais la latence et la régularité s'améliorent | latence | faible | avec la piste 1 |
 | 8 | **Double copie du FIFO** : nos commandes décodées sont recopiées dans le tampon d'Aurora. Transmettre directement les rafales de 32 octets, ou décoder une seule fois | faible à moyen | moyen | si le profil le montre |
-| 9 | **PGO / LTO** du code généré (clang `-fprofile-instr-generate` sur une partie jouée, puis `-fprofile-instr-use`) | 10 à 20 % habituels sur le code du jeu | faible, mais il faut un parcours de jeu reproductible | plus tard, après les gros gains |
+| 9 (fait) | **PGO / LTO** du code généré (clang `-fprofile-instr-generate` sur une partie jouée, puis `-fprofile-instr-use`) | 10 à 20 % habituels sur le code du jeu | faible, mais il faut un parcours de jeu reproductible | plus tard, après les gros gains |
 | 10 | **Mixage audio (AX) en HLE efficace** : décoder ADPCM et mixer en vectoriel (NEON) plutôt qu'échantillon par échantillon | faible à moyen | inclus dans le travail sur l'audio | avec le mixage AX |
 | 11 | **Présentation** : se caler sur l'écran (ProMotion 120 Hz, VRR) plutôt que dormir puis attendre la vsync ; éviter de présenter deux fois la même image | faible (batterie) | faible | après le jeu jouable |
 | 12 | **Compilation au premier lancement** : aujourd'hui 35 s CPU avec clang. Pour le grand public : compiler en parallèle, mettre en cache, ou un backend intégré (piste Cranelift écartée pour l'instant) | confort | fort | avant la distribution |

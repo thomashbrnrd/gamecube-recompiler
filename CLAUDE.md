@@ -1,16 +1,22 @@
-# Path of Radiance — recompilation statique (GameCube → natif)
+# Recompilation statique GameCube → natif (macOS)
 
 Contexte pour Claude Code. Échanges en français, code / identifiants / commentaires en anglais (modifiable).
 
 ## Objectif
-Recompilateur statique PowerPC (Gekko, compatible Broadway) pour jeux GameCube/Wii, avec un cœur générique
-et un **preset par jeu**. Première cible : **Fire Emblem: Path of Radiance (GameCube, EU, `GFEP01`)**.
-Deuxième preset prévu pour valider la généricité : Fire Emblem: Radiant Dawn (Wii). Monster Hunter Tri
-est envisagé plus tard (il existe déjà un portage Vita, voir `docs/references.md`).
+**Cap fixé par l'utilisateur le 2026-12-24** : un recompilateur **général**, qui prend un jeu GameCube et en fait un jeu
+jouable sur macOS (et non plus un portage du seul Path of Radiance), **plus performant que Dolphin sur les plus gros
+jeux**. Deux jeux de référence, chacun avec son benchmark à maintenir (`tests/routes/<ID>/bench.txt`,
+`tools/bench_dolphin.py <ID>`, résultats versionnés) : Fire Emblem: Path of Radiance (`GFEP01`), Mario Kart: Double
+Dash!! (`GM4P01`). Mario Power Tennis (`GOME01`) est retiré du banc tant qu'il n'est pas jouable. Tant que Dolphin est devant, l'optimisation continue, sauf gros
+obstacle.
+
+Recompilateur statique PowerPC (Gekko, compatible Broadway), avec un cœur générique et un **preset par jeu**. Historique :
+première cible Path of Radiance (GameCube, EU) ; Radiant Dawn (Wii) et Monster Hunter Tri envisagés plus tard
+(portage Vita existant, voir `docs/references.md`).
 
 Buts du port, dans l'ordre d'intérêt : prompts et contrôles propres à la manette connectée, résolution /
-widescreen, modding, puis 60 fps si la logique le permet. Les performances brutes sur PC ne sont pas
-l'argument principal (Dolphin tourne déjà très bien sur ce jeu).
+widescreen, modding, puis 60 fps si la logique le permet. Depuis le 2026-12-24, faire mieux que Dolphin en
+performances est aussi un but (CPU, énergie, GPU à résolution égale).
 
 ## Règles non négociables
 - **Aucun contenu du jeu dans le dépôt** : pas d'ISO, de DOL, de textures, d'audio, de vidéos. Le
@@ -306,6 +312,27 @@ phase ennemie, dialogues ; tutoriels quittés par Start → Quit.
 Prochaine étape : petites pistes de `docs/optimisations.md` (2b, 6, 7) ; emballage en `.app` ; profiler le thread principal (~23 % d'un cœur sur
 l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est cloné hors du dépôt, dans `~/dev/_ext/DolRecomp`.
 
+## Performances face à Dolphin (depuis le 2026-12-24)
+- Banc : `python3 tools/bench_dolphin.py <ID> --card CARTE [--repeat 3] [--sides ours,dolphin] [--save LIBELLÉ]` ;
+  scénario `tests/routes/<ID>/bench.txt`, résultats dans `docs/benchmarks/<ID>.md`. Conditions égales : 3× la
+  résolution, fenêtre 1280×960, Metal, muet, 60 Hz (option écrite dans la SRAM de Dolphin). **Toujours comparer les
+  captures des deux côtés** (`build/bench/…png`) : un premier banc de Fire Emblem mesurait Dolphin resté dans un menu.
+  Il attend une machine calme (une VM ou une compilation fausse tout). Le % de CPU d'un seul passage trompe : macOS
+  change de cœurs et de fréquence (Dolphin en course : 30,9 à 39,5 % pour 43 M d'instructions par image). **Indicateur
+  principal : les instructions par image** (décidé avec l'utilisateur le 2026-12-24 ; 1 % d'écart entre passages, contre
+  4 à 8 % pour le temps CPU et 13 à 27 % pour l'énergie). Contre-épreuve : les cycles par image, sur plusieurs passages.
+- Profil d'une scène (~45 s) : `python3 tools/profile_scene.py <ID> <mesure> --card CARTE`. Les instructions par image
+  se reproduisent bien ; les millisecondes, non.
+- `--mute` : aucun son sorti ; les lancements automatiques l'utilisent. Cartes prêtes :
+  `~/Library/Application Support/ppcrecomp/<ID>/test-cards/`.
+- Aurora est modifié : `git -C ~/dev/_ext/aurora apply $PWD/patches/aurora.patch` après un nouveau clone.
+- Build optimisé : LTO toujours actif ; profil de jeu par `python3 tools/record_profile.py <ID>` (~5 min, règle
+  `PPC_PROFILE`), à refaire après un gros changement du code généré. Émetteur : registres locaux dans
+  `recomp/src/locals.*`, effets des instructions dans `recomp/src/effects.*` (table unique, testée).
+- Dépôt distant **public** : <https://github.com/thomashbrnrd/gamecube-recompiler>. L'utilisateur veut des commits et des
+  push réguliers, à chaque étape validée (2026-12-24).
+- Ce que le code généré exige du compilateur (alias, options de clang) et ce qui a été gagné : `docs/optimisations.md`.
+
 ## Deuxième jeu : Mario Kart: Double Dash!! (GM4P01, EU), commencé le 2026-12-10
 Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso` ; `build/GM4P01.dol`.
 - Un seul exécutable (pas de `.rel`) ; 13 496 fonctions, 301 tables de saut, 3 sauts indirects non résolus,
@@ -344,7 +371,7 @@ Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso
 ## Troisième jeu : Mario Power Tennis (GOME01, USA, NKit), commencé le 2026-12-10
 Dump : `~/roms/wii/Mario Power Tennis (USA) (Rev 1).nkit.iso` (version GameCube au format NKit, lisible comme un
 ISO brut) ; `build/GOME01.dol` ; build `build/cmake-gome` (`-DPPC_DISC=…`). Menus jusqu'au match atteints (2026-12-11) ; détails,
-adresses, blocages résolus et outils : **`docs/GOME01.md`**. Corrections génériques qu'il a demandées : départs
+adresses, blocages résolus et outils : **`docs/GOME01.md`**. **Pas jouable** : court noir pendant le match (2026-12-24). Corrections génériques qu'il a demandées : départs
 de « trous » rejetés s'ils tombent sur du code invalide (données dans la section de code), point d'arrêt du FIFO GX
 avec arrêt de la lecture, latence du GPU et signaux PE livrés un par un, apploader du disque exécuté au
 démarrage, listes AX en mots de 16 bits, et dans le recompilateur l'adresse de retour des sauts sortants (`lr0`).

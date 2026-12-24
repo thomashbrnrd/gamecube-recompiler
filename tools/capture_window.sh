@@ -15,7 +15,11 @@ let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as! [[Strin
 var best = (id: 0, area: 0.0)
 for w in list where pids.contains(w[kCGWindowOwnerPID as String] as? Int ?? -1) {
   if let n = w[kCGWindowNumber as String] as? Int, let b = w[kCGWindowBounds as String] as? [String: Any] {
-    let area = (b["Width"] as? Double ?? 0) * (b["Height"] as? Double ?? 0)
+    // Hidden windows can be as large as the game window (Dolphin): one on screen or titled like it wins.
+    let onscreen = w[kCGWindowIsOnscreen as String] as? Bool ?? false
+    let titled = (w[kCGWindowName as String] as? String ?? "").contains(" | ")  // Dolphin names its game window so
+    let shown = (titled ? 2e9 : 0) + (onscreen ? 1e9 : 0)
+    let area = shown + (b["Width"] as? Double ?? 0) * (b["Height"] as? Double ?? 0)
     if area > best.area { best = (n, area) }
   }
 }

@@ -48,7 +48,7 @@ def main():
         pipe, log = tmp / "control", tmp / "log.txt"
         os.mkfifo(pipe)
         game_proc = subprocess.Popen(
-            [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--speed", "4", "--control", pipe,
+            [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--speed", "4", "--control", pipe,
              "--memcard", card], stdout=subprocess.DEVNULL, stderr=open(log, "w"))
         try:
             time.sleep(1)

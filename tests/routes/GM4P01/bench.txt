@@ -1,0 +1,39 @@
+# Benchmark (tools/bench_dolphin.py): title screen, then a 50cc Grand Prix on Luigi Circuit, karts left on the grid.
+# The card must hold the game's save. 60 Hz is chosen by hand: Dolphin highlights 50 Hz, our port 60.
+wait 480
+stick -100 0 8
+wait 30
+press a
+wait 800
+press start
+wait 240
+measure title 8
+press start
+wait 400
+# Start Game, 1 player, Grand Prix, 50cc, two characters, kart, OK, cup, OK.
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+# This one skips the flyover; no press after it, or the kart would leave the grid.
+press a
+wait 1000
+measure race 20
+# Without the limit both reach twice the screen's refresh rate, the most macOS shows: compare the load, not the speed.
+unlimited
+wait 60
+measure unlimited 8

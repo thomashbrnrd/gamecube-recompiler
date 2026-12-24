@@ -1,86 +1,374 @@
 #!/usr/bin/env python3
-"""CPU use of our port against Dolphin on the same disc, with no input.
+"""A game on our port against Dolphin, on the same scenes at the same resolution.
 
-Usage: tools/bench_dolphin.py GAMEID [--seconds 180] [--from 60] [--only ours|dolphin]
+Usage: tools/bench_dolphin.py GM4P01 --card CARD [--repeat N] [--sides ours,dolphin,dolphin-default] [--out DIR]
+       tools/bench_dolphin.py GM4P01 --report DIR [--save LABEL]
 
-Each side runs alone from launch for --seconds; the CPU time its process spent between --from and the end is
-reported as a share of one core (sampled with ps), with its memory at the end. Dolphin runs from a fresh user
-profile: Metal, internal resolution x3, no busy-waiting (Dolphin.Core.PrecisionFrameTiming=False; the key must
-be written in full, see docs/comparaison.md). Our port runs as the player's app would (--render, settings.ini).
+One launch plays the scenario tests/routes/<ID>/bench.txt, the same commands on both sides: those of the control
+pipe (see tools/drive.py; waits in 1/60 s), plus "measure NAME SECONDS", "unlimited" (no speed limit from there) and
+"capture NAME". Launches alternate between the sides. Each measure reports, for the game's process only, from the
+kernel's counters: CPU time, CPU energy, instructions (proc_pid_rusage), GPU time (IOKit), and the frames shown.
+
+Both render 3x the original resolution in a 1280x960 window, Metal, sound mixed but muted, a copy of the same card
+(it must already hold the game's save). "dolphin" has PrecisionFrameTiming off (no busy-waiting between frames, its
+most frugal setting), "dolphin-default" keeps it. Do not touch the windows while it runs; a screenshot of each
+measure is kept to check that the scenes match.
+
+Judge on instructions per frame: they repeat within 1 % from run to run, where CPU time varies by 4 to 8 % and energy
+by 13 to 27 %, as macOS moves the work between fast and efficient cores and changes their clock. Cycles per frame
+check that fewer instructions are not slower ones (cache misses, stalls); compare them on several runs.
 """
 
 import argparse
+import ctypes
+import json
+import os
+import re
+import shutil
+import statistics
+import struct
 import subprocess
 import sys
-import tempfile
+import threading
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from games import paths  # noqa: E402
+from games import ROOT, paths  # noqa: E402
 
 DOLPHIN = Path("/Applications/Dolphin.app/Contents/MacOS/Dolphin")
+class Rusage(ctypes.Structure):  # struct rusage_info_v6, <sys/resource.h>
+    _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [(n, ctypes.c_uint64) for n in (
+        "user_time system_time pkg_idle_wkups interrupt_wkups pageins wired_size resident_size phys_footprint "
+        "proc_start_abstime proc_exit_abstime child_user_time child_system_time child_pkg_idle_wkups "
+        "child_interrupt_wkups child_pageins child_elapsed_abstime diskio_bytesread diskio_byteswritten "
+        "cpu_time_qos_default cpu_time_qos_maintenance cpu_time_qos_background cpu_time_qos_utility "
+        "cpu_time_qos_legacy cpu_time_qos_user_initiated cpu_time_qos_user_interactive billed_system_time "
+        "serviced_system_time logical_writes lifetime_max_phys_footprint instructions cycles billed_energy "
+        "serviced_energy interval_max_phys_footprint runnable_time flags user_ptime system_ptime pinstructions "
+        "pcycles energy_nj penergy_nj secure_time_in_system secure_ptime_in_system neural_footprint "
+        "lifetime_max_neural_footprint interval_max_neural_footprint").split()] + [("reserved", ctypes.c_uint64 * 9)]
 
 
-def cpu_seconds(pid):
-    """CPU time of a process (user + system), from ps ("[[dd-]hh:]mm:ss.cc")."""
-    out = subprocess.run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-    if not out:
-        return None
-    days, _, clock = out.rpartition("-")
-    parts = [float(p) for p in clock.split(":")]
-    seconds = sum(p * 60 ** i for i, p in enumerate(reversed(parts)))
-    return seconds + (int(days) * 86400 if days else 0)
+LIBC = ctypes.CDLL(None)
 
 
-def rss_mb(pid):
-    out = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-    return int(out) / 1024 if out else 0
+class Timebase(ctypes.Structure):
+    _fields_ = [("numer", ctypes.c_uint32), ("denom", ctypes.c_uint32)]
 
 
-def measure(name, command, seconds, start):
-    with tempfile.TemporaryDirectory() as tmp:
-        command = [str(c).replace("{tmp}", tmp) for c in command]
-        proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+TIMEBASE = Timebase()
+LIBC.mach_timebase_info(ctypes.byref(TIMEBASE))
+TICK = TIMEBASE.numer / TIMEBASE.denom / 1e9  # seconds per mach tick
+
+
+def gpu_seconds(pid):
+    out = subprocess.run(["ioreg", "-r", "-c", "AGXDeviceUserClient", "-l", "-w0"], capture_output=True,
+                         text=True).stdout
+    total, usage = 0, []
+    for line in out.splitlines():
+        if '"AppUsage"' in line:
+            usage = [int(n) for n in re.findall(r'"accumulatedGPUTime"=(\d+)', line)]
+        elif '"IOUserClientCreator"' in line and f'"pid {pid},' in line:
+            total += sum(usage)
+    return total / 1e9
+
+
+def counters(pid):
+    r = Rusage()
+    if LIBC.proc_pid_rusage(pid, 6, ctypes.byref(r)) != 0:
+        sys.exit("the game stopped during the measurement (window closed?)")
+    return {"t": time.monotonic(), "cpu": (r.user_time + r.system_time) * TICK,
+            "pcpu": (r.user_ptime + r.system_ptime) * TICK, "energy": r.energy_nj / 1e9,
+            "instructions": r.instructions, "cycles": r.cycles, "memory": r.phys_footprint / 2**20, "gpu": gpu_seconds(pid)}
+
+
+class Side:
+    """A running game that takes the scenario's commands."""
+
+    def measure(self, name, seconds, out):
+        self.wait_ready()
+        before = counters(self.proc.pid)
+        time.sleep(seconds)
+        after = counters(self.proc.pid)
+        load = os.getloadavg()[0]
+        self.capture(name, out)
+        wall = after["t"] - before["t"]
+        d = {k: after[k] - before[k] for k in before}
+        return {"window": name, "start": before["t"], "end": after["t"], "seconds": wall, "delta": d,
+                "memory_mb": after["memory"], "load": load}
+
+    def per_frame(self, window):  # once the game has stopped: Dolphin's frame log is complete only then
+        d, wall = window.pop("delta"), window["seconds"]
+        fps = self.fps(window["start"], window["end"])
+        frames = fps * wall
+        window.update({"fps": fps, "cpu_percent": 100 * d["cpu"] / wall, "p_core_share": d["pcpu"] / d["cpu"],
+                       "cpu_watts": d["energy"] / wall, "instructions_per_frame": d["instructions"] / frames,
+                       "cycles_per_frame": d["cycles"] / frames,
+                       "cpu_ms_per_frame": 1000 * d["cpu"] / frames, "cpu_mj_per_frame": 1000 * d["energy"] / frames,
+                       "gpu_ms_per_frame": 1000 * d["gpu"] / frames, "gpu_percent": 100 * d["gpu"] / wall})
+
+    def capture(self, name, out):
+        subprocess.run([ROOT / "tools" / "capture_window.sh", f"{out}-{name}.png", str(self.proc.pid)])
+
+    def play(self, scenario, out):
+        results = []
+        for line in scenario.read_text().splitlines():
+            words = line.split("#")[0].split()
+            if not words:
+                continue
+            if words[0] == "measure":
+                results.append(self.measure(words[1], float(words[2]), out))
+            elif words[0] == "unlimited":
+                self.unlimited()
+            elif words[0] == "capture":
+                self.wait_ready()
+                self.capture(words[1], out)
+            else:
+                self.command(words)
+        return results
+
+    def stop(self):
+        self.stopped = time.monotonic()
+        self.proc.terminate()
         try:
-            time.sleep(start)
-            if proc.poll() is not None:
-                sys.exit(f"{name} stopped before the measurement began")
-            begin = cpu_seconds(proc.pid)
-            time.sleep(seconds - start)
-            if proc.poll() is not None:  # closed or crashed: a finished process reports no CPU time
-                sys.exit(f"{name} stopped before the end of the measurement (window closed?)")
-            end, memory = cpu_seconds(proc.pid), rss_mb(proc.pid)
-        finally:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-    if begin is None or end is None:
-        sys.exit(f"{name} stopped during the measurement")
-    used = end - begin
-    print(f"{name:8} {used:6.1f} s of CPU over {seconds - start:.0f} s = {100 * used / (seconds - start):5.1f} % "
-          f"of a core, {memory:.0f} MB")
+            self.proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+
+
+class Ours(Side):
+    def __init__(self, game, work, card, _):
+        iso, dol, runtime, missing = paths(game)
+        if missing:
+            sys.exit(f"missing: {', '.join(map(str, missing))}")
+        shutil.copy(card, work / "ours.raw")
+        pipe = work / "ours.pipe"
+        pipe.unlink(missing_ok=True)
+        os.mkfifo(pipe)
+        self.marks, self.frames, self.next_mark = set(), [], 0
+        self.proc = subprocess.Popen(
+            [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--scale", "3", "--window", "1280x960",
+             "--control", pipe, "--memcard", work / "ours.raw"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            text=True)
+        threading.Thread(target=self.read_log, daemon=True).start()
+        time.sleep(1)
+        self.control = open(pipe, "w", buffering=1)
+
+    def read_log(self):
+        for line in self.proc.stderr:
+            if line.startswith("frame "):
+                self.last_frame = line.strip()
+                self.frames.append((time.monotonic(), int(line[6:line.index(":")])))
+            elif line.startswith("control: mark "):
+                self.marks.add(line.split()[-1])
+
+    def command(self, words):
+        self.control.write(" ".join(words) + "\n")
+
+    def wait_ready(self):
+        self.next_mark += 1
+        self.control.write(f"mark m{self.next_mark}\n")
+        while f"m{self.next_mark}" not in self.marks:
+            if self.proc.poll() is not None:
+                sys.exit("our port stopped")
+            time.sleep(0.02)
+
+    def unlimited(self):
+        self.control.write("speed 60\n")
+
+    def fps(self, start, end):
+        inside = [f for f in self.frames if start <= f[0] <= end]
+        return (inside[-1][1] - inside[0][1]) / (inside[-1][0] - inside[0][0])
+
+
+def sram_60hz():
+    """The console's settings with the European 60 Hz option on, as our port has it (default: 50 Hz)."""
+    settings = bytearray(20)
+    settings[0x11], settings[0x13] = 0x40, 0x2C  # EuRGB60; stereo, set up
+    words = struct.unpack(">4H", settings[12:20])
+    settings[0:4] = struct.pack(">2H", sum(words) & 0xFFFF, sum(w ^ 0xFFFF for w in words) & 0xFFFF)
+    slots = bytes(38) + b"\xff\xff" + bytes(4)  # flash IDs (none), then their checksums
+    return bytes(4) + settings + slots
+
+
+class Dolphin(Side):
+    def __init__(self, game, work, card, precise):
+        user = work / ("dolphin-default" if precise else "dolphin")  # kept: its shader cache stays warm
+        for d in ("Config", "Pipes", "Logs"):
+            (user / d).mkdir(parents=True, exist_ok=True)
+        shutil.copy(card, user / f"card.{'USA' if game[3] == 'E' else 'EUR'}.raw")  # Dolphin adds the disc's region
+        pipe = user / "Pipes" / "p1"
+        pipe.unlink(missing_ok=True)
+        os.mkfifo(pipe)
+        (user / "GC").mkdir(exist_ok=True)
+        (user / "GC" / "SRAM.raw").write_bytes(sram_60hz())
+        config = user / "Config"
+        (config / "Dolphin.ini").write_text(
+            f"[Core]\nGFXBackend = Metal\nPrecisionFrameTiming = {precise}\nSIDevice0 = 6\nSlotA = 1\n"
+            f"MemcardAPath = {user / 'card.raw'}\n[DSP]\nVolume = 0\n[Input]\nBackgroundInput = True\n[Interface]\nConfirmStop = False\n"
+            "[General]\nHotkeysRequireFocus = False\n[Analytics]\nPermissionAsked = True\nEnabled = False\n"
+            "[Display]\nRenderWindowWidth = 1280\nRenderWindowHeight = 960\n")
+        (config / "GFX.ini").write_text("[Settings]\nInternalResolution = 3\nLogRenderTimeToFile = True\n")
+        (config / "GCPadNew.ini").write_text(
+            "[GCPad1]\nDevice = Pipe/0/p1\nButtons/A = `Button A`\nButtons/Start = `Button START`\n"
+            "Main Stick/Up = `Axis MAIN Y +`\nMain Stick/Down = `Axis MAIN Y -`\n"
+            "Main Stick/Left = `Axis MAIN X -`\nMain Stick/Right = `Axis MAIN X +`\n")
+        (config / "Hotkeys.ini").write_text(
+            "[Hotkeys]\nDevice = Pipe/0/p1\nEmulation Speed/Disable Emulation Speed Limit = `Button Z`\n")
+        for log in (user / "Logs").glob("*times*"):
+            log.unlink()
+        self.user = user
+        self.proc = subprocess.Popen([DOLPHIN, "-u", user, "-b", "-e", paths(game)[0]], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+        self.pipe = open(pipe, "w", buffering=1)
+        self.clock = time.monotonic() + 1  # the emulation starts about a second after the process
+
+    def sleep_fields(self, fields):
+        self.clock += fields / 60
+        time.sleep(max(0, self.clock - time.monotonic()))
+
+    def command(self, words):
+        if words[0] == "wait":
+            self.sleep_fields(int(words[1]))
+        elif words[0] == "press":
+            self.pipe.write(f"PRESS {words[1].upper()}\n")
+            self.sleep_fields(6)
+            self.pipe.write(f"RELEASE {words[1].upper()}\n")
+        elif words[0] == "stick":
+            x, y = (0.5 + int(v) / 256 for v in words[1:3])
+            self.pipe.write(f"SET MAIN {x} {y}\n")
+            self.sleep_fields(int(words[3]))
+            self.pipe.write("SET MAIN 0.5 0.5\n")
+
+    def wait_ready(self):
+        pass
+
+    def capture(self, name, out):
+        super().capture(name, out)
+        self.clock = time.monotonic()  # or the next press, late, would last no time
+
+    def unlimited(self):
+        self.pipe.write("PRESS Z\n")  # held: the hotkey lifts the limit while it is down
+
+    def fps(self, start, end):  # frame durations in ms, dated back from the stop
+        log = next((self.user / "Logs").glob("render_time*"))
+        at, inside = self.stopped, 0
+        for ms in reversed([float(t) for t in log.read_text().split()]):
+            inside += start <= at < end
+            at -= ms / 1000
+        return inside / (end - start)
+
+
+SIDES = {"ours": (Ours, None), "dolphin": (Dolphin, False), "dolphin-default": (Dolphin, True)}
+
+
+COLUMNS = (("instructions_per_frame", "instructions (M/image)", 1e-6), ("cycles_per_frame", "cycles (M/image)", 1e-6),
+           ("fps", "images/s", 1), ("cpu_percent", "CPU (% d'un cœur)", 1), ("cpu_ms_per_frame", "CPU (ms/image)", 1),
+           ("cpu_mj_per_frame", "énergie CPU (mJ/image)", 1),
+           ("gpu_ms_per_frame", "GPU (ms/image)", 1),
+           ("memory_mb", "mémoire (Mo)", 1), ("load", "charge machine", 1))
+
+
+MAX_LOAD = 6  # runnable threads (1 min average); a quiet machine running one game stays around 2 to 4
+
+
+def wait_for_quiet():
+    """Other work on the machine (a virtual machine, a build) slows either side at random."""
+    told = False
+    while True:
+        out = subprocess.run(["top", "-l", "2", "-n", "0", "-s", "2"], capture_output=True, text=True).stdout
+        idle = float(re.findall(r"([\d.]+)% idle", out)[-1])
+        if idle > 75 and os.getloadavg()[0] < MAX_LOAD - 2:
+            return
+        if not told:
+            print(f"waiting for the machine to be quiet ({idle:.0f}% idle, load {os.getloadavg()[0]:.0f})", flush=True)
+        told = True
+        time.sleep(10)
+
+
+def report(out):
+    """A markdown table per measure: median (smallest to largest) of the runs in `out`."""
+    runs = [json.loads(p.read_text()) for p in sorted(out.glob("*.json"))]
+    quiet = [r for r in runs if all(w["load"] <= MAX_LOAD for w in r["windows"])]
+    lines = [f"{len(runs) - len(quiet)} disturbed run(s) left out (load above {MAX_LOAD})."] if len(quiet) < len(runs) else []
+    runs = quiet
+    for window in dict.fromkeys(w["window"] for r in runs for w in r["windows"]):
+        lines += ["", f"**{window}**", "", "| | passages | " + " | ".join(c[1] for c in COLUMNS) + " |",
+                  "|---|" + "---|" * (len(COLUMNS) + 1)]
+        for side in SIDES:
+            rows = [w for r in runs if r["side"] == side for w in r["windows"] if w["window"] == window]
+            cells = []
+            for key, _, factor in COLUMNS:
+                v = [r[key] * factor for r in rows if key in r]
+                cells.append(f"{statistics.median(v):.1f} ({min(v):.1f}–{max(v):.1f})" if v else "—")
+            if rows:
+                lines.append(f"| {side} | {len(rows)} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def save(game, label, table):
+    """Appends the table to the repository's history of results (figures only, never screenshots)."""
+    def run(*cmd):
+        return subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    commit = run("git", "rev-parse", "--short", "HEAD") + ("+" if run("git", "status", "--porcelain", "-uno") else "")
+    dolphin = run("defaults", "read", "/Applications/Dolphin.app/Contents/Info", "CFBundleShortVersionString")
+    path = ROOT / "docs" / "benchmarks" / f"{game}.md"
+    path.parent.mkdir(exist_ok=True)
+    if not path.exists():
+        path.write_text(f"# {game} face à Dolphin\n\nProduit par `tools/bench_dolphin.py {game} --save` ; médiane "
+                        "(min–max). Méthode : en-tête du script.\n")
+    with path.open("a") as f:
+        f.write(f"\n## {time.strftime('%Y-%m-%d')} — {label}\n\nCommit `{commit}`, "
+                f"{run('sysctl', '-n', 'machdep.cpu.brand_string')}, Dolphin {dolphin}.\n{table}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("game")
-    parser.add_argument("--seconds", type=float, default=180)
-    parser.add_argument("--from", dest="start", type=float, default=60)
-    parser.add_argument("--only", choices=["ours", "dolphin"])
+    parser.add_argument("game", nargs="?")
+    parser.add_argument("--scenario", type=Path, help="instead of the game's bench.txt")
+    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--sides", default="ours,dolphin,dolphin-default")
+    parser.add_argument("--card", type=Path, help="memory card that already holds the game's save")
+    parser.add_argument("--out", type=Path, default=ROOT / "build" / "bench")
+    parser.add_argument("--report", type=Path, help="only print the results kept in this directory")
+    parser.add_argument("--save", metavar="LABEL", help="also append the results to docs/benchmarks/<ID>.md")
     args = parser.parse_args()
-    iso, dol, runtime, missing = paths(args.game)
-    if missing:
-        sys.exit(f"missing: {', '.join(map(str, missing))}")
-    if args.only != "dolphin":
-        measure("ours", [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--memcard", "{tmp}/card.raw"],
-                args.seconds, args.start)
-    if args.only != "ours":
-        measure("dolphin", [DOLPHIN, "-u", "{tmp}/dolphin", "-b", "-v", "Metal",
-                            "-C", "GFX.Settings.InternalResolution=3",
-                            "-C", "Dolphin.Core.PrecisionFrameTiming=False", "-e", iso], args.seconds, args.start)
+    if args.report:
+        table = report(args.report)
+        print(table)
+        if args.save:
+            save(args.game, args.save, table)
+        return
+    if not args.game or not args.card:
+        parser.error("a game ID and --card are required")
+    scenario = args.scenario or ROOT / "tests" / "routes" / args.game / "bench.txt"
+    work = args.out / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    sides = args.sides.split(",")
+    # A sleeping display changes the load, and hides the windows from the captures.
+    subprocess.Popen(["caffeinate", "-d", "-u", "-t", "5", "-w", str(os.getpid())])
+    subprocess.Popen(["caffeinate", "-d", "-w", str(os.getpid())])
+    for i in range(args.repeat):
+        for name in sides[i % len(sides):] + sides[:i % len(sides)]:  # rotate the order: heat, background load
+            cls, option = SIDES[name]
+            wait_for_quiet()
+            tag = args.out / f"{args.game}-{name}-{int(time.time())}"
+            side = cls(args.game, work, args.card, option)
+            try:
+                windows = side.play(scenario, tag)
+            finally:
+                side.stop()
+            for w in windows:
+                side.per_frame(w)
+            Path(f"{tag}.json").write_text(json.dumps({"side": name, "game": args.game, "windows": windows}))
+            print(name, [(w["window"], round(w["fps"], 1), round(w["cpu_percent"], 1)) for w in windows], flush=True)
+            time.sleep(5)
+    table = report(args.out)
+    print(table)
+    if args.save:
+        save(args.game, args.save, table)
 
 
 if __name__ == "__main__":

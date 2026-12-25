@@ -11,9 +11,13 @@ relue image par image. « Jusqu'où » dit ce qui a été vu, pas ce qui est gar
 | Mario Power Tennis | `GOME01` | un match se joue | mesuré | ombre mouchetée, à comparer avec Dolphin |
 | Astérix & Obélix XXL | `GAGP70` | en jeu : premier niveau, personnage à l'écran | mesuré | compresseur audio non fait |
 | Gauntlet: Dark Legacy | `GUNP5D` | en jeu : la tour, premier dialogue ; menus identiques à Dolphin | non vérifié | — |
-| Mario Party 6 | `GP6P01` | menus, mode Party, choix des personnages | non vérifié | 131 modules `.rel` dans l'interpréteur |
-| Super Mario Strikers | `G4QE01` | menus, choix des équipes | non vérifié | le joueur aveugle ne choisit pas de camp |
-| Super Smash Bros. Melee | `GALP01` | menus, choix du personnage | mesuré | le joueur aveugle ne pose pas son jeton |
+| Mario Party 6 | `GP6P01` | en jeu : une partie commence, premier plateau | non vérifié | 131 modules `.rel` dans l'interpréteur |
+| Super Mario Strikers | `G4QE01` | en jeu : un match | non vérifié | terrain noir pendant les premières secondes, à comparer avec Dolphin |
+| Super Smash Bros. Melee | `GALP01` | en jeu : un combat du mode Classique | mesuré | — |
+| Fire Emblem: Radiant Dawn (Wii) | `RFEP01` | en jeu à la manette GameCube : vidéos, tutoriel, carte du prologue, combats 3D, sauvegarde en combat relue | non vérifié | Dolphin plus léger ; `docs/RFEP01.md` |
+| Zelda: Twilight Princess | `GZ2P01` | en jeu : création de sauvegarde, premières scènes | non vérifié | — |
+| Monster Hunter Tri (Wii) | `RMHP08` | vidéo d'ouverture, écran-titre | non vérifié | — |
+| New Super Mario Bros. Wii (Wii) | `SMNE01` | premiers écrans | non vérifié | attend une télécommande Wii |
 | Zelda: Four Swords Adventures | `G4SP01` | menus, création de sauvegarde | non vérifié | le joueur aveugle répond « No » |
 | Harry Potter et la Coupe de Feu | `GH4P69` | menu principal | non vérifié | — |
 
@@ -23,6 +27,11 @@ relue image par image. « Jusqu'où » dit ce qui a été vu, pas ce qui est gar
 
 - **Boucles d'attente qui travaillent** (Harry Potter) : `while (variable) travail();`, où seule une interruption change la
   variable. L'analyse les reconnaît (`waits_for_variable`) et y livre les interruptions, sans faire sauter l'horloge.
+- **Threads de repos** (Radiant Dawn) : `for (;;) travail();`, sans aucune sortie ; les interruptions y sont livrées aussi.
+- **Shaders** : chaque objet dont le shader n'était pas prêt était omis, d'où des écrans noirs de plusieurs secondes à la première
+  visite d'une scène. L'image attend désormais, plusieurs fils les préparent, et chaque jeu a son propre cache.
+- **Adresses de palettes** (Melee) : les bits au-delà de la mémoire sont ignorés, comme sur la console.
+- **Son de Twilight Princess** (microcode de la même famille que Double Dash) et zone du disque lue par New Super Mario Bros. Wii.
 - **Palettes** (Gauntlet) : plus de 20 palettes à la fois en mémoire de textures ; chaque texture charge désormais la sienne.
 - **528 lignes** (jeux européens en 50 Hz) : l'image était coupée à 480. Et une ligne de 512 pixels (Harry Potter) occupe
   toute la largeur de l'écran, comme sur une télévision.

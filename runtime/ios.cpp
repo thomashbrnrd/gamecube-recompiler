@@ -282,6 +282,10 @@ int32_t Ios::di_ioctl(uint32_t command, Vector in, Vector out, uint64_t* delay) 
       const uint32_t size = std::min(get32(in.address + 4), out.size), offset = get32(in.address + 8);
       return done(disc_.read_disc(uint64_t(offset) << 2, ram_ + ppc_physical(out.address), size));
     }
+    case 0xDA:  // burst cutting area, absent from disc images: zeroes but for the byte New Super Mario Bros. Wii reads
+      std::memset(ram_ + ppc_physical(out.address), 0, out.size);
+      if (out.size > 0x33) ram_[ppc_physical(out.address) + 0x33] = 1;
+      return kSuccess;
     case 0xA4: return done(false, kUnknownCommand);  // DVD video keys
     case 0x79: return 4;  // the cover opening: closed
     case 0x7A: case 0x88: case 0x95: case 0xE0:  // cover, status, last error

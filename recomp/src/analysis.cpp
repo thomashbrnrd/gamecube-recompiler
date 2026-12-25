@@ -380,6 +380,19 @@ bool waits_for_variable(const Dol& dol, uint32_t head, uint32_t branch) {
   return fixed && calls;
 }
 
+// for (;;) work(): an idle thread, which only an interrupt can leave.
+bool never_ends(const Dol& dol, uint32_t head, uint32_t branch) {
+  if (decode(*dol.read32(branch)) != Op::b) return false;
+  bool calls = false;
+  for (uint32_t a = head; a < branch; a += 4) {
+    const uint32_t w = *dol.read32(a);
+    const Op op = decode(w);
+    if (op == Op::b && ppc_lk(w)) calls = true;
+    else if (op == Op::b || op == Op::bc || op == Op::bclr || op == Op::bcctr) return false;
+  }
+  return calls;
+}
+
 void find_wait_loops(const Dol& dol, Analysis& an) {
   for (const auto& [start, f] : an.functions) {
     for (uint32_t a = f.start; a < f.end; a += 4) {
@@ -389,7 +402,7 @@ void find_wait_loops(const Dol& dol, Analysis& an) {
       const uint32_t t = ppc_branch_target(w, a);
       if (t < f.start || !loops_back(a, t)) continue;
       if (IdleScan(dol).loop(t, a)) an.wait_loops[t] = true;
-      else if (waits_for_variable(dol, t, a)) an.wait_loops.emplace(t, false);
+      else if (waits_for_variable(dol, t, a) || never_ends(dol, t, a)) an.wait_loops.emplace(t, false);
     }
   }
 }

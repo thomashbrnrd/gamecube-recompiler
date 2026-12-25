@@ -20,11 +20,15 @@ traduction du code se fait sur sa machine.
 | Mario Power Tennis | GameCube | un match se joue ; une ombre à corriger |
 | Astérix & Obélix XXL | GameCube | en jeu : premier niveau |
 | Gauntlet: Dark Legacy | GameCube | en jeu : première zone |
-| Super Smash Bros. Melee | GameCube | menus, choix du personnage |
-| Mario Party 6 | GameCube | menus, choix des personnages |
-| Super Mario Strikers | GameCube | menus, choix des équipes |
+| Fire Emblem: Radiant Dawn | Wii | en jeu à la manette GameCube : carte du prologue, combats, sauvegarde |
+| Super Smash Bros. Melee | GameCube | en jeu : un combat |
+| Mario Party 6 | GameCube | en jeu : premier plateau |
+| Super Mario Strikers | GameCube | en jeu : un match |
+| Zelda: Twilight Princess | GameCube | en jeu : premières scènes |
 | Zelda: Four Swords Adventures | GameCube | menus, création de sauvegarde |
 | Harry Potter et la Coupe de Feu | GameCube | menu principal |
+| Monster Hunter Tri | Wii | écran-titre |
+| New Super Mario Bros. Wii | Wii | premiers écrans ; attend une télécommande Wii |
 
 « Menus » : le jeu n'a pas été essayé plus loin. Détails : `docs/compatibilite.md`, et `docs/wii.md` pour la Wii. La Wiimote n'est
 pas encore prise en charge : la plupart des autres jeux Wii l'exigent.

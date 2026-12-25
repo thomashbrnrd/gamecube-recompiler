@@ -1,0 +1,30 @@
+# Benchmark (tools/bench_dolphin.py): the map of the prologue, then a 3D fight, from the battle save (battle.txt).
+wait 900
+press start
+wait 200
+press a
+wait 200
+press start
+wait 200
+press a
+wait 200
+press a
+wait 200
+press a
+wait 400
+measure map 10
+press x
+wait 120
+press a
+wait 120
+stick 104 0 6
+wait 60
+press a
+wait 200
+press a
+wait 150
+press a
+wait 150
+press a
+wait 120
+measure fight 2

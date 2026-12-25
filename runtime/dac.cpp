@@ -20,7 +20,8 @@ const bool g_trace = std::getenv("PPC_TRACE_DAC") != nullptr;
 DacMicrocode::DacMicrocode(uint8_t* ram, uint8_t* aram, SendMail send) : mixer_(ram, aram), send_(std::move(send)) {}
 
 bool DacMicrocode::recognizes(uint32_t hash) {
-  return hash == 0x2FCDF1EC;  // Mario Kart: Double Dash!!, Pikmin 2, Zelda: Four Swords Adventures
+  return hash == 0x2FCDF1EC ||  // Mario Kart: Double Dash!!, Pikmin 2, Zelda: Four Swords Adventures
+         hash == 0x6CA33A6D;    // Zelda: Twilight Princess
 }
 
 void DacMicrocode::start() {

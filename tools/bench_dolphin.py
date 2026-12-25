@@ -234,14 +234,15 @@ class Dolphin(Side):
         (user / "GC" / "SRAM.raw").write_bytes(sram_60hz())
         config = user / "Config"
         (config / "Dolphin.ini").write_text(
-            f"[Core]\nGFXBackend = Metal\nPrecisionFrameTiming = {precise}\nSIDevice0 = 6\nSlotA = 1\n"
+            f"[Core]\nGFXBackend = Metal\nPrecisionFrameTiming = {precise}\nSIDevice0 = 6\nSlotA = 1\nFastDiscSpeed = True\n"
             f"MemcardAPath = {user / 'card.raw'}\n[DSP]\nVolume = 0\n[Input]\nBackgroundInput = True\n[Interface]\nConfirmStop = False\nUsePanicHandlers = False\nSkipNKitWarning = True\n"
             "[General]\nHotkeysRequireFocus = False\n[Analytics]\nPermissionAsked = True\nEnabled = False\n"
             "[Display]\nRenderWindowWidth = {}\nRenderWindowHeight = {}\n".format(*window_size(game)))
         (config / "WiimoteNew.ini").write_text("[Wiimote1]\nSource = 0\n")  # the GameCube controller plays
         (config / "GFX.ini").write_text("[Settings]\nInternalResolution = 3\nLogRenderTimeToFile = True\n")
         (config / "GCPadNew.ini").write_text(
-            "[GCPad1]\nDevice = Pipe/0/p1\nButtons/A = `Button A`\nButtons/Start = `Button START`\n"
+            "[GCPad1]\nDevice = Pipe/0/p1\nButtons/A = `Button A`\nButtons/B = `Button B`\nButtons/X = `Button X`\n"
+            "Buttons/Start = `Button START`\n"
             "Main Stick/Up = `Axis MAIN Y +`\nMain Stick/Down = `Axis MAIN Y -`\n"
             "Main Stick/Left = `Axis MAIN X -`\nMain Stick/Right = `Axis MAIN X +`\n")
         (config / "Hotkeys.ini").write_text(

@@ -75,7 +75,7 @@ def main():
                         wait_for(log, f"control: mark {name}", game_proc)
                         time.sleep(0.3)  # the frame after the mark reaches the window
                         out = args.out / f"{name}.png"
-                        subprocess.run([ROOT / "tools" / "capture_window.sh", out], check=True)
+                        subprocess.run([ROOT / "tools" / "capture_window.sh", out, str(game_proc.pid)], check=True)
                         print(out)
                     elif l == "replay-end":
                         wait_for(log, "replay: end", game_proc)

@@ -39,6 +39,10 @@ GAMES = {
         "build": ROOT / "build" / "games" / "RSBE01" / "cmake",
         "modules": ["module/sora_melee.rel@8070A940,80B84DC0"],  # always loaded there, unlike stages and characters
     },
+    "RFEP01": {  # Fire Emblem: Radiant Dawn
+        "iso": WII / "Fire Emblem - Radiant Dawn (Europe) (En,Fr,De,Es,It).rvz",
+        "build": ROOT / "build" / "games" / "RFEP01" / "cmake",
+    },
 }
 
 

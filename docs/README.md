@@ -1,12 +1,12 @@
 # Mako: your childhood games, back on the TV
 
-Plug your Mac into the TV, pick up a PS5 controller, choose a GameCube or Wii game.
+Play your GameCube and Wii games on your Mac, the way you remember them: plug it into the TV, pick up a controller, choose a game.
 
 *A personal experiment, in development: no download yet.*
 
 ## A console menu, on your Mac
 
-Everything is done with the controller, from the sofa. No settings to go through, no files to edit.
+Turning on a GameCube or a Wii was simple: a menu, a controller, and you were playing. Mako brings that back on a Mac. Everything is done with the controller, from the sofa. No settings to go through, no files to edit.
 
 ![Mako's menu: a grid of games, with settings, controllers, the time and a quit button below](images/mako-menu.png)
 
@@ -16,7 +16,7 @@ Everything is done with the controller, from the sofa. No settings to go through
 - **One button to play**<br>The game fills the screen Mako is on, as sharp as that screen: 4K on a 4K TV.
 - **One gesture to come back**<br>Hold the two small middle buttons of the controller for a second, and you are in the menu again.
 
-## Bring your PS5 controller
+## Play with your PS5 controller
 
 The DualSense works over Bluetooth, with nothing to set up. In Fire Emblem: Path of Radiance, the game's own button icons even turn into ✕ ○ □ △. Other common controllers are recognised too, though not all have been tried.
 
@@ -52,7 +52,7 @@ Last measured on 25 December 2026. Mako needs fewer instructions in 3 of these 5
 
 Each game is measured in its heaviest scene, on an Apple M4, at three times the original resolution. And Dolphin runs far more games, far more completely. [All the measurements](https://github.com/thomashbrnrd/gamecube-recompiler/tree/main/docs/benchmarks)
 
-## What runs today
+## Which GameCube and Wii games run on the Mac today
 
 <!-- games -->
 

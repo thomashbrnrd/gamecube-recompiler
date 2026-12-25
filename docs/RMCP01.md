@@ -1,9 +1,15 @@
 # Mario Kart Wii (RMCP01, EU) : notes de travail
 
 Premier jeu Wii, commencé le 2026-12-25. **Le jeu se joue en natif**, avec l'image, le son et la manette GameCube :
-licence, menus, courses jusqu'à l'arrivée et aux résultats, course à deux en écran partagé, bataille jusqu'au résultat, démos sur
-plusieurs circuits. Non essayé : trois ou quatre joueurs. Le jeu en ligne n'est pas prévu.
+licence, menus, courses jusqu'à l'arrivée et aux résultats, course à deux ou quatre en écran partagé, bataille jusqu'au résultat, démos sur
+plusieurs circuits. Le jeu en ligne n'est pas prévu.
 Face à Dolphin (`docs/benchmarks/RMCP01.md`), instructions par image : menu 37,4 M contre 41,1, course 42,0 contre 43,6.
+
+Contrôles du 2026-12-25 :
+- **régularité** à quatre joueurs, vitesse normale : 33,3 ms par image (le jeu passe à 30 images/s), p99 34,5 ms, pire image 40 ms ;
+- **interpréteur** : quelques milliers d'instructions par image au plus, contre des dizaines de millions en natif ;
+- **reproductible** : les mêmes appuis (`--input`) à deux vitesses donnent 117 s de son identiques à l'octet près, course comprise ;
+- **durée** : plus d'une heure dans une même course sans dérive ni blocage.
 
 ## Construire et jouer
 
@@ -21,7 +27,7 @@ python3 tools/drive.py tests/routes/RMCP01/race.txt
 ```
 
 Trajets : `tests/routes/RMCP01/licence.txt` (console neuve → licence ; `--nand DIR` garde le stockage), `race.txt` (licence →
-course sur le Circuit Luigi), `race-2p.txt` (écran partagé), `battle.txt` (bataille entière),
+course sur le Circuit Luigi), `race-2p.txt` et `race-4p.txt` (écran partagé), `battle.txt` (bataille entière),
 `race-finish.txt` (course menée
 jusqu'à l'arrivée, ~6 min), `grand-prix.txt` (quatre circuits, classement final et sauvegarde, ~20 min). Stockage prêt : `~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence`.
 

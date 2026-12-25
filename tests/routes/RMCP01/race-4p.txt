@@ -1,0 +1,75 @@
+# Four players on GameCube controllers, split screen: from a licence to the race.
+game RMCP01
+card ~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence
+p2 wait 1
+p3 wait 1
+p4 wait 1
+wait 1800
+press a
+wait 300
+press a
+wait 400
+# Multiplayer, 4 players.
+stick 100 0 8
+wait 60
+stick 100 0 8
+wait 60
+stick 100 0 8
+wait 60
+capture menu
+press a
+wait 300
+# Each port has its own queue: a capture first, so that all four start from there.
+capture register
+p2 press a
+p3 wait 120
+p3 press a
+p4 wait 240
+p4 press a
+wait 500
+capture controllers
+press a
+wait 300
+# VS Race, Solo Race.
+press a
+wait 300
+press a
+wait 300
+capture characters
+press a
+p2 wait 60
+p2 press a
+p3 wait 120
+p3 press a
+p4 wait 180
+p4 press a
+wait 400
+capture vehicles
+press a
+p2 wait 60
+p2 press a
+p3 wait 120
+p3 press a
+p4 wait 180
+p4 press a
+wait 400
+capture drift
+press a
+p2 wait 60
+p2 press a
+p3 wait 120
+p3 press a
+p4 wait 180
+p4 press a
+wait 400
+# Cup, course, OK.
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+capture before-race
+press a
+wait 1700
+capture race

@@ -12,12 +12,25 @@ static shell::Page page;
 static NSWindow* window;
 static WKWebView* web;
 
+// A window without a frame refuses the keyboard unless told otherwise.
+@interface Window : NSWindow
+@end
+@implementation Window
+- (BOOL)canBecomeKeyWindow {
+  return YES;
+}
+@end
+
 @interface Host : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKURLSchemeHandler>
 @end
 
 @implementation Host
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app {
   return YES;
+}
+
+- (void)applicationDidChangeScreenParameters:(NSNotification*)note {  // a TV is plugged in, or off
+  if (window.styleMask == NSWindowStyleMaskBorderless) [window setFrame:window.screen.frame display:YES];
 }
 
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message {
@@ -61,16 +74,16 @@ void shell::run(const Page& the_page, bool fullscreen) {
   setup.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;  // the music does not wait for a click
   [setup setURLSchemeHandler:host forURLScheme:@"mako"];
   [setup.userContentController addScriptMessageHandler:host name:@"mako"];
-  window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 800)
-                                       styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
-                                                 NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
-                                         backing:NSBackingStoreBuffered
-                                           defer:NO];
+  window = [[Window alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 800)
+                                     styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
+                                               NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
+                                       backing:NSBackingStoreBuffered
+                                         defer:NO];
   window.title = @"Mako";
   window.titleVisibility = NSWindowTitleHidden;
   window.titlebarAppearsTransparent = YES;
   window.contentMinSize = NSMakeSize(800, 500);
-  window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+  window.collectionBehavior = NSWindowCollectionBehaviorFullScreenNone;
   window.releasedWhenClosed = NO;
   web = [[WKWebView alloc] initWithFrame:window.contentView.bounds configuration:setup];
   window.contentView = web;
@@ -107,8 +120,18 @@ shell::Screen shell::screen() {
   return {int([NSScreen.screens indexOfObject:on]), int(r.origin.x), int(top), int(r.size.width), int(r.size.height)};
 }
 
+// Not macOS's own full screen: it is a space apart, and Dolphin's fails while macOS leaves that space.
 void shell::set_fullscreen(bool on) {
-  if (bool(window.styleMask & NSWindowStyleMaskFullScreen) != on) [window toggleFullScreen:nil];
+  static const NSWindowStyleMask framed = window.styleMask;
+  static NSRect before;
+  if ((window.styleMask == NSWindowStyleMaskBorderless) == on) return;
+  if (on) before = window.frame;
+  window.styleMask = on ? NSWindowStyleMaskBorderless : framed;
+  NSApp.presentationOptions =
+      on ? NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar : NSApplicationPresentationDefault;
+  window.hasShadow = !on;  // it draws a thin line around
+  [window setFrame:on ? window.screen.frame : before display:YES];
+  [window makeFirstResponder:web];
 }
 
 static int64_t in_front;

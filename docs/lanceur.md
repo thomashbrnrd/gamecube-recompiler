@@ -54,6 +54,8 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
 - **Menu HOME** : bouton PS / Xbox, ou les deux petits boutons du milieu (Create + Options), ou L1 + R1 + Start, tenus une seconde. Mako passe devant, puis fige
   le jeu (`shell::freeze` : SIGSTOP, `NtSuspendProcess`). « Continue » attend que le bouton soit relâché, sinon le jeu le prendrait pour lui. « Quit Game » le réveille et
   lui demande de se fermer (SIGTERM, WM_CLOSE) ; ⌘Q au clavier. macOS se sert aussi du bouton PS (« Game Overlay »).
+- **Plein écran de Mako sur Mac** : une fenêtre sans cadre qui couvre l'écran, pas le plein écran de macOS (un bureau à part). Sinon Dolphin s'ouvre en fenêtre :
+  macOS quitte ce bureau au moment où Dolphin veut passer en plein écran, et l'oublie. La 0.2.0 a ce défaut.
 - **Dolphin reste une app à part** (question de l'utilisateur, 2026-12-25) : l'intégrer mettrait Mako sous GPL et nous ferait livrer et suivre notre propre Dolphin.
 
 ## Versions (macOS et Windows, 2026-12-25)

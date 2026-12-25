@@ -18,11 +18,17 @@ struct Box {
   double x, y, width, height;
 };  // from 0 to 1, y down
 
+struct Screen {
+  int index;                // among the system's
+  int x, y, width, height;  // among all screens; y down, from the top of the first one
+};
+
 void run(const Page& page, bool fullscreen);  // until the player quits
 void quit();
 void script(const std::string& code);      // runs it in the page
 void on_main(std::function<void()> work);  // the only one to call from another thread
 void set_fullscreen(bool on);
+Screen screen();                                                         // the one the launcher is on
 void bring_to_front(int64_t process);                                    // 0: the launcher
 std::string dolphin();                                                   // its executable; empty if it is not installed
 std::filesystem::path dolphin_data();                                    // the folder with its saves and settings

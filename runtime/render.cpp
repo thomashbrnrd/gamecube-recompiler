@@ -563,6 +563,10 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& option
   config.windowWidth = options.width ? options.width : 1280;
   config.windowHeight = options.height ? options.height : options.widescreen ? 720 : 960;
   config.startFullscreen = options.settings.fullscreen;
+  SDL_Point there;  // a point of the screen to open on, given by the launcher
+  if (const char* screen = std::getenv("PPC_SCREEN"); screen && std::sscanf(screen, "%d,%d", &there.x, &there.y) == 2 &&
+                                                       SDL_InitSubSystem(SDL_INIT_VIDEO))
+    config.windowPosX = config.windowPosY = SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetDisplayForPoint(&there));
   config.logCallback = log_callback;
   config.logLevel = std::getenv("PPC_AURORA_DEBUG") ? LOG_DEBUG : LOG_WARNING;
   config.gxProcessingMode = GX_PROCESSING_DRAIN;

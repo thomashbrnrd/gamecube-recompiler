@@ -188,16 +188,12 @@ static void add_folder() {
 // ---- Controllers, in the order of the players. The page reads them in the menu; behind a game it no longer can, so the way back
 // is watched here.
 
-static std::vector<SDL_Gamepad*> pads;  // null: the keyboard, there without a controller or when it joined
-static int joined = -1;                 // while the players choose their order: how many have pressed a button
+static std::vector<SDL_Gamepad*> pads;
+static int joined = -1;  // while the players choose their order: how many have pressed a button
 
 static void send_controllers() {
   std::string list;
   for (SDL_Gamepad* pad : pads) {
-    if (!pad) {
-      list += "{name:'Keyboard',keyboard:true},";
-      continue;
-    }
     int battery = -1;
     if (SDL_GetGamepadPowerInfo(pad, &battery) <= SDL_POWERSTATE_UNKNOWN) battery = -1;
     list += "{name:" + json(SDL_GetGamepadName(pad) ?: "Controller") + ",battery:" + std::to_string(battery) + "},";
@@ -216,26 +212,19 @@ static void join(int by) {
 }
 
 static void number_players() {
-  const bool keyboard = std::count(pads.begin(), pads.end(), nullptr);
-  if (joined >= 4 || (keyboard && joined >= int(pads.size()))) joined = -1;
-  if (pads.empty() && joined < 0) pads.push_back(nullptr);
-  for (size_t i = 0; i < pads.size(); ++i)
-    if (pads[i]) SDL_SetGamepadPlayerIndex(pads[i], int(i));  // the lights on the controller
+  if (joined >= std::min(4, int(pads.size()))) joined = -1;
+  for (size_t i = 0; i < pads.size(); ++i) SDL_SetGamepadPlayerIndex(pads[i], int(i));  // the lights on the controller
   send_controllers();
 }
 
 static std::vector<Player> players() {
   std::vector<Player> list;
   for (SDL_Gamepad* pad : pads) {
-    if (!pad) {
-      list.push_back({.keyboard = true});
-      continue;
-    }
     char guid[33];
     SDL_GUIDToString(SDL_GetGamepadGUIDForID(SDL_GetGamepadID(pad)), guid, sizeof guid);
     const std::string name = SDL_GetGamepadName(pad) ?: "";
     const auto before = std::count_if(pads.begin(), pads.end(), [&](SDL_Gamepad* other) {
-      return other && SDL_GetGamepadID(other) < SDL_GetGamepadID(pad) && name == (SDL_GetGamepadName(other) ?: "");
+      return SDL_GetGamepadID(other) < SDL_GetGamepadID(pad) && name == (SDL_GetGamepadName(other) ?: "");
     });
     list.push_back({name, guid, SDL_GetGamepadSerial(pad) ?: "", SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad), int(before)});
   }
@@ -259,11 +248,11 @@ static std::vector<std::string> command(const std::string& id, const Game& game)
   }
   const std::string dolphin = shell::dolphin();
   if (dolphin.empty()) return {};
-  // The player's own Dolphin, with its saves and settings, but for these and the controllers.
-  // It opens on the screen where its window was last: no option changes that.
+  // The player's own Dolphin, with its saves and settings, but for these, the controllers and the screen.
   std::vector<std::string> words = {dolphin, "-b"};
-  for (const auto& word : set_dolphin_players(data / "Dolphin", shell::dolphin_data(), players())) words.push_back(word);
+  for (const auto& word : prepare_dolphin(data / "Dolphin", shell::dolphin_data(), players(), shell::screen())) words.push_back(word);
   for (const char* setting : {"Dolphin.Display.Fullscreen=True", "Dolphin.Interface.ConfirmStop=False", "Graphics.Settings.ShowFPS=False",
+                              "Graphics.Settings.InternalResolution=0",   // as sharp as the screen
                               "Dolphin.Analytics.PermissionAsked=True"})  // no question before a first game, and nothing sent
     words.insert(words.end(), {"-C", setting});
   words.insert(words.end(), {"-e", game.disc.string()});
@@ -282,6 +271,9 @@ static void play(const std::string& id) {
   SDL_SetPointerProperty(how, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, arguments.data());
   SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_NULL);
   SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+  const shell::Screen screen = shell::screen();
+  const std::string middle = std::to_string(screen.x + screen.width / 2) + "," + std::to_string(screen.y + screen.height / 2);
+  SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "PPC_SCREEN", middle.c_str(), true);  // read by our games
   process = SDL_CreateProcessWithProperties(how);
   SDL_DestroyProperties(how);
   if (!process) return send("problem:" + json(std::string("The game could not start: ") + SDL_GetError()));
@@ -309,7 +301,7 @@ static void watch_game() {
 }
 
 static bool asks_for_menu(SDL_Gamepad* pad) {
-  const auto down = [&](SDL_GamepadButton button) { return pad && SDL_GetGamepadButton(pad, button); };
+  const auto down = [&](SDL_GamepadButton button) { return SDL_GetGamepadButton(pad, button); };
   return down(SDL_GAMEPAD_BUTTON_START) &&
          (down(SDL_GAMEPAD_BUTTON_BACK) || (down(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) && down(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)));
 }
@@ -317,20 +309,18 @@ static bool asks_for_menu(SDL_Gamepad* pad) {
 static double tick() {
   for (SDL_Event event; SDL_PollEvent(&event);) {
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
-      if (joined < 0 && pads.size() == 1 && !pads[0]) pads.clear();  // the keyboard was only there for want of a controller
       if (SDL_Gamepad* pad = SDL_OpenGamepad(event.gdevice.which)) pads.push_back(pad);
     } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
       std::erase_if(pads, [&](SDL_Gamepad* pad) {
-        const bool gone = pad && SDL_GetGamepadID(pad) == event.gdevice.which;
+        const bool gone = SDL_GetGamepadID(pad) == event.gdevice.which;
         if (gone) SDL_CloseGamepad(pad);
         return gone;
       });
       if (joined > 0) joined = 0;  // whoever left may have been counted
     } else {
       if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN || process) continue;
-      int by = int(
-          std::find_if(pads.begin(), pads.end(), [&](SDL_Gamepad* pad) { return pad && SDL_GetGamepadID(pad) == event.gbutton.which; }) -
-          pads.begin());
+      int by = int(std::find_if(pads.begin(), pads.end(), [&](SDL_Gamepad* pad) { return SDL_GetGamepadID(pad) == event.gbutton.which; }) -
+                   pads.begin());
       if (by == int(pads.size())) continue;
       if (joined < 0) {
         send("pressed:" + std::to_string(by));
@@ -366,12 +356,6 @@ static void on_message(const std::string& message) {
     SDL_PumpEvents();
     SDL_FlushEvent(SDL_EVENT_GAMEPAD_BUTTON_DOWN);  // the press that asked for it is not player 1's
     joined = rest == "start" ? 0 : -1;
-    if (joined == 0) std::erase(pads, nullptr);
-    number_players();
-  } else if (word == "key" && joined >= 0) {
-    auto keyboard = std::find(pads.begin(), pads.end(), nullptr);
-    if (keyboard == pads.end()) keyboard = pads.insert(keyboard, nullptr);
-    join(int(keyboard - pads.begin()));
     number_players();
   } else if (word == "reload")
     reload();

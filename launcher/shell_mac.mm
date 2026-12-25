@@ -100,6 +100,13 @@ void shell::on_main(std::function<void()> work) {
   });
 }
 
+shell::Screen shell::screen() {
+  NSScreen* on = window.screen ?: NSScreen.mainScreen;
+  const NSRect r = on.frame;
+  const double top = NSMaxY(NSScreen.screens.firstObject.frame) - NSMaxY(r);
+  return {int([NSScreen.screens indexOfObject:on]), int(r.origin.x), int(top), int(r.size.width), int(r.size.height)};
+}
+
 void shell::set_fullscreen(bool on) {
   if (bool(window.styleMask & NSWindowStyleMaskFullScreen) != on) [window toggleFullScreen:nil];
 }

@@ -287,7 +287,6 @@ function drawControllers() {
     const pad = choosing && i >= joined ? null : controllers[i];
     const waited = choosing && i === joined;
     const icon = $('#controllers-button svg').cloneNode(true);
-    if (pad?.keyboard) icon.firstElementChild.setAttribute('href', '#keys');
     const battery = pad?.battery >= 0 ? `Battery ${pad.battery} %` : '';
     return element(
       'div',
@@ -298,22 +297,20 @@ function drawControllers() {
       element('span', { textContent: battery }),
     );
   };
-  const keyboard = controllers.some(pad => pad.keyboard);
-  const hint = keyboard ? 'Keyboard: arrows to move, Space is A, S D F are B X Y, E and R are L and R, T is Z, Enter is Start.' : '';
   show(
     '#controllers',
     element('h1', { textContent: 'Controllers' }),
     element('div', { className: 'players' }, ...[0, 1, 2, 3].map(card)),
     element('p', {
       textContent: choosing
-        ? `Player ${joined + 1}, press any button on your controller, or any key.${joined ? ' Everyone is here? Player 1, press again.' : ''}`
-        : hint || 'Press L or R to see which controller is which.',
+        ? `Player ${joined + 1}, press any button on your controller.${joined ? ' Everyone is here? Player 1, press again.' : ''}`
+        : 'Press L or R to see which controller is which.',
     }),
     ...(choosing
       ? [choice('Done', () => host('order', 'stop'))]
       : [
           choice('Back to Menu', () => hide('#controllers')),
-          ...(controllers.some(pad => !pad.keyboard) ? [choice('Choose Players', () => host('order', 'start'))] : []),
+          ...(controllers.length > 1 ? [choice('Choose Players', () => host('order', 'start'))] : []),
         ]),
   );
 }
@@ -336,7 +333,7 @@ function receive(news) {
     if (news.joined !== state.joined && !$('#controllers').hidden) play('select');
     state.controllers = news.controllers;
     state.joined = news.joined ?? -1;
-    $('#controllers-button b').textContent = state.controllers.filter(pad => !pad.keyboard).length;
+    $('#controllers-button b').textContent = state.controllers.length;
     if (!$('#controllers').hidden) drawControllers();
   }
   if (news.pressed !== undefined && !$('#controllers').hidden) {
@@ -431,13 +428,7 @@ function perform(action) {
 
 const keys = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'confirm', ' ': 'confirm', Escape: 'back' };
 addEventListener('keydown', event => {
-  if (event.metaKey || event.ctrlKey) return;
-  if (state.joined >= 0 && event.key !== 'Escape') {
-    event.preventDefault();
-    if (!event.repeat) host('key');
-    return;
-  }
-  if (!(event.key in keys)) return;
+  if (event.metaKey || event.ctrlKey || !(event.key in keys)) return;
   event.preventDefault();
   if (!event.repeat || !['confirm', 'back'].includes(keys[event.key])) act(keys[event.key]);
 });

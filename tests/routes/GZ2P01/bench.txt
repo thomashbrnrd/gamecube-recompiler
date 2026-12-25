@@ -1,6 +1,7 @@
 # Benchmark and screens compared with Dolphin, from a new card: the save menus, then the opening scene, on its first lines.
 wait 900
 capture warning
+wait 180
 press a
 wait 1500
 press a
@@ -16,14 +17,17 @@ wait 200
 stick -100 0 8
 wait 40
 capture create-file
+wait 180
 press a
 wait 400
 press a
 wait 200
 capture quest-logs
+wait 180
 press a
 wait 200
 capture name
+wait 180
 press start
 wait 200
 press a
@@ -33,6 +37,7 @@ wait 200
 press a
 wait 200
 capture settings
+wait 180
 press start
 wait 200
 press a

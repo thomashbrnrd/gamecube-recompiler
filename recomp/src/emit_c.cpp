@@ -293,7 +293,10 @@ class FunctionEmitter {
   RegSet valid_ = 0, dirty_ = 0, single_ = 0;
 };
 
+// An unchanged file keeps its date, and is not compiled again.
 bool write_file(const std::filesystem::path& path, const std::string& text, std::string* error) {
+  std::ifstream old(path, std::ios::binary);
+  if (old && std::string(std::istreambuf_iterator<char>(old), {}) == text) return true;
   std::ofstream out(path, std::ios::binary);
   out << text;
   if (!out) {
@@ -309,8 +312,9 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
   namespace fs = std::filesystem;
   std::error_code ec;
   fs::create_directories(dir, ec);
+  std::set<std::string> old;  // left by the previous translation
   for (const auto& entry : fs::directory_iterator(dir, ec))
-    if (entry.path().extension() == ".c") fs::remove(entry.path(), ec);
+    if (entry.path().extension() == ".c") old.insert(entry.path().filename());
 
   const char* header = "#include \"ppc_sem.h\"\n#include \"ppc_runtime.h\"\n#include \"funcs.h\"\n\n";
   std::string funcs = "#pragma once\n#include \"ppc_state.h\"\n\n";
@@ -322,6 +326,7 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
     char name[32];
     std::snprintf(name, sizeof name, "gen_%04zu.c", stats->files++);
     in_chunk = 0;
+    old.erase(name);
     const bool ok = write_file(fs::path(dir) / name, header + chunk, error);
     chunk.clear();
     return ok;
@@ -343,7 +348,10 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
   put(table, "const PPCContextFunctions ppc_gen_contexts = {0x%08Xu, 0x%08Xu, 0x%08Xu, 0x%08Xu};\n", an.os.save_context,
       an.os.load_context, an.os.save_jump, an.os.load_jump);
   put(table, "const uint32_t ppc_gen_entry = 0x%08Xu;\n", dol.entry);
-  return write_file(fs::path(dir) / "funcs.h", funcs, error) && write_file(fs::path(dir) / "table.c", table, error);
+  old.erase("table.c");
+  for (const auto& name : old) fs::remove(fs::path(dir) / name, ec);
+  return write_file(fs::path(dir) / "funcs.h", funcs, error) && write_file(fs::path(dir) / "table.c", table, error) &&
+         write_file(fs::path(dir) / "recompiler.txt", RECOMPILER_VERSION "\n", error);
 }
 
 }  // namespace ppc

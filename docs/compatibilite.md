@@ -9,7 +9,7 @@ relue image par image. « Jusqu'où » dit ce qui a été vu, pas ce qui est gar
 | Mario Kart: Double Dash!! | `GM4P01` | jouable (course complète, 2 joueurs) | validé à l'écoute | — |
 | Mario Kart Wii (Wii) | `RMCP01` | jouable à la manette GameCube (Grand Prix complet, bataille, 2 et 4 joueurs) | mesuré | traînées sur la carte ; `docs/RMCP01.md` |
 | Mario Power Tennis | `GOME01` | un match se joue | mesuré | **lignes du court en partie absentes** (visibles dans Dolphin) ; ombre mouchetée, à comparer |
-| Astérix & Obélix XXL | `GAGP70` | en jeu : premier niveau, personnage à l'écran | mesuré | compresseur audio non fait |
+| Astérix & Obélix XXL | `GAGP70` | en jeu : premier niveau, personnage à l'écran | mesuré | compresseur audio non fait ; **se fige parfois au lancement d'une partie** (1 fois sur 3) : le jeu attend un jeton du GPU (`0xCC00100E`, boucle en `80230550`) alors que plus aucun signal n'est en route |
 | Gauntlet: Dark Legacy | `GUNP5D` | en jeu : la tour, premier dialogue ; menus identiques à Dolphin | non vérifié | — |
 | Mario Party 6 | `GP6P01` | en jeu : une partie commence, premier plateau | non vérifié | 131 modules `.rel` dans l'interpréteur |
 | Super Mario Strikers | `G4QE01` | en jeu : un match | non vérifié | terrain noir pendant les premières secondes, à comparer avec Dolphin |
@@ -63,7 +63,7 @@ part des pixels semblables (écart d'au plus 16 sur 255 par couleur, en 640×480
 côté : les pixels qui changent de l'une à l'autre sont animés et ne sont pas notés ; la part fixe de l'écran est donnée à côté de la note. Il écrit aussi notre image, celle de Dolphin et leur différence dans `build/compare/<ID>/` :
 **les regarder avant de croire une note**. `--again` recalcule sans rejouer ; `--save` met à jour la page.
 
-Pièges : un jeu dont la traduction est plus vieille que le recompilateur peut ne plus démarrer (`python3 tools/rebuild.py` les refait tous) ; éviter les
+Pièges : un jeu dont la traduction est plus vieille que le recompilateur peut ne plus démarrer (la construction le refuse maintenant ; `python3 tools/rebuild.py` les refait tous) ; éviter les
 scènes tirées au hasard (l'adversaire du mode Classique de Melee) ; les deux chargent à leur rythme, donc capturer des écrans qui attendent le joueur ; une animation lente
 (compte à rebours, chronomètre) peut échapper au tri et faire baisser la note sans être un défaut ; une part fixe faible rend la note peu parlante. L'écran « Start » de
 Fire Emblem a été retiré : Dolphin était resté sur le menu précédent (9,9 %, sans rapport avec le rendu).

@@ -18,9 +18,9 @@ personnage et du décor, combat contre l'ordinateur. Essayé par script seulemen
   liens vers d'autres modules, inconnus d'avance, passent par l'interpréteur. Restent interprétés : les six autres, les décors et les personnages, dont
   l'adresse change.
 - 41 449 fonctions, dont 14 724 dans le DOL, 99,83 % couverts. Noms des fonctions : `doldecomp/brawl`, `config/RSBE01_02`.
-- **Touches** : écran « Controls » du jeu : A = attaque, B = coup spécial, X et Y = saut, Z = saisie, L et R = bouclier. B est à gauche de A sur la
-  manette GameCube : pour Melee et Brawl, sur manette PlayStation, carré donne B et rond X (`runtime/render.cpp`). Ailleurs, rond reste B, comme
-  le montrent les icônes de Fire Emblem. Un joueur 2 piloté par le tube n'arrive pas encore à rejoindre l'écran des personnages.
+- **Touches** : écran « Controls » du jeu : A = attaque, B = coup spécial, X et Y = saut, Z = saisie, L et R = bouclier. Sur
+  manette PlayStation, rond = B et carré = X, comme dans tous les jeux : l'exception essayée ici (carré = B) a été retirée le jour même, car elle inversait
+  aussi le retour dans les menus. Un joueur 2 piloté par le tube n'arrive pas encore à rejoindre l'écran des personnages.
 - **Partie de l'utilisateur** (2026-12-25, 10,6 min) : « très jouable », aucun plantage, 99 % des images en moins de 18,0 ms.
   Relue avec le build suivant, les quatre pauses d'environ 0,5 s (images 30900, 31445, 32526, 37017) n'existent plus aux trois premières (la
   relecture s'arrête avant la dernière) : elles ne viennent pas d'un calcul du jeu. Cause non trouvée. Les pauses de 60 à 200 ms, elles, reviennent aux mêmes images.

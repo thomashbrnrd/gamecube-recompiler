@@ -16,7 +16,7 @@ from games import GAMES, ROOT, discs, save_result
 
 SOURCES = [p for d in ("ppc", "recomp/src", "runtime") for p in sorted((ROOT / d).iterdir())
            if p.suffix in (".c", ".cpp", ".h", ".hpp", ".mm")]
-KINDS = {"glyphs.cpp": "button icons", "render.cpp": "button layout"}
+KINDS = {"glyphs.cpp": "button icons"}
 RECOMPILER = ROOT / "build/cmake/recomp/ppcrecomp"
 
 

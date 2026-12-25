@@ -397,8 +397,8 @@ correctement. Notes, commandes de construction, pièges et défauts connus : **`
 build `build/cmake-rmc`, code généré dans `build/gen-rmc` avec `--module` (le jeu est surtout dans un `.rel`).
 
 ## Super Smash Bros. Brawl (RSBE01, USA Rev 2), commencé le 2026-12-25
-**Un combat se joue** à la manette GameCube, à 60 images/s ; module principal compilé, décors et personnages encore interprétés (37 M d'instructions par image en combat contre 30 M pour Dolphin) : **`docs/RSBE01.md`**. Carré = B et rond = X
-pour Melee et Brawl sur manette PlayStation. Jeu en ligne, voies
+**Un combat se joue** à la manette GameCube, à 60 images/s ; module principal compilé, décors et personnages encore interprétés (30,7 M d'instructions par image en combat, à égalité avec Dolphin ; derrière sans limite de vitesse) : **`docs/RSBE01.md`**. Sur manette PlayStation, rond = B et carré = X
+dans **tous** les jeux (décidé avec l'utilisateur le 2026-12-25 : pas d'exception pour Smash Bros.). Jeu en ligne, voies
 étudiées : `docs/wii.md`. Dépôts dont s'inspirer, et ce que leurs licences permettent : `docs/references.md`.
 
 ## Fire Emblem: Radiant Dawn (RFEP01), commencé le 2026-12-25
@@ -419,7 +419,9 @@ erreur instructive, et ranger ses captures hors dépôt (dossier indiqué là).
   `build/cmake/recomp/ppcrecomp emit build/GFEP01.dol build/gen`, puis
   `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DPPC_GEN_DIR=$PWD/build/gen -DAURORA_DIR=$HOME/dev/_ext/aurora`
   et `cmake --build build/cmake` (Aurora `f77492f`, cloné hors du dépôt).
-- Après un changement du recompilateur : `python3 tools/rebuild.py [ID …]` retraduit et reconstruit les jeux.
+- Après un changement du recompilateur : `python3 tools/rebuild.py [ID …]` retraduit et reconstruit les jeux (tous : ~8 min ; l'inchangé n'est pas recompilé). Chaque
+  traduction garde la version du recompilateur (`recompiler.txt`, empreinte de ses sources, calculée par CMake) : `--check` liste les jeux à refaire, et un jeu traduit
+  par une autre version refuse de se construire.
 - Jouer : `build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc "<iso>" --render` (DualSense : ✕ = A).
 - **Sessions de jeu enregistrées** : `python3 tools/play_session.py <ID>` ouvre le jeu pour l'utilisateur et garde tout ce qu'il
   faut pour rejouer sa partie à l'identique (`~/Library/Application Support/ppcrecomp/<ID>/sessions/<date>/`, hors dépôt), avec

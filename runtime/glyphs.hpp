@@ -2,13 +2,10 @@
 
 #include <cstdint>
 
-#include <SDL3/SDL_gamepad.h>
 #include <dolphin/gx.h>  // GXTexObj, used by aurora/texture.hpp
 #include <aurora/texture.hpp>
 #include <string>
 #include <vector>
-
-bool is_playstation(SDL_GamepadType type);
 
 // Button prompts that follow the connected controller. By default the game's own icons are shown; while a
 // PlayStation controller is connected, the controller icons (face buttons, shoulders, sticks, D-pad) are redrawn

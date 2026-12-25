@@ -168,6 +168,11 @@ Mesures successives sur la même scène (5 s, passages uniques, image vérifiée
 - **Sans effet, retiré** : sauter les chargements XF indexés redondants (un tiers d'entre eux) ; 36,4 contre 36,2 M.
 - **Profil périmé** : refait sous le même nom, il ne relançait aucune compilation. Le build dépend maintenant de son contenu (`CMakeLists.txt`).
 
+### Où en sont les autres jeux (2026-12-25, un passage chacun, sans profil de jeu)
+Instructions par image, nous / Dolphin : Mario Tennis 119 / 45 (le plus gros retard), Twilight Princess 93 / 65, Strikers 40 / 34, Melee 32 / 25, Four Swords 44 / 44.
+Premier essai peu coûteux : leur enregistrer un profil (`tools/record_profile.py`). Écartés : Gauntlet et Mario Party (Dolphin n'y va pas à la même cadence que nous),
+Astérix (passage de Dolphin perturbé).
+
 ## Pistes, par gain attendu
 
 | # | Piste | Gain attendu | Coût | Quand |

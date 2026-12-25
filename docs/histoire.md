@@ -54,7 +54,8 @@ Instructions par image (en millions), même scène des deux côtés ; Dolphin en
 - **Un dossier de mesures réutilisé** mélangeait d'anciens passages aux nouveaux : un dossier neuf par banc.
 
 - **Des jeux qui ne démarraient plus** : on les recompilait sans les retraduire, avec un moteur dont les règles d'attente avaient changé. Les tests des jeux
-  de référence ne le voyaient pas. `tools/rebuild.py` refait maintenant tous les jeux.
+  de référence ne le voyaient pas. Chaque traduction porte désormais la version du recompilateur, et une traduction périmée est refusée
+  (idée de l'utilisateur).
 - **Des notes d'image trop basses** : quelques pixels de décalage entre les deux cadres suffisaient. Une fois calés, la plupart des jeux passent à 99 %, et les vrais
   défauts ressortent : des lignes absentes du court de Mario Tennis.
 

@@ -25,6 +25,7 @@ void on_main(std::function<void()> work);  // the only one to call from another 
 void set_fullscreen(bool on);
 void bring_to_front(int64_t process);                                    // 0: the launcher
 std::string dolphin();                                                   // its executable; empty if it is not installed
+std::filesystem::path dolphin_data();                                    // the folder with its saves and settings
 std::vector<Box> writing(const std::filesystem::path& cover, Box part);  // where letters are; none if the system cannot tell
 
 }  // namespace shell

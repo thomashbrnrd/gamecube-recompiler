@@ -8,7 +8,7 @@ const host = (...words) => (app ? app.postMessage(words.join(' ')) : demo(...wor
 const columns = 4,
   rows = 3,
   perPage = columns * rows;
-const state = { games: null, settings: {}, controllers: [], page: 0, playing: null };
+const state = { games: null, settings: {}, controllers: [], joined: -1, page: 0, playing: null };
 
 function element(tag, properties = {}, ...children) {
   const made = Object.assign(document.createElement(tag), properties);
@@ -281,25 +281,40 @@ function drawSettings() {
 }
 
 function drawControllers() {
+  const { controllers, joined } = state; // joined: how many players have pressed a button, or -1 out of the choice
+  const choosing = joined >= 0;
   const card = i => {
-    const pad = state.controllers[i];
+    const pad = choosing && i >= joined ? null : controllers[i];
+    const waited = choosing && i === joined;
     const icon = $('#controllers-button svg').cloneNode(true);
+    if (pad?.keyboard) icon.firstElementChild.setAttribute('href', '#keys');
     const battery = pad?.battery >= 0 ? `Battery ${pad.battery} %` : '';
     return element(
       'div',
-      { className: pad ? 'player' : 'player absent' },
+      { className: `player ${pad ? '' : 'absent'} ${waited ? 'waited' : ''}` },
       element('b', { textContent: `P${i + 1}` }),
       icon,
-      element('span', { textContent: pad?.name ?? 'No controller' }),
+      element('span', { textContent: pad?.name ?? (waited ? 'Press any button' : 'No controller') }),
       element('span', { textContent: battery }),
     );
   };
+  const keyboard = controllers.some(pad => pad.keyboard);
+  const hint = keyboard ? 'Keyboard: arrows to move, Space is A, S D F are B X Y, E and R are L and R, T is Z, Enter is Start.' : '';
   show(
     '#controllers',
     element('h1', { textContent: 'Controllers' }),
     element('div', { className: 'players' }, ...[0, 1, 2, 3].map(card)),
-    element('p', { textContent: 'Press L or R to see which controller is which.' }),
-    choice('Back to Menu', () => hide('#controllers')),
+    element('p', {
+      textContent: choosing
+        ? `Player ${joined + 1}, press any button on your controller, or any key.${joined ? ' Everyone is here? Player 1, press again.' : ''}`
+        : hint || 'Press L or R to see which controller is which.',
+    }),
+    ...(choosing
+      ? [choice('Done', () => host('order', 'stop'))]
+      : [
+          choice('Back to Menu', () => hide('#controllers')),
+          ...(controllers.some(pad => !pad.keyboard) ? [choice('Choose Players', () => host('order', 'start'))] : []),
+        ]),
   );
 }
 
@@ -318,8 +333,10 @@ function receive(news) {
     applySettings();
   }
   if (news.controllers) {
+    if (news.joined !== state.joined && !$('#controllers').hidden) play('select');
     state.controllers = news.controllers;
-    $('#controllers-button b').textContent = state.controllers.length;
+    state.joined = news.joined ?? -1;
+    $('#controllers-button b').textContent = state.controllers.filter(pad => !pad.keyboard).length;
     if (!$('#controllers').hidden) drawControllers();
   }
   if (news.pressed !== undefined && !$('#controllers').hidden) {
@@ -341,7 +358,9 @@ function receive(news) {
     show(
       '#running',
       element('h1', { textContent: state.playing.title }),
-      element('p', { textContent: 'To come back to the menu, hold both small middle buttons of the controller for a second.' }),
+      element('p', {
+        textContent: 'To come back to the menu, hold both small middle buttons of the controller for a second, or press ⌘Q.',
+      }),
       choice('Quit Game', () => host('stop')),
     );
   } else if (news.playing === null) {
@@ -379,6 +398,7 @@ function perform(action) {
   if (action === 'back') {
     if (front.id === 'game') closeGame();
     else if (front.id === 'menu') focusOn(lastTile);
+    else if (state.joined >= 0) host('order', 'stop');
     else if (front.id !== 'running') hide(`#${front.id}`);
     return;
   }
@@ -411,7 +431,13 @@ function perform(action) {
 
 const keys = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'confirm', ' ': 'confirm', Escape: 'back' };
 addEventListener('keydown', event => {
-  if (event.metaKey || event.ctrlKey || !(event.key in keys)) return;
+  if (event.metaKey || event.ctrlKey) return;
+  if (state.joined >= 0 && event.key !== 'Escape') {
+    event.preventDefault();
+    if (!event.repeat) host('key');
+    return;
+  }
+  if (!(event.key in keys)) return;
   event.preventDefault();
   if (!event.repeat || !['confirm', 'back'].includes(keys[event.key])) act(keys[event.key]);
 });
@@ -444,7 +470,9 @@ function watchControllers(now) {
     return;
   }
   const action = navigator.getGamepads().filter(Boolean).map(heldOn).find(Boolean) ?? null;
-  if (action !== held) {
+  if (state.joined >= 0) {
+    held = action; // these presses say who plays
+  } else if (action !== held) {
     held = action;
     nextRepeat = now + 400;
     if (action) act(action);

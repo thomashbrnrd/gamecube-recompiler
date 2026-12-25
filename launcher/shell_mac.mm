@@ -133,6 +133,10 @@ std::string shell::dolphin() {
   return app ? [app URLByAppendingPathComponent:@"Contents/MacOS/Dolphin"].path.UTF8String : "";
 }
 
+std::filesystem::path shell::dolphin_data() {
+  return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Dolphin"].UTF8String;
+}
+
 std::vector<shell::Box> shell::writing(const std::filesystem::path& cover, Box part) {
   static std::mutex one_at_a_time;  // side by side, Vision's requests wait for each other forever
   std::lock_guard lock(one_at_a_time);

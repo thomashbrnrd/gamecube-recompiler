@@ -367,7 +367,10 @@ section {
   width: 6rem;
   height: 6rem;
 }
-.player.absent > * {
+.player.waited {
+  box-shadow: inset 0 0 0 0.4rem var(--focus);
+}
+.player.absent:not(.waited) > * {
   opacity: 0.35;
 }
 .player:not(.absent) :is(b, svg) {

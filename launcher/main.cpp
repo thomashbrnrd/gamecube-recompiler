@@ -10,27 +10,15 @@
 #include <thread>
 
 #include "disc.h"
+#include "players.h"
 #include "shell.hpp"
+#include "text.h"
 
 namespace fs = std::filesystem;
 
 static fs::path data, resources;
 
 // ---- Messages to the page
-
-static std::string json(const std::string& s) {
-  std::string out = "\"";
-  for (const char c : s) {
-    char code[8];
-    if (c == '"' || c == '\\')
-      out += {'\\', c};
-    else if (uint8_t(c) < 0x20)
-      std::snprintf(code, sizeof code, "\\u%04x", c), out += code;
-    else
-      out += c;
-  }
-  return out + '"';
-}
 
 static void send(const std::string& fields) { shell::script("receive({" + fields + "})"); }
 
@@ -66,11 +54,6 @@ static void send_settings() {
 // ---- Pictures, kept in Art/
 
 static fs::path art(const std::string& name) { return data / "Art" / name; }
-
-static std::string read_file(const fs::path& path) {
-  std::ifstream file(path, std::ios::binary);
-  return {std::istreambuf_iterator<char>(file), {}};
-}
 
 static bool download_png(const std::string& address, const fs::path& to) {
   std::string body;
@@ -202,27 +185,89 @@ static void add_folder() {
       nullptr, nullptr, nullptr, false);
 }
 
+// ---- Controllers, in the order of the players. The page reads them in the menu; behind a game it no longer can, so the way back
+// is watched here.
+
+static std::vector<SDL_Gamepad*> pads;  // null: the keyboard, there without a controller or when it joined
+static int joined = -1;                 // while the players choose their order: how many have pressed a button
+
+static void send_controllers() {
+  std::string list;
+  for (SDL_Gamepad* pad : pads) {
+    if (!pad) {
+      list += "{name:'Keyboard',keyboard:true},";
+      continue;
+    }
+    int battery = -1;
+    if (SDL_GetGamepadPowerInfo(pad, &battery) <= SDL_POWERSTATE_UNKNOWN) battery = -1;
+    list += "{name:" + json(SDL_GetGamepadName(pad) ?: "Controller") + ",battery:" + std::to_string(battery) + "},";
+  }
+  send("controllers:[" + list + "],joined:" + std::to_string(joined));
+}
+
+// Each player presses a button in turn; the first one presses again to leave the others as they are.
+static void join(int by) {
+  if (by >= joined) {
+    std::rotate(pads.begin() + joined, pads.begin() + by, pads.begin() + by + 1);
+    ++joined;
+  } else if (by == 0) {
+    joined = -1;
+  }
+}
+
+static void number_players() {
+  const bool keyboard = std::count(pads.begin(), pads.end(), nullptr);
+  if (joined >= 4 || (keyboard && joined >= int(pads.size()))) joined = -1;
+  if (pads.empty() && joined < 0) pads.push_back(nullptr);
+  for (size_t i = 0; i < pads.size(); ++i)
+    if (pads[i]) SDL_SetGamepadPlayerIndex(pads[i], int(i));  // the lights on the controller
+  send_controllers();
+}
+
+static std::vector<Player> players() {
+  std::vector<Player> list;
+  for (SDL_Gamepad* pad : pads) {
+    if (!pad) {
+      list.push_back({.keyboard = true});
+      continue;
+    }
+    char guid[33];
+    SDL_GUIDToString(SDL_GetGamepadGUIDForID(SDL_GetGamepadID(pad)), guid, sizeof guid);
+    const std::string name = SDL_GetGamepadName(pad) ?: "";
+    const auto before = std::count_if(pads.begin(), pads.end(), [&](SDL_Gamepad* other) {
+      return other && SDL_GetGamepadID(other) < SDL_GetGamepadID(pad) && name == (SDL_GetGamepadName(other) ?: "");
+    });
+    list.push_back({name, guid, SDL_GetGamepadSerial(pad) ?: "", SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad), int(before)});
+  }
+  return list;
+}
+
 // ---- The game that runs: its native build when there is one, Dolphin otherwise. The player is not told which.
 
 static SDL_Process* process;
 static uint64_t stop_asked;
 
+static fs::path native_ports() { return data.parent_path().parent_path() / "ppcrecomp" / "input.json"; }
+
 // Builds are found in Native/<ID>: "game", the executable, and possibly "disc", an image it can read (register_native.py).
 static std::vector<std::string> command(const std::string& id, const Game& game) {
   const fs::path native = data / "Native" / id;
   if (fs::exists(native / "game") && (fs::exists(native / "disc") || game.native_readable)) {
+    set_native_players(native_ports(), players());
     const fs::path disc = fs::exists(native / "disc") ? fs::canonical(native / "disc") : game.disc;
     return {fs::canonical(native / "game").string(), "--disc", disc.string(), "--render", "--fullscreen"};
   }
   const std::string dolphin = shell::dolphin();
   if (dolphin.empty()) return {};
-  // The player's own Dolphin, with its saves and controllers; only these settings change, for this launch.
+  // The player's own Dolphin, with its saves and settings, but for these and the controllers.
   // It opens on the screen where its window was last: no option changes that.
-  return {dolphin, "-b",
-          "-C",    "Dolphin.Display.Fullscreen=True",
-          "-C",    "Dolphin.Interface.ConfirmStop=False",
-          "-C",    "Graphics.Settings.ShowFPS=False",
-          "-e",    game.disc.string()};
+  std::vector<std::string> words = {dolphin, "-b"};
+  for (const auto& word : set_dolphin_players(data / "Dolphin", shell::dolphin_data(), players())) words.push_back(word);
+  for (const char* setting : {"Dolphin.Display.Fullscreen=True", "Dolphin.Interface.ConfirmStop=False", "Graphics.Settings.ShowFPS=False",
+                              "Dolphin.Analytics.PermissionAsked=True"})  // no question before a first game, and nothing sent
+    words.insert(words.end(), {"-C", setting});
+  words.insert(words.end(), {"-e", game.disc.string()});
+  return words;
 }
 
 static void play(const std::string& id) {
@@ -258,26 +303,13 @@ static void watch_game() {
   if (!SDL_WaitProcess(process, false, &code)) return;
   SDL_DestroyProcess(process);
   process = nullptr;
+  set_native_players(native_ports(), {});  // a game started without the launcher takes any controller
   send(code && !stop_asked ? "playing:null,crashed:true" : "playing:null");
   shell::bring_to_front(0);
 }
 
-// ---- Controllers. The page reads them in the menu; behind a game it no longer can, so the way back is watched here.
-
-static std::vector<SDL_Gamepad*> pads;
-
-static void send_controllers() {
-  std::string list;
-  for (SDL_Gamepad* pad : pads) {
-    int battery = -1;
-    if (SDL_GetGamepadPowerInfo(pad, &battery) <= SDL_POWERSTATE_UNKNOWN) battery = -1;  // always so on macOS
-    list += "{name:" + json(SDL_GetGamepadName(pad) ?: "Controller") + ",battery:" + std::to_string(battery) + "},";
-  }
-  send("controllers:[" + list + "]");
-}
-
 static bool asks_for_menu(SDL_Gamepad* pad) {
-  const auto down = [&](SDL_GamepadButton button) { return SDL_GetGamepadButton(pad, button); };
+  const auto down = [&](SDL_GamepadButton button) { return pad && SDL_GetGamepadButton(pad, button); };
   return down(SDL_GAMEPAD_BUTTON_START) &&
          (down(SDL_GAMEPAD_BUTTON_BACK) || (down(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) && down(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)));
 }
@@ -285,22 +317,28 @@ static bool asks_for_menu(SDL_Gamepad* pad) {
 static double tick() {
   for (SDL_Event event; SDL_PollEvent(&event);) {
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
+      if (joined < 0 && pads.size() == 1 && !pads[0]) pads.clear();  // the keyboard was only there for want of a controller
       if (SDL_Gamepad* pad = SDL_OpenGamepad(event.gdevice.which)) pads.push_back(pad);
     } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
       std::erase_if(pads, [&](SDL_Gamepad* pad) {
-        const bool gone = SDL_GetGamepadID(pad) == event.gdevice.which;
+        const bool gone = pad && SDL_GetGamepadID(pad) == event.gdevice.which;
         if (gone) SDL_CloseGamepad(pad);
         return gone;
       });
+      if (joined > 0) joined = 0;  // whoever left may have been counted
     } else {
-      if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !process) {
-        const auto by =
-            std::find_if(pads.begin(), pads.end(), [&](SDL_Gamepad* pad) { return SDL_GetGamepadID(pad) == event.gbutton.which; });
-        send("pressed:" + std::to_string(by - pads.begin()));
+      if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN || process) continue;
+      int by = int(
+          std::find_if(pads.begin(), pads.end(), [&](SDL_Gamepad* pad) { return pad && SDL_GetGamepadID(pad) == event.gbutton.which; }) -
+          pads.begin());
+      if (by == int(pads.size())) continue;
+      if (joined < 0) {
+        send("pressed:" + std::to_string(by));
+        continue;
       }
-      continue;
+      join(by);
     }
-    send_controllers();
+    number_players();
   }
   static uint64_t asked_since;
   const uint64_t now = SDL_GetTicks();
@@ -320,11 +358,22 @@ static void on_message(const std::string& message) {
   const std::string first = rest.substr(0, second), last = second == std::string::npos ? "" : rest.substr(second + 1);
   if (word == "ready") {
     send_settings();
-    send_controllers();
+    number_players();
     reload();
   } else if (word == "controllers")
     send_controllers();
-  else if (word == "reload")
+  else if (word == "order") {
+    SDL_PumpEvents();
+    SDL_FlushEvent(SDL_EVENT_GAMEPAD_BUTTON_DOWN);  // the press that asked for it is not player 1's
+    joined = rest == "start" ? 0 : -1;
+    if (joined == 0) std::erase(pads, nullptr);
+    number_players();
+  } else if (word == "key" && joined >= 0) {
+    auto keyboard = std::find(pads.begin(), pads.end(), nullptr);
+    if (keyboard == pads.end()) keyboard = pads.insert(keyboard, nullptr);
+    join(int(keyboard - pads.begin()));
+    number_players();
+  } else if (word == "reload")
     reload();
   else if (word == "add-folder")
     add_folder();
@@ -354,9 +403,6 @@ static fs::path file_of(const std::string& address) {
 int main(int count, char** arguments) {
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");  // the way back works with the game in front
-#ifdef __APPLE__
-  SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");  // through the system: it leaves the controller free for the game, and takes no screenshots
-#endif
   SDL_Init(SDL_INIT_GAMEPAD);
   curl_global_init(CURL_GLOBAL_DEFAULT);
   char* folder = SDL_GetPrefPath(nullptr, "Mako");
@@ -364,6 +410,7 @@ int main(int count, char** arguments) {
   SDL_free(folder);
   resources = SDL_GetBasePath();
   load_settings();
+  set_native_players(native_ports(), {});                                       // in case the launcher was closed during a game
   const bool windowed = count > 1 && !std::strcmp(arguments[1], "--windowed");  // to work on it
   shell::run({file_of, on_message, tick}, !windowed && settings["fullscreen"] != "Off");
 }

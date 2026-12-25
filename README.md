@@ -1,13 +1,45 @@
-# Recompilation statique GameCube et Wii → macOS
+# Mako : vos jeux GameCube et Wii, comme sur une console
 
-Projet personnel : un recompilateur statique général, qui prend un jeu GameCube ou Wii (PowerPC Gekko / Broadway) et en fait
-un jeu natif jouable sur Mac (Apple Silicon), avec un runtime qui remplace la console (rendu moderne via Aurora, son
-recalculé, manettes via SDL3). But : faire mieux que Dolphin sur les plus gros jeux.
-Page de présentation : <https://thomashbrnrd.github.io/gamecube-recompiler/>.
+**Branchez le Mac à la télé, prenez une manette, choisissez un jeu.** Mako réunit vos jeux GameCube et Wii dans un menu fait pour le canapé :
+tout se fait à la manette, sans fenêtre de réglages ni fichier à modifier.
+
+![Le menu de Mako, ici avec des jeux inventés](docs/images/mako-menu.png)
+
+- **Vos jeux apparaissent tout seuls** : Mako parcourt votre dossier de jeux, puis télécharge jaquettes et logos.
+- **Un bouton pour jouer** : le jeu s'ouvre en plein écran, sur l'écran où est Mako, à la résolution de cet écran.
+- **Un geste pour revenir au menu** : les deux petits boutons du milieu de la manette, tenus une seconde.
+- **Une ambiance de console** : musique et bruitages originaux, mode clair ou sombre.
+
+## Une manette PS5, et c'est parti
+
+La **DualSense de la PS5** marche en Bluetooth, sans rien configurer. Dans Path of Radiance, les icônes du jeu deviennent ✕ ○ □ △ dès qu'elle est branchée.
+Les autres manettes courantes (PS4, 8BitDo…) sont reconnues aussi, sans avoir toutes été essayées.
+
+À plusieurs, « Choose Players » : chacun appuie sur un bouton à son tour, et l'ordre des joueurs 1 à 4 vaut pour tous les jeux.
+
+![L'écran des manettes, avec deux DualSense](docs/images/mako-controllers.png)
+
+## Ce qu'il y a derrière
+
+Mako **traduit** les jeux en programmes natifs pour Mac (Apple Silicon), au lieu de les émuler à chaque partie. Le but : faire mieux que Dolphin sur les
+plus gros jeux. Quand la version native d'un jeu n'est pas prête, Mako le lance avec Dolphin, s'il est installé.
+
 **[Jeu par jeu](https://thomashbrnrd.github.io/gamecube-recompiler/games.html)** : état, conformité de l'image, performances face à Dolphin.
+[Page de présentation](https://thomashbrnrd.github.io/gamecube-recompiler/).
 
-Ce dépôt ne contient et ne contiendra **aucun contenu du jeu**. Il faut fournir son propre dump ; la
-traduction du code se fait sur sa machine.
+**En développement** : pas encore d'app à télécharger, il faut la construire (ci-dessous). Ce dépôt ne contient et ne contiendra **aucun contenu du
+jeu** : il faut fournir son propre dump, et la traduction se fait sur sa machine.
+
+## Lancer Mako
+
+Il faut un Mac Apple Silicon, les outils en ligne de commande de Xcode et Homebrew. Les jeux sont cherchés dans `~/roms`, ou dans les dossiers ajoutés
+depuis les réglages.
+```
+brew install sdl3 zstd
+launcher/build.sh
+open build/launcher/Mako.app
+```
+Fonctionnement et limites : `docs/lanceur.md`.
 
 ## Jeux testés
 
@@ -59,7 +91,7 @@ reste du jeu ne sont pas notés. Les écarts restants sont surtout de fins conto
 
 Détails et méthode : `docs/comparaison.md` ; pistes d'optimisation : `docs/optimisations.md`.
 
-## Utilisation
+## Construire un jeu natif
 ```
 python3 tools/extract_dol.py "/chemin/vers/Fire Emblem - Path of Radiance (Europe) (En,Fr,De,Es,It).iso" --out build
 ```

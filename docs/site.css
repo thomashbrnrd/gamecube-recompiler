@@ -28,16 +28,7 @@ section{padding:72px 0}
 .deep{background:var(--deep)}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:36px;margin-top:30px}
 .steps p{color:var(--soft)}
-.launcher{margin-top:28px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px;min-height:330px;display:flex;flex-direction:column;gap:20px}
-.bar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:15px;color:var(--soft)}
-.shelf{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;flex:1}
-.game{border:0;border-radius:14px;padding:16px;min-height:190px;display:flex;align-items:flex-end;text-align:left;font-weight:600;color:#fff;transition:transform .15s}
-.game:nth-child(1){background:linear-gradient(160deg,#d9623b,#7c2440)}
-.game:nth-child(2){background:linear-gradient(160deg,#2f8f6b,#12405a)}
-.game:nth-child(3){background:linear-gradient(160deg,#6a5bd0,#26235f)}
-.game:nth-child(4){background:none;border:2px dashed var(--line);color:var(--soft)}
-.game:focus{transform:scale(1.04);outline:4px solid var(--accent);outline-offset:3px}
-@media(max-width:640px){.shelf{grid-template-columns:repeat(2,1fr)}.game{min-height:130px}}
+.screen{display:block;width:100%;height:auto;margin:28px 0 12px;border:1px solid var(--line);border-radius:22px}
 .row{display:grid;grid-template-columns:90px 1fr;gap:6px 14px;align-items:center;margin:6px 0;font-variant-numeric:tabular-nums;font-size:16px}
 .fill{background:var(--wave);border-radius:6px;padding:5px 12px;white-space:nowrap}
 .mako .fill{background:var(--accent);color:var(--on);font-weight:600}

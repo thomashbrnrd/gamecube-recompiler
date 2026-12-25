@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mako: your GameCube and Wii discs, native on the Mac</title>
-<meta name="description" content="Mako translates your own GameCube and Wii discs into native Mac programs. Open source, in development.">
+<title>Mako: your GameCube and Wii games, like on a console</title>
+<meta name="description" content="Your GameCube and Wii games in one menu, on your TV, with a PS5 controller. Open source, in development.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b2a3c'/><path d='M7 24C10 13 16 7 25 6c-4 5-4 11-1 18z' fill='%235fe0d0'/></svg>">
 <link rel="stylesheet" href="site.css">
 </head>
@@ -12,8 +12,8 @@
 <div class="hero">
   <header class="wrap"><b>Mako</b><button id="theme" type="button">Light or dark</button></header>
   <div class="wrap">
-    <h1>Your GameCube and Wii discs, native on the Mac</h1>
-    <p class="lead">Mako translates a game from your own disc into a real Mac program. Plug in a controller and play.</p>
+    <h1>Your childhood games, back on the TV</h1>
+    <p class="lead">Plug your Mac into the TV, pick up a PS5 controller, choose a GameCube or Wii game. That is all there is to it.</p>
     <a class="cta" href="https://github.com/thomashbrnrd/gamecube-recompiler">See the code</a>
     <span class="soft">In development: no download yet.</span>
   </div>
@@ -25,31 +25,35 @@
 </div>
 
 <section class="deep"><div class="wrap">
+  <h2>A console menu, on your Mac</h2>
+  <p class="soft">Everything is done with the controller, from the sofa. No settings to go through, no files to edit.</p>
+  <img class="screen" src="images/mako-menu.png" width="1920" height="1200" alt="Mako's menu: a grid of games, with settings, controllers, the time and a quit button below">
+  <p class="soft small">Shown with made-up games. Yours appear with their own covers.</p>
+  <div class="steps">
+    <div><h3>Your games find their place</h3><p>Mako looks through your games folder, then fetches the covers and logos.</p></div>
+    <div><h3>One button to play</h3><p>The game fills the screen Mako is on, as sharp as that screen: 4K on a 4K TV.</p></div>
+    <div><h3>One gesture to come back</h3><p>Hold the two small middle buttons of the controller for a second, and you are in the menu again.</p></div>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Bring your PS5 controller</h2>
+  <p>The DualSense works over Bluetooth, with nothing to set up. In Fire Emblem: Path of Radiance, the game's own button icons even turn into ✕ ○ □ △. Other common controllers are recognised too, though not all have been tried.</p>
+  <p>Friends over? Each player presses a button in turn, and that order, from player 1 to player 4, holds in every game.</p>
+  <img class="screen" src="images/mako-controllers.png" width="1920" height="1200" loading="lazy" alt="The controllers screen: two DualSense controllers, as player 1 and player 2">
+</div></section>
+
+<section class="deep"><div class="wrap">
   <h2>Translated once, instead of emulated every time</h2>
   <p class="soft">An emulator decodes the console's code while you play. Mako does that work ahead of time.</p>
   <div class="steps">
     <div><h3>1. Read your disc</h3><p>You provide a copy of a game you own. Mako finds the program inside, along with its functions.</p></div>
-    <div><h3>2. Translate it</h3><p>Every function becomes native Apple silicon code, on your own machine. The result stays there.</p></div>
+    <div><h3>2. Translate it</h3><p>Every function becomes native Apple silicon code, on your own machine. The result stays there. Until a game is ready, Mako plays it with Dolphin, if you have it.</p></div>
     <div><h3>3. Play</h3><p>Graphics go to Metal, at the resolution you choose. Sound, saves and controllers are handled by Mako.</p></div>
   </div>
 </div></section>
 
 <section><div class="wrap">
-  <h2>Where it is heading: a console, on your Mac</h2>
-  <p class="soft">The launcher is not built yet; this is a sketch of it. Try the arrow keys, or connect a controller and press a button.</p>
-  <div class="launcher">
-    <div class="bar"><span>Your games</span><span id="pad" role="status">No controller connected</span></div>
-    <div class="shelf">
-      <button class="game" type="button">A racing game</button>
-      <button class="game" type="button">A strategy game</button>
-      <button class="game" type="button">A tennis game</button>
-      <button class="game" type="button">Add a disc</button>
-    </div>
-    <div class="bar"><span>Choose with the stick or the D-pad</span><span>Follows your Mac's light or dark mode</span></div>
-  </div>
-</div></section>
-
-<section class="deep"><div class="wrap">
   <h2>Less work for each frame</h2>
   <p class="soft">Millions of processor instructions per frame, against the Dolphin emulator, on an Apple M4. Lower is better.</p>
   <div class="scene"><h3>Fire Emblem: Path of Radiance, on a map</h3>
@@ -61,9 +65,9 @@
   <p class="soft" style="margin-top:24px">Measured on 24 December 2026: same scene, three times the original resolution. It is not a win everywhere: in the Mario Kart race, Dolphin still used less processor time. <a href="https://github.com/thomashbrnrd/gamecube-recompiler/tree/main/docs/benchmarks">All the measurements</a></p>
 </div></section>
 
-<section><div class="wrap">
+<section class="deep"><div class="wrap">
   <h2>What runs today</h2>
-  <p>Eleven games tried so far, on GameCube and Wii. Three are playable, with sound and saves; one more plays a match.</p>
+  <p>Sixteen games tried so far as native programs, on GameCube and Wii. Four are playable, and eight more get into the game.</p>
   <a class="cta" href="games.html">Game by game: how playable, how faithful, how fast</a>
 </div></section>
 
@@ -73,33 +77,13 @@
 </footer>
 
 <script>
-const root = document.documentElement, games = [...document.querySelectorAll('.game')], pad = document.getElementById('pad');
+const root = document.documentElement;
 const saved = localStorage.getItem('theme');
 if (saved) root.dataset.theme = saved;
 document.getElementById('theme').onclick = () => {
   const dark = getComputedStyle(root).colorScheme === 'dark';
   localStorage.setItem('theme', root.dataset.theme = dark ? 'light' : 'dark');
 };
-function move(step) {
-  const at = games.indexOf(document.activeElement);
-  games[at < 0 ? 0 : (at + step + games.length) % games.length].focus();
-}
-document.querySelector('.launcher').addEventListener('keydown', e => {
-  const step = {ArrowRight: 1, ArrowLeft: -1}[e.key];
-  if (step) { e.preventDefault(); move(step); }
-});
-let held = 0;
-function poll() {
-  const p = [...navigator.getGamepads()].find(Boolean);
-  if (!p) { pad.textContent = 'No controller connected'; return; }
-  pad.textContent = p.id.replace(/\s*\(.*/, '') + ' connected';
-  const right = p.axes[0] > .5 || p.buttons[15]?.pressed, left = p.axes[0] < -.5 || p.buttons[14]?.pressed;
-  const now = right ? 1 : left ? -1 : 0;
-  if (now && now !== held) move(now);
-  held = now;
-  requestAnimationFrame(poll);
-}
-addEventListener('gamepadconnected', poll);
 </script>
 </body>
 </html>

@@ -348,6 +348,7 @@ function receive(news) {
     card?.classList.add('pressed');
     setTimeout(() => card?.classList.remove('pressed'), 300);
   }
+  if (news.held !== undefined) state.held = news.held;
   if (news.saved) saving.get(news.saved)?.(news.result);
   if (news.games) {
     state.games = news.games
@@ -449,6 +450,7 @@ addEventListener('mousemove', event => {
 });
 addEventListener('mousedown', event => event.preventDefault()); // the focus never goes to the background
 
+// The app says what is held; a browser reads the controllers itself.
 function heldOn(pad) {
   const down = i => (pad.buttons[i]?.pressed ? 1 : 0); // the standard layout: 0 is the bottom button, 9 is Start
   if (down(0) || down(9)) return 'confirm';
@@ -467,7 +469,7 @@ function watchControllers(now) {
     [held, nextRepeat] = ['confirm', Infinity];
     return;
   }
-  const action = navigator.getGamepads().filter(Boolean).map(heldOn).find(Boolean) ?? null;
+  const action = (app ? state.held : navigator.getGamepads().filter(Boolean).map(heldOn).find(Boolean)) || null;
   if (state.joined >= 0) {
     held = action; // these presses say who plays
   } else if (action !== held) {

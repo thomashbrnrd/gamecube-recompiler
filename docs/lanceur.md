@@ -17,8 +17,11 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
   La page envoie « mot argument », l'app répond par `receive({…})`. Ouverte seule dans un navigateur, la page montre des jeux inventés (`demo`).
 - **But** (utilisateur, 2026-12-25) : le Mac branché à la télé, en soirée ou en voyage, et des amis qui ne sont pas techniciens retrouvent leurs jeux
   d'enfance en quelques clics. Pas de réglage à faire, pas de mot technique. Mako reste dans ce dépôt ; thème ES-DE et dépôt séparé écartés pour l'instant.
-- **Manettes** : dans le menu, la page les lit (Gamepad API). `main.cpp` (SDL3) donne leur liste et guette le retour au menu, car une page cachée par un
-  jeu ne reçoit plus rien.
+- **Manettes** : `main.cpp` (SDL3) les lit, dit à la page ce qui est tenu (`held:`) et guette le retour au menu. Seule dans un navigateur, la page
+  les lit elle-même (Gamepad API).
+- **Lettres Nintendo** (2026-12-25) : une manette dont le bouton du bas est marqué B d'après SDL (Switch Pro, 8BitDo sur « S ») suit ses lettres,
+  A à droite, dans le menu, les jeux natifs (section `controllers` d'`input.json`) et Dolphin (sauf touches réglées par le joueur). Dans son autre
+  mode, la 8BitDo Pro 2 se présente comme une manette PS4 de Sony (`054c:05c4`) : ses lettres paraissent alors inversées, et Mako n'y peut rien.
 - **Joueurs J1 à J4** (`players.cpp`) : l'ordre des branchements, ou celui de « Choose Players » (chacun appuie sur un bouton à son tour ; J1 réappuie pour
   finir avant). Pas de joueur au clavier : essayé puis retiré à la demande de l'utilisateur, chacun a sa manette.
   - Natif : Mako écrit la section `ports` de `ppcrecomp/input.json` (fichier d'Aurora) avant le jeu, et remet « auto » partout après.

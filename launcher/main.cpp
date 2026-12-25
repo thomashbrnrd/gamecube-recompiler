@@ -197,6 +197,33 @@ static void add_folder() {
 static std::vector<SDL_Gamepad*> pads;
 static int joined = -1;  // while the players choose their order: how many have pressed a button
 
+static bool has_nintendo_letters(SDL_Gamepad* pad) {
+  return SDL_GetGamepadButtonLabel(pad, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B;
+}
+
+// What a controller asks of the menu. Read here and not in the page, so that buttons are the same as in the games.
+static std::string held_on(SDL_Gamepad* pad) {
+  const auto down = [&](SDL_GamepadButton button) { return SDL_GetGamepadButton(pad, button); };
+  const bool letters = has_nintendo_letters(pad);
+  if (down(letters ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH) || down(SDL_GAMEPAD_BUTTON_START)) return "confirm";
+  if (down(letters ? SDL_GAMEPAD_BUTTON_SOUTH : SDL_GAMEPAD_BUTTON_EAST)) return "back";
+  const float x =
+      SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.f + down(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) - down(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+  const float y =
+      SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.f + down(SDL_GAMEPAD_BUTTON_DPAD_DOWN) - down(SDL_GAMEPAD_BUTTON_DPAD_UP);
+  if (std::max(std::abs(x), std::abs(y)) < 0.55f) return "";
+  if (std::abs(x) > std::abs(y)) return x > 0 ? "right" : "left";
+  return y > 0 ? "down" : "up";
+}
+
+static void send_held() {
+  static std::string sent;
+  std::string held;
+  for (SDL_Gamepad* pad : pads)
+    if (held = held_on(pad); !held.empty()) break;
+  if (held != sent) send("held:" + json(sent = held));
+}
+
 static void send_controllers() {
   std::string list;
   for (SDL_Gamepad* pad : pads) {
@@ -232,7 +259,8 @@ static std::vector<Player> players() {
     const auto before = std::count_if(pads.begin(), pads.end(), [&](SDL_Gamepad* other) {
       return SDL_GetGamepadID(other) < SDL_GetGamepadID(pad) && name == (SDL_GetGamepadName(other) ?: "");
     });
-    list.push_back({name, guid, SDL_GetGamepadSerial(pad) ?: "", SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad), int(before)});
+    list.push_back({name, guid, SDL_GetGamepadSerial(pad) ?: "", SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad), int(before),
+                    has_nintendo_letters(pad)});
   }
   return list;
 }
@@ -338,7 +366,10 @@ static double tick() {
   static uint64_t asked_since;
   const uint64_t now = SDL_GetTicks();
   if (!process || std::none_of(pads.begin(), pads.end(), asks_for_menu)) asked_since = now;
-  if (!process) return 0.1;
+  if (!process) {
+    send_held();
+    return 1 / 60.;
+  }
   if (now - asked_since >= 1000) stop();
   watch_game();
   return 0.1;

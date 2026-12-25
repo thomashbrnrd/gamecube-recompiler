@@ -11,7 +11,8 @@
 struct Player {
   std::string name, guid, serial;  // as SDL gives them, in the games too
   uint16_t vendor, product;
-  int twin;  // how many controllers of the same name were plugged in before
+  int twin;      // how many controllers of the same name were plugged in before
+  bool letters;  // A on the right and B at the bottom, as Nintendo has them
 };
 
 // In the file our games read their ports from. Without players, each controller takes the next free port.

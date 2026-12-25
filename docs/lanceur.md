@@ -5,6 +5,7 @@ recompilateur. Interface en anglais.
 
 ```sh
 launcher/build.sh             # build/launcher/Mako.app
+ditto build/launcher/Mako.app /Applications/Mako.app   # à refaire après chaque construction
 launcher/register_native.py   # quels jeux partent en natif
 open build/launcher/Mako.app  # « --args --windowed » : en fenêtre
 launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corrige

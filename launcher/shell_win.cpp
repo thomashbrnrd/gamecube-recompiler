@@ -86,6 +86,8 @@ static HRESULT open_page(HRESULT, ICoreWebView2Controller* made) {
   settings->put_AreDefaultContextMenusEnabled(FALSE);
   settings->put_IsStatusBarEnabled(FALSE);
   settings->put_IsZoomControlEnabled(FALSE);
+  ComPtr<ICoreWebView2Settings3> more;
+  if (SUCCEEDED(settings.As(&more))) more->put_AreBrowserAcceleratorKeysEnabled(FALSE);  // F5 would forget the game that runs
   web->add_WebMessageReceived(
       Callback<ICoreWebView2WebMessageReceivedEventHandler>([](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* e) {
         PWSTR text = nullptr;

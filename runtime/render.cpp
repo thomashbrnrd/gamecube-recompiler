@@ -18,10 +18,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "glyphs.hpp"
-#include "gx/fifo.hpp"  // Aurora internal: raw FIFO writes
+#include "gfx/recording.hpp"  // Aurora internal: size of the frame
+#include "gx/fifo.hpp"        // Aurora internal: raw FIFO writes
 #include "ppc_state.h"
 
 namespace fifo = aurora::gx::fifo;
@@ -54,8 +56,6 @@ class AuroraSink final : public GxSink {
     if (op >= 0x80 && op < 0xC0) {
       size_arrays(p, size);
       depth_replaced = begin_draws(1);
-    } else {
-      state_changed_ = true;
     }
     // Array bases are physical addresses: Aurora only takes them as host pointers.
     if (op == 0x08) {
@@ -118,8 +118,7 @@ class AuroraSink final : public GxSink {
     flush_textures();
     draws_ += count;
     frame_draws_ += count;
-    if (state_changed_) ++frame_calls_;
-    state_changed_ = false;
+    frame_uniforms_ += kMaxDrawUniforms;
     return replace_depth();
   }
 
@@ -145,8 +144,13 @@ class AuroraSink final : public GxSink {
     // Aurora's per-frame buffers are fixed (it aborts past them): a frame about to outgrow them, or a long
     // stretch without a copy to the display (loading, fades), is cut into frames that re-present the last image.
     frame_bytes_ += size;
-    if (frame_bytes_ > kMaxFrameBytes || frame_storage_ > kMaxFrameStorage ||
-        uint64_t(frame_calls_) * 3 * uniform_per_call_ > kMaxFrameUniforms) {
+    bool full = frame_bytes_ > kMaxFrameBytes || frame_storage_ > kMaxFrameStorage;
+    if (!full && frame_uniforms_ > kMaxFrameUniforms) {  // counted at worst, but most draws merge: ask Aurora
+      fifo::drain();
+      frame_uniforms_ = aurora::gfx::recorded_uniforms();
+      full = frame_uniforms_ > kMaxFrameUniforms * 9 / 10;
+    }
+    if (full) {
       if (!split_reported_)
         std::fprintf(stderr, "render: frame split at %zu bytes, %u draws, %zu bytes of arrays\n", frame_bytes_,
                      frame_draws_, frame_storage_);
@@ -336,8 +340,10 @@ class AuroraSink final : public GxSink {
     bp_mask_ = 0xFFFFFF;
     bp_[reg] = v;
     if (trace_ && reg >= 0x60 && reg <= 0x65) std::fprintf(stderr, "bp %02X %06X\n", reg, v);
+    if (reg == 0x66) ++texture_version_;
     if (reg == 0x52) {
       copy(v);
+      ++texture_version_;
       return;
     }
     if (reg == 0x65) {
@@ -376,6 +382,10 @@ class AuroraSink final : public GxSink {
                      format, (image0 & 0x3FF) + 1, ((image0 >> 10) & 0x3FF) + 1, image3 << 5, bp_[base + 0x0C], mode0,
                      bp_[base + 0x04], tlut);
       const uint32_t min_filter = (mode0 >> 5) & 7;
+      const bool mipmaps = min_filter == 1 || min_filter == 2 || min_filter == 5 || min_filter == 6;
+      // Named, a texture is hashed once until the game invalidates its cache, not at each binding. Palettes have no name.
+      const uint64_t key = uint64_t(image3) << 25 | uint64_t(image0) << 1 | mipmaps;
+      const uint32_t id = format >= 8 && format <= 10 ? 0 : texture_ids_.try_emplace(key, uint32_t(texture_ids_.size() + 1)).first->second;
       aurora(GX_AURORA_LOAD_TEXOBJ);
       fifo::write_u8(uint8_t(map));
       fifo::write_u64(reinterpret_cast<uint64_t>(host(image3 << 5)));
@@ -383,9 +393,9 @@ class AuroraSink final : public GxSink {
       fifo::write_u32(((image0 >> 10) & 0x3FF) + 1);
       fifo::write_u32(format);
       fifo::write_u32(map);
-      fifo::write_u8(min_filter == 1 || min_filter == 2 || min_filter == 5 || min_filter == 6);
-      fifo::write_u32(0);
-      fifo::write_u32(0);
+      fifo::write_u8(mipmaps);
+      fifo::write_u32(id);
+      fifo::write_u32(id ? texture_version_ : 0);
       glyphs_.texture_bound(static_cast<const uint8_t*>(host(image3 << 5)), (image0 & 0x3FF) + 1,
                             ((image0 >> 10) & 0x3FF) + 1, format, static_cast<const uint8_t*>(host(palette.addr)),
                             (tlut >> 10) & 3);
@@ -444,14 +454,8 @@ class AuroraSink final : public GxSink {
     fifo::write_u32(uint32_t(h));
   }
 
-
   void next_frame() {
-    // Uniforms per Aurora draw call, from its statistics (a frame or two late, so the estimate decays slowly).
-    if (const AuroraStats* stats = aurora_get_stats(); stats && stats->drawCallCount > 10)
-      uniform_per_call_ = std::max<uint64_t>(uniform_per_call_ * 99 / 100,
-                                             uint64_t(stats->lastUniformSize) * 5 / 4 / stats->drawCallCount);
-    frame_calls_ = 0;
-    state_changed_ = true;
+    frame_uniforms_ = 0;
     frame_bytes_ = 0;
     frame_storage_ = 0;
     frame_draws_ = 0;
@@ -490,20 +494,19 @@ class AuroraSink final : public GxSink {
   bool xf_known_[kXfWords] = {};
   uint32_t viewport_[6] = {};  // XF 0x101A-0x101F as sent to Aurora
   bool pending_tex_[8] = {};
+  std::unordered_map<uint64_t, uint32_t> texture_ids_;
+  uint32_t texture_version_ = 1;  // changes when memory may have: invalidation or copy, the one to the screen included
   uint32_t lines_ = 480;
   uint32_t copied_lines_ = 0;  // lowest line copied in this frame: some games draw textures below the picture
   Tlut tluts_[1024];  // by TMEM address
   static constexpr size_t kMaxFrameBytes = 3 << 20;       // vertices: 5 MiB
   static constexpr size_t kMaxFrameStorage = 7 << 20;     // indexed arrays: 8 MiB
-  static constexpr uint64_t kMaxFrameUniforms = 20 << 20;  // uniforms: 24 MiB
-  size_t frame_bytes_ = 0, frame_storage_ = 0;
-  uint32_t frame_draws_ = 0, frame_calls_ = 0;
-  bool state_changed_ = true;
+  static constexpr size_t kMaxFrameUniforms = 20 << 20;   // uniforms: 24 MiB
+  static constexpr size_t kMaxDrawUniforms = 3840;        // Aurora's largest uniform block
+  size_t frame_bytes_ = 0, frame_storage_ = 0, frame_uniforms_ = 0;
+  uint32_t frame_draws_ = 0;
   uint32_t pushed_ = 0;                 // arrays already in this frame's storage
   uint32_t stale_ = ~0u;                // arrays to declare again even at the same base
-  // Aurora merges consecutive draws with no state change between them into one call; draws after a state change
-  // undercount its calls by up to 1.7 times (measured on Mario Kart), hence the factor 3 above.
-  uint64_t uniform_per_call_ = 3840;    // until measured: Aurora's largest uniform block
   bool split_reported_ = false;
   const bool trace_ = std::getenv("PPC_TRACE_TEX") != nullptr;
   uint32_t frames_ = 0, draws_ = 0, textures_ = 0, copies_ = 0;

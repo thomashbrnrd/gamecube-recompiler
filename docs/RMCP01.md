@@ -35,7 +35,7 @@ course sur le Circuit Luigi), `race-2p.txt` (écran partagé), `battle.txt` (bat
   circuit passe par un filtre de contours).
 - **Horloge** : chaque verrou de l'OS avançait l'horloge de 100 unités (1 200 cycles). Le son en prend une centaine par bloc
   de 3 ms : dans une bataille, tout le temps simulé y passait et le jeu n'affichait plus que 15 images en 500 trames.
-  Ramené à 20.
+  Un verrou coûte désormais 20, un changement de contexte 400 (`docs/optimisations.md`).
 - **Opérations logiques** du mélange, exprimées en mélange ordinaire dans Aurora.
 - **Lignes** : l'image en a 456, étirées sur tout l'écran. Le jeu dessine ses éclairages juste dessous (lignes 456 à
   487) : la surface de rendu doit les contenir.

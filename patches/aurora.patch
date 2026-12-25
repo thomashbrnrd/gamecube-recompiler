@@ -119,7 +119,7 @@ index 1920bc8..589ebcc 100644
  
  namespace detail {
 diff --git a/lib/gfx/recording.cpp b/lib/gfx/recording.cpp
-index c2e51f5..3e5dd6b 100644
+index c2e51f5..5b80751 100644
 --- a/lib/gfx/recording.cpp
 +++ b/lib/gfx/recording.cpp
 @@ -606,8 +606,9 @@ const webgpu::TextureWithSampler& acquire_xfb(uint32_t width, uint32_t height, w
@@ -133,6 +133,28 @@ index c2e51f5..3e5dd6b 100644
    if (!resample) {
      return {
          .target = std::move(target),
+@@ -1521,6 +1522,8 @@ Range push_texture_data(const uint8_t* data, u32 bytesPerRow, u32 rowsPerImage)
+   return range;
+ }
+ 
++size_t recorded_uniforms() { return current_frame_packet().uniforms.size(); }
++
+ uint32_t align_uniform(uint32_t value) {
+   return AURORA_ALIGN(value, detail::resources().limits.minUniformBufferOffsetAlignment);
+ }
+diff --git a/lib/gfx/recording.hpp b/lib/gfx/recording.hpp
+index 15f52cd..58a410a 100644
+--- a/lib/gfx/recording.hpp
++++ b/lib/gfx/recording.hpp
+@@ -121,6 +121,8 @@ void copy_disp(ClipRect rect, bool clearColor, bool clearAlpha, bool clearDepth,
+ void clear_rect(ClipRect rect, bool clearColor, bool clearAlpha, bool clearDepth, Vec4<float> clearColorValue,
+                 float clearDepthValue);
+ uint32_t align_uniform(uint32_t value);
++// Bytes of uniforms recorded so far in the current frame.
++size_t recorded_uniforms();
+ Vec2<uint32_t> get_render_target_size() noexcept;
+ void set_viewport(const Viewport& viewport) noexcept;
+ void set_scissor(const ClipRect& scissor) noexcept;
 diff --git a/lib/gfx/render_worker.cpp b/lib/gfx/render_worker.cpp
 index 8a56d78..f3be4b7 100644
 --- a/lib/gfx/render_worker.cpp

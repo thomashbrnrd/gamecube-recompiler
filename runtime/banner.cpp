@@ -6,36 +6,21 @@
 
 namespace {
 
-uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
-
-// Disc offset and size of a file in the root directory of the file system table.
-bool find_root_file(const Dvd& dvd, const char* name, uint32_t* offset, uint32_t* size) {
-  uint8_t header[12];
-  if (!dvd.read(0x424, header, sizeof header)) return false;
-  const uint32_t fst_offset = be32(header), fst_size = be32(header + 4);
-  if (fst_size < 12 || fst_size > (16u << 20)) return false;
-  std::vector<uint8_t> fst(fst_size + 1, 0);
-  if (!dvd.read(fst_offset, fst.data(), fst_size)) return false;
-  const uint32_t count = be32(&fst[8]);
-  if (count == 0 || uint64_t(count) * 12 > fst_size) return false;
-  const char* strings = reinterpret_cast<const char*>(&fst[count * 12]);
-  const size_t strings_size = fst_size - count * 12;
-  // Root entries follow each other; a directory's entry gives the index just past its contents.
-  for (uint32_t i = 1; i < count;) {
-    const uint8_t* e = &fst[i * 12];
-    const uint32_t name_offset = be32(e) & 0xFFFFFF;
-    if (e[0] != 0) {
-      i = std::max(i + 1, be32(e + 8));
-      continue;
+// Wii: the names are in UTF-16, 42 characters for each language, Japanese then English.
+std::string wii_title(const uint8_t* text) {
+  std::string out;
+  for (int i = 0; i < 42; ++i) {
+    const uint32_t c = uint32_t(text[2 * i]) << 8 | text[2 * i + 1];
+    if (c == 0) break;
+    if (c < 0x80) {
+      out += char(c);
+    } else if (c < 0x800) {
+      out += {char(0xC0 | c >> 6), char(0x80 | (c & 0x3F))};
+    } else {
+      out += {char(0xE0 | c >> 12), char(0x80 | (c >> 6 & 0x3F)), char(0x80 | (c & 0x3F))};
     }
-    if (name_offset < strings_size && !strcasecmp(strings + name_offset, name)) {
-      *offset = be32(e + 4);
-      *size = be32(e + 8);
-      return true;
-    }
-    ++i;
   }
-  return false;
+  return out;
 }
 
 // Banner text is Windows-1252 outside Japan; its accented letters match Latin-1.
@@ -58,12 +43,15 @@ std::string latin1_to_utf8(const uint8_t* text, size_t max) {
 bool read_banner(const Dvd& dvd, Banner* banner) {
   constexpr uint32_t kImage = 0x20, kImageSize = Banner::kWidth * Banner::kHeight * 2, kText = kImage + kImageSize;
   constexpr uint32_t kTextSize = 0x140;  // short name, short maker, long name, long maker, description
-  uint32_t offset = 0, size = 0;
-  if (!find_root_file(dvd, "opening.bnr", &offset, &size) || size < kText + kTextSize) return false;
+  const auto files = dvd.disc().files();
+  const auto file = std::find_if(files.begin(), files.end(), [](const ppc::Disc::File& f) { return !strcasecmp(f.path.c_str(), "opening.bnr"); });
   std::vector<uint8_t> bnr(kText + kTextSize);
-  if (!dvd.read(offset, bnr.data(), uint32_t(bnr.size())) ||
-      (std::memcmp(bnr.data(), "BNR1", 4) && std::memcmp(bnr.data(), "BNR2", 4)))
-    return false;
+  if (file == files.end() || file->size < bnr.size() || !dvd.read(file->offset, bnr.data(), uint32_t(bnr.size()))) return false;
+  if (!std::memcmp(&bnr[0x40], "IMET", 4)) {
+    banner->title = wii_title(&bnr[0x5C + 84]);
+    return true;
+  }
+  if (std::memcmp(bnr.data(), "BNR1", 4) && std::memcmp(bnr.data(), "BNR2", 4)) return false;
 
   // RGB5A3 in 4x4 tiles: opaque RGB555 when the top bit is set, otherwise ARGB3444.
   banner->rgba.assign(Banner::kWidth * Banner::kHeight, 0);

@@ -13,6 +13,8 @@ constexpr uint32_t kHalfLinesPerField = 525;  // 60 Hz modes: 525 lines per fram
 // Without an instruction count, time advances on timebase reads and on interrupt re-enables (every OS call).
 constexpr uint64_t kTimebaseReadTicks = 100;
 constexpr uint64_t kSafePointTicks = 20;  // dearer, the sound of a busy Wii game takes all the time there is
+// Threads that wait by yielding to each other (Fire Emblem) must not spin more than on the console.
+constexpr uint64_t kContextLoadTicks = 400;
 
 // PI interrupt cause bits (INTSR / INTMR).
 enum : uint16_t { kPiDi = 1 << 2, kPiSi = 1 << 3, kPiExi = 1 << 4, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10, kPiCp = 1 << 11, kPiIos = 1 << 14 };
@@ -234,6 +236,8 @@ void Hardware::pace() {
   }
   std::this_thread::sleep_until(due);
 }
+
+void Hardware::context_loaded() { now_ += kContextLoadTicks; }
 
 uint64_t Hardware::read_timebase() {
   now_ += kTimebaseReadTicks;

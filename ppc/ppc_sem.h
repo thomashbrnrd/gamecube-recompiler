@@ -914,35 +914,35 @@ PPC_SEM double ppc_pow2(int32_t e) {
   return d;
 }
 
-PPC_SEM double ppc_dequantize(PPCState* s, uint32_t ea, uint32_t type, uint32_t scale) {
-  if (type < 4) return ppc_load_single(s, ea);
+/* Types 4 to 7: u8, u16, s8, s16, `raw` right-aligned. */
+PPC_SEM double ppc_dequantized(uint32_t raw, uint32_t type, uint32_t scale) {
   double m = ppc_pow2(-(int32_t)((int8_t)(scale << 2) >> 2));
-  switch (type) {
-    case 4: return (double)ppc_read8(s, ea) * m;
-    case 5: return (double)ppc_read16(s, ea) * m;
-    case 6: return (double)(int8_t)ppc_read8(s, ea) * m;
-    case 7: return (double)(int16_t)ppc_read16(s, ea) * m;
-    default: return ppc_load_single(s, ea);
-  }
+  return m * (type == 4 ? (double)(uint8_t)raw : type == 5 ? (double)(uint16_t)raw : type == 6 ? (double)(int8_t)raw : (double)(int16_t)raw);
 }
 
 PPC_SEM uint32_t ppc_quant_size(uint32_t type) { return type == 4 || type == 6 ? 1 : type == 5 || type == 7 ? 2 : 4; }
 
 PPC_SEM double ppc_clamp(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-PPC_SEM void ppc_quantize(PPCState* s, uint32_t ea, double v, uint32_t type, uint32_t scale) {
-  if (type < 4) {
-    ppc_store_single(s, ea, v);
-    return;
-  }
-  double m = ppc_pow2((int32_t)((int8_t)(scale << 2) >> 2));
+PPC_SEM double ppc_dequantize(PPCState* s, uint32_t ea, uint32_t type, uint32_t scale) {
+  if (type < 4) return ppc_load_single(s, ea);
+  return ppc_dequantized(ppc_quant_size(type) == 1 ? ppc_read8(s, ea) : ppc_read16(s, ea), type, scale);
+}
+
+PPC_SEM uint32_t ppc_quantized(double v, uint32_t type, uint32_t scale) {
+  v *= ppc_pow2((int32_t)((int8_t)(scale << 2) >> 2));
   switch (type) {
-    case 4: ppc_write8(s, ea, (uint8_t)ppc_clamp(v * m, 0.0, 255.0)); break;
-    case 5: ppc_write16(s, ea, (uint16_t)ppc_clamp(v * m, 0.0, 65535.0)); break;
-    case 6: ppc_write8(s, ea, (uint8_t)(int8_t)ppc_clamp(v * m, -128.0, 127.0)); break;
-    case 7: ppc_write16(s, ea, (uint16_t)(int16_t)ppc_clamp(v * m, -32768.0, 32767.0)); break;
-    default: ppc_store_single(s, ea, v); break;
+    case 4: return (uint8_t)ppc_clamp(v, 0.0, 255.0);
+    case 5: return (uint16_t)ppc_clamp(v, 0.0, 65535.0);
+    case 6: return (uint8_t)(int8_t)ppc_clamp(v, -128.0, 127.0);
+    default: return (uint16_t)(int16_t)ppc_clamp(v, -32768.0, 32767.0);
   }
+}
+
+PPC_SEM void ppc_quantize(PPCState* s, uint32_t ea, double v, uint32_t type, uint32_t scale) {
+  if (type < 4) ppc_store_single(s, ea, v);
+  else if (ppc_quant_size(type) == 1) ppc_write8(s, ea, (uint8_t)ppc_quantized(v, type, scale));
+  else ppc_write16(s, ea, (uint16_t)ppc_quantized(v, type, scale));
 }
 
 /* Both slots of a register, handled at once. */

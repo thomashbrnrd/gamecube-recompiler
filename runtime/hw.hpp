@@ -25,6 +25,7 @@ class Hardware {
   void write(uint32_t addr, uint32_t value, int size);
 
   uint64_t read_timebase();
+  void context_loaded();  // switch to another thread, or return from an interrupt
   uint64_t now() const { return now_; }
   uint32_t decrementer() const;
   Gx& gx() { return gx_; }

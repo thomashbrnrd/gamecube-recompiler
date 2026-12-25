@@ -209,7 +209,7 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
     démarre un nouveau thread ;
   - points sûrs : têtes des boucles d'attente active (81, détectées : chargements et comparaisons, aucun
     registre porté d'un tour à l'autre) et après chaque `mtmsr`. Pas de point sûr juste après un `rfi` ;
-  - `runtime/hw.cpp` : horloge déterministe (+100 ticks par lecture du timebase, +20 par point sûr `mtmsr`,
+  - `runtime/hw.cpp` : horloge déterministe (+100 ticks par lecture du timebase, +20 par point sûr `mtmsr`, +400 par changement de contexte,
     saut au prochain événement dans une boucle d'attente, sauf si une interruption attend déjà), PI,
     décrémenteur, interruptions VI par trame.
 - GX (`runtime/gx.cpp`) : canal d'écriture (0xCC008000) vers le FIFO en RAM par rafales de 32 octets, processeur
@@ -246,10 +246,9 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   sommets (`0x48`) ; l'adaptateur déclare donc chaque tableau aussi grand que les indices réellement lus
   (`vertex_layout`, partagé avec le décodeur), l'agrandit au besoin et ne le redéclare pas à la même base avant une
   invalidation. Les tampons d'Aurora sont fixes (au-delà : `abort`) : l'image est coupée avant (3 Mio de flux, 7 Mio
-  de tableaux comptés, uniformes estimés). Aurora fusionne les tracés consécutifs sans changement d'état : 13 000
-  tracés GX d'une course à deux font ~350 appels réels et 0,5 Mo d'uniformes sur 24. L'estimation compte les tracés
-  précédés d'un changement d'état (jusqu'à 1,7 fois moins que les appels réels, mesuré), × 3, × le coût par appel
-  tiré de `aurora_get_stats` (uniformes / appels de la même image, +25 %, décroissance lente). Une coupure repart
+  de tableaux comptés, 20 Mio d'uniformes). Aurora fusionne les tracés consécutifs sans changement d'état : 13 000
+  tracés GX d'une course à deux font ~350 appels réels et 0,5 Mo d'uniformes. L'adaptateur compte donc au pire, puis fait
+  traiter le flux et demande la vraie taille à Aurora (`recorded_uniforms`) avant de couper. Une coupure repart
   d'un EFB vide : une limite en tracés (8 000, puis une estimation par tracé) vidait les courses de Mario Kart. Les fonctions recompilées appelées depuis l'interpréteur
   (gestionnaires d'interruption) tournent en natif.
 - Rendu (`runtime/render.cpp`, `ppcrun_native --render`, build avec `-DAURORA_DIR=~/dev/_ext/aurora`) : le flux

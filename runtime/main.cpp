@@ -181,6 +181,7 @@ void locked_cache_dma(PPCState* s) {
 void host_spr_written(PPCState* s, uint32_t spr) {
   if (spr == PPC_SPR_DEC) g_run.hw->set_decrementer(s->spr[PPC_SPR_DEC]);
   if (spr == PPC_SPR_DMAL) locked_cache_dma(s);
+  if (spr == PPC_SPR_SRR0) g_run.hw->context_loaded();  // only OSLoadContext writes it
   if (spr == PPC_SPR_WPAR) g_run.hw->pipe()->len = 0;  // drops the bytes short of a burst
 }
 
@@ -543,7 +544,7 @@ int main(int argc, char** argv) {
 #ifdef PPC_MENU
   if (icon_path) {  // for tools/make_app.sh: the game's ID and title, and its icon
     Banner banner;
-    if (!read_banner(g_run.hw->dvd(), &banner) || !write_app_icon(banner.rgba.data(), Banner::kWidth,
+    if (!read_banner(g_run.hw->dvd(), &banner) || banner.rgba.empty() || !write_app_icon(banner.rgba.data(), Banner::kWidth,
                                                                   Banner::kHeight, icon_path)) {
       std::fprintf(stderr, "error: no banner on this disc\n");
       return 1;
@@ -574,12 +575,11 @@ int main(int argc, char** argv) {
   std::unique_ptr<GxSink> renderer;
   if (g_run.quiet) {
     Banner banner;
-    const bool has_banner = read_banner(g_run.hw->dvd(), &banner);
-    if (has_banner) render.title = banner.title;
+    if (read_banner(g_run.hw->dvd(), &banner)) render.title = banner.title;
     render.widescreen = g_run.hw->dvd().disc().is_wii();
     renderer = start_renderer(ram, render, argc, argv);
 #ifdef PPC_MENU
-    if (has_banner) set_app_icon(banner.rgba.data(), Banner::kWidth, Banner::kHeight);
+    if (!banner.rgba.empty()) set_app_icon(banner.rgba.data(), Banner::kWidth, Banner::kHeight);
 #endif
     g_run.hw->gx().set_sink(renderer.get());
     sources.insert(sources.begin(), read_controller);

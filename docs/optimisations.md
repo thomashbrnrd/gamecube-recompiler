@@ -129,6 +129,19 @@ textures (~6 % du fil principal ; 265 liaisons par image pour 175 textures disti
 (11,6 contre 18,4 mJ/image). À 60 images/s, macOS place 25 à 47 % de notre travail sur les cœurs lents, contre 9 % pour
 Dolphin : temps et cycles n'y sont donc pas comparables, et notre énergie y est plus basse (5,3 contre 7,3 mJ).
 
+### Mario Kart Wii : menu de 65 à 37 M d'instructions par image (2026-12-25)
+Le menu joue des vidéos dans ses vignettes. Trois causes, trois corrections communes à tous les jeux :
+- **Cache verrouillé et entiers quantifiés** : les décodeurs vidéo y écrivent sans cesse, par un chemin qui sauvegardait tous
+  les registres. L'adresse est déjà mappée : accès direct (`is_direct`, `ppc/memory.cpp`).
+- **Textures nommées** (piste 6) : 20 à 58 Mo hachés par image pour 2 à 12 utiles. Chaque texture a une identité et une version,
+  qui avance quand le jeu invalide son cache, à chaque copie et à chaque image : une empreinte au plus entre deux.
+- **Profil de jeu** : course 46,6 → 43,8 M.
+
+**Prix du temps** : l'horloge avance de 20 unités par verrou et de 400 par changement de contexte. Avec 100 par verrou, les batailles
+de Mario Kart Wii se figeaient ; avec 20 seulement, deux fils de Fire Emblem qui se passent la main tournaient cinq fois plus (16 →
+40 M). Après tout changement de ces prix, mesurer `GFEP01 map` et `RMCP01 race` avec `tools/profile_scene.py`, et jouer
+`tests/routes/RMCP01/battle.txt`.
+
 ## Pistes, par gain attendu
 
 | # | Piste | Gain attendu | Coût | Quand |
@@ -141,7 +154,7 @@ Dolphin : temps et cycles n'y sont donc pas comparables, et notre énergie y est
 | 3 (fait) | **Registres en variables locales** dans le C généré (CTR, XER, CR, réservation, puis GPR non volatils) au lieu des champs de `PPCState` : clang peut alors les garder en registres. XenonRecomp le propose (`cr_as_local`, `xer_as_local`, `non_volatile_as_local`…), sûr tant que le jeu respecte l'ABI | fort sur le code du jeu | moyen (analyse de vivacité, sorties de fonction) | quand le code du jeu domine le profil |
 | 4 (fait pour CR) | **Indicateurs paresseux** : ne calculer CR0 / XER[CA] / XER[SO] que s'ils sont lus ensuite (analyse dans l'émetteur) | moyen | moyen | avec la piste 3 |
 | 5 (fait) | **Accès mémoire rapides** : aujourd'hui, chaque accès teste la plage et inverse les octets. Une réservation de mémoire virtuelle (`mmap` de 4 Gio, miroirs) supprime les tests ; contraire à la porte WebAssembly (décision de portabilité), donc à garder optionnel | moyen | moyen | à mesurer d'abord |
-| 6 | **Textures** : sans identifiant, Aurora hache le contenu de chaque texture à chaque liaison. Essayé avec un hachage une fois par image : sans gain sur la carte (voir plus haut). À reprendre seulement si une scène lie la même texture souvent, ou avec un suivi des écritures (sans hachage) | faible ici | moyen | si un profil le montre |
+| 6 (fait) | **Textures** : sans identifiant, Aurora hache le contenu de chaque texture à chaque liaison. Essayé avec un hachage une fois par image : sans gain sur la carte (voir plus haut). À reprendre seulement si une scène lie la même texture souvent, ou avec un suivi des écritures (sans hachage) | faible ici | moyen | si un profil le montre |
 | 7 | **Rendu sur un autre cœur** : Aurora en `GX_PROCESSING_THREAD` au lieu de `DRAIN`. Libère le thread du jeu ; le CPU total ne baisse pas forcément, mais la latence et la régularité s'améliorent | latence | faible | avec la piste 1 |
 | 8 | **Double copie du FIFO** : nos commandes décodées sont recopiées dans le tampon d'Aurora. Transmettre directement les rafales de 32 octets, ou décoder une seule fois | faible à moyen | moyen | si le profil le montre |
 | 9 (fait) | **PGO / LTO** du code généré (clang `-fprofile-instr-generate` sur une partie jouée, puis `-fprofile-instr-use`) | 10 à 20 % habituels sur le code du jeu | faible, mais il faut un parcours de jeu reproductible | plus tard, après les gros gains |

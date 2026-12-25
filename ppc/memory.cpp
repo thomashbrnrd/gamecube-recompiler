@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 
 #if PPC_MIRRORED_RAM
@@ -95,9 +96,27 @@ extern "C" [[gnu::used]] void RARE_CALL_BODY(ppc_rare_pipe_burst)(PPCPipe* pipe)
 
 namespace {
 
-// Most writes only add to the GX pipe: this path calls nothing, hence saves no register.
+// Whether `ea` can be reached from s->ram as it is: neither uncached nor a register.
+inline bool is_direct(uint32_t ea) { return PPC_MIRRORED_RAM && (!(ea & 0x40000000) || ea >> 28 == PPC_L2C_BASE >> 28); }
+
+template <int kSize>
+inline uint32_t load_direct(const PPCState* s, uint32_t ea) {
+  uint32_t v = 0;
+  std::memcpy(&v, s->ram + ea, kSize);
+  return __builtin_bswap32(v) >> (32 - 8 * kSize);
+}
+
+template <int kSize>
+inline void store_direct(PPCState* s, uint32_t ea, uint32_t v) {
+  v = __builtin_bswap32(v << (32 - 8 * kSize));
+  std::memcpy(s->ram + ea, &v, kSize);
+}
+
+// Most writes only add to the GX pipe or, in video decoders, go to the locked cache: these paths call nothing, hence
+// save no register.
 template <int kSize>
 inline PPC_RARE_CALL void write_slow(PPCState* s, uint32_t ea, uint32_t v) {
+  if (is_direct(ea)) return store_direct<kSize>(s, ea, v);
   if ((ea & 0xFFFFF000) != PPC_PIPE_BASE || !s->pipe) return ppc_write_elsewhere(s, ea, v, kSize);
   if (ppc_pipe_append(s->pipe, v, kSize)) ppc_rare_pipe_burst(s->pipe);
 }
@@ -111,11 +130,22 @@ extern "C" PPC_RARE_CALL void ppc_write_slow32(PPCState* s, uint32_t ea, uint32_
 extern "C" double ppc_single_to_double(uint32_t v) { return ppc_bits_f64(ppc_single_to_double_bits(v)); }
 extern "C" uint32_t ppc_double_to_single(double d) { return ppc_double_to_single_bits(ppc_f64_bits(d)); }
 
-RARE_CALL_OVER(ppc_psq_load_slow);
-extern "C" [[gnu::used]] ppc_v2d RARE_CALL_BODY(ppc_psq_load_slow)(PPCState* s, uint32_t ea, uint32_t wbit, uint32_t gqr) {
+extern "C" PPC_RARE_CALL ppc_v2d ppc_psq_load_elsewhere(PPCState* s, uint32_t ea, uint32_t wbit, uint32_t gqr);
+RARE_CALL_OVER(ppc_psq_load_elsewhere);
+extern "C" [[gnu::used]] ppc_v2d RARE_CALL_BODY(ppc_psq_load_elsewhere)(PPCState* s, uint32_t ea, uint32_t wbit, uint32_t gqr) {
   const uint32_t type = (gqr >> 16) & 7, scale = (gqr >> 24) & 0x3F;
   const double first = ppc_dequantize(s, ea, type, scale);
   return {first, wbit ? 1.0 : ppc_dequantize(s, ea + ppc_quant_size(type), type, scale)};
+}
+
+// Integers in memory, the usual case.
+extern "C" PPC_RARE_CALL ppc_v2d ppc_psq_load_slow(PPCState* s, uint32_t ea, uint32_t wbit, uint32_t gqr) {
+  const uint32_t type = (gqr >> 16) & 7, scale = (gqr >> 24) & 0x3F;
+  if (type < 4 || !is_direct(ea)) return ppc_psq_load_elsewhere(s, ea, wbit, gqr);
+  const bool bytes = ppc_quant_size(type) == 1;
+  const double first = ppc_dequantized(bytes ? load_direct<1>(s, ea) : load_direct<2>(s, ea), type, scale);
+  if (wbit) return {first, 1.0};
+  return {first, ppc_dequantized(bytes ? load_direct<1>(s, ea + 1) : load_direct<2>(s, ea + 2), type, scale)};
 }
 
 extern "C" PPC_RARE_CALL void ppc_psq_store_elsewhere(PPCState* s, uint32_t ea, ppc_v2d v, uint32_t wbit, uint32_t gqr);
@@ -128,8 +158,17 @@ extern "C" [[gnu::used]] void RARE_CALL_BODY(ppc_psq_store_elsewhere)(PPCState* 
 }
 
 extern "C" PPC_RARE_CALL void ppc_psq_store_slow(PPCState* s, uint32_t ea, ppc_v2d v, uint32_t wbit, uint32_t gqr) {
+  const uint32_t type = gqr & 7, scale = (gqr >> 8) & 0x3F;
+  if (type >= 4 && is_direct(ea)) {
+    for (uint32_t i = 0, size = ppc_quant_size(type); i < 2 - wbit; ++i) {
+      const uint32_t raw = ppc_quantized(v[i], type, scale);
+      if (size == 1) store_direct<1>(s, ea + i, raw);
+      else store_direct<2>(s, ea + 2 * i, raw);
+    }
+    return;
+  }
   const ppc_v2f f = __builtin_convertvector(v, ppc_v2f);
-  if (!wbit && (gqr & 7) < 4 && s->pipe && (ea & 0xFFFFF000) == PPC_PIPE_BASE && f[0] == v[0] && f[1] == v[1]) {
+  if (!wbit && type < 4 && s->pipe && (ea & 0xFFFFF000) == PPC_PIPE_BASE && f[0] == v[0] && f[1] == v[1]) {
     for (int i = 0; i < 2; ++i)  // matrices sent to the GPU
       if (ppc_pipe_append(s->pipe, ppc_f32_bits(f[i]), 4)) ppc_rare_pipe_burst(s->pipe);
     return;

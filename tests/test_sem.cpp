@@ -127,11 +127,13 @@ void floating() {
   CHECK_EQ(bits(c.s.ps[1][0]) & 0xFFFFFFFF, 0x7FFFFFFFull);
 }
 
-void paired_singles() {
+// In RAM, in the locked cache (where video decoders work), and through the uncached view.
+void paired_singles(uint32_t address) {
   Cpu c;
-  c.s.gpr[3] = 0x80000200;
-  c.ram[0x200] = 200;
-  c.ram[0x201] = 10;
+  c.s.gpr[3] = address;
+  uint8_t* at = address == 0xE0000200 ? c.s.l2c + 0x200 : c.ram + 0x200;
+  at[0] = 200;
+  at[1] = 10;
   c.s.spr[PPC_SPR_GQR0 + 2] = 0x01040000;  // load: u8, scale 1
   c.run(0xE0232000);                       // psq_l f1,0(r3),0,qr2
   CHECK_EQ(c.s.ps[1][0], 100.0);
@@ -141,15 +143,15 @@ void paired_singles() {
   c.s.ps[1][1] = -3.6;
   c.s.spr[PPC_SPR_GQR0 + 3] = 0x00000207;  // store: s16, scale 2
   c.run(0xF0233000);                       // psq_st f1,0(r3),0,qr3
-  CHECK_EQ(c.ram[0x200], 0x00);
-  CHECK_EQ(c.ram[0x201], 0x07);  // 1.75 * 4
-  CHECK_EQ(c.ram[0x202], 0xFF);
-  CHECK_EQ(c.ram[0x203], 0xF2);  // -3.6 * 4 truncated to -14
+  CHECK_EQ(at[0], 0x00);
+  CHECK_EQ(at[1], 0x07);  // 1.75 * 4
+  CHECK_EQ(at[2], 0xFF);
+  CHECK_EQ(at[3], 0xF2);  // -3.6 * 4 truncated to -14
 
   c.s.ps[1][0] = 300.0;
   c.s.spr[PPC_SPR_GQR0 + 3] = 0x00000004;  // store: u8, scale 0
   c.run(0xF0233000);
-  CHECK_EQ(c.ram[0x200], 255);  // clamped
+  CHECK_EQ(at[0], 255);  // clamped
 }
 
 // The fast conversions (host ones, two slots at once) give the architecture's bits for any input.
@@ -189,7 +191,7 @@ int main() {
   branches();
   memory();
   floating();
-  paired_singles();
+  for (uint32_t address : {0x80000200u, 0xE0000200u, 0xC0000200u}) paired_singles(address);
   conversions();
   if (g_failures) {
     std::printf("%d check(s) failed\n", g_failures);

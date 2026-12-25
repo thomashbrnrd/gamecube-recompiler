@@ -17,7 +17,7 @@
     <thead><tr><th><button type="button" data-sort="name">Game</button></th><th><button type="button" data-sort="console">Console</button></th><th><button type="button" data-sort="state">State</button></th><th>Written for<br>this game</th><th>Picture match</th><th>Instructions<br>per frame</th><th>Processor<br>use</th><th>Frame time,<br>99th percentile</th></tr></thead>
     <tbody id="games"></tbody>
   </table></div>
-  <p class="soft small">Large figures: Mako; below them, Dolphin in the same scene. Lower is better, except for the picture match. A dash: not measured yet.</p>
+  <p class="soft small">Large figures: Mako, coloured where it does better than Dolphin in the same scene. Lower is better, except for the picture match. A dash: not measured yet.</p>
   <section>
     <h2>How to read this</h2>
     <h3>Picture match</h3>
@@ -58,7 +58,7 @@ function cover(id) {  // linked, not copied; a plain tile when it cannot be load
 function versus(speed, key, unit) {
   if (!speed) return el('td', {className: 'num soft', textContent: '–'});
   const ours = speed.ours[key], theirs = speed.dolphin[key];
-  return el('td', {className: 'num'}, el('b', {textContent: num(ours) + unit}), el('small', {textContent: 'Dolphin ' + num(theirs)}));
+  return el('td', {className: 'num'}, el('b', {className: ours < theirs ? 'ahead' : '', textContent: num(ours) + unit}), el('small', {textContent: 'Dolphin ' + num(theirs)}));
 }
 
 function match(image) {

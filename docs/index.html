@@ -54,12 +54,34 @@
 </div></section>
 
 <section><div class="wrap">
-  <h2>What runs today</h2>
-  <p>Sixteen games tried so far as native programs, on GameCube and Wii. Four are playable, eight more get into the game, and there are still flaws to fix. Next to Dolphin, the measurements are mixed: Mako is lighter in some scenes, Dolphin in others.</p>
-  <a class="cta" href="games.html">Game by game: what works, and what does not yet</a>
+  <h2>The technical question: can it beat a JIT?</h2>
+  <p>That is what I want to find out. Dolphin's just-in-time compiler (JIT) is excellent, after years of careful work. Translating ahead of time (AOT) leaves a compiler more time to optimise. Here is where it stands, better or worse.</p>
+  <p class="soft">Millions of processor instructions per frame, on an Apple M4. Lower is better.</p>
+  <div class="scene"><h3>Fire Emblem: Path of Radiance, on a map</h3>
+    <div class="row mako"><span>Mako</span><div class="fill" style="width:35%">15.5</div></div>
+    <div class="row"><span>Dolphin</span><div class="fill" style="width:96%">42.9</div></div></div>
+  <div class="scene"><h3>Mario Kart: Double Dash!!, in a race</h3>
+    <div class="row mako"><span>Mako</span><div class="fill" style="width:84%">37.8</div></div>
+    <div class="row"><span>Dolphin</span><div class="fill" style="width:96%">43.2</div></div></div>
+  <div class="scene"><h3>Mario Kart Wii, in a race</h3>
+    <div class="row mako"><span>Mako</span><div class="fill" style="width:95%">42.7</div></div>
+    <div class="row"><span>Dolphin</span><div class="fill" style="width:100%">44.8</div></div></div>
+  <div class="scene"><h3>Super Smash Bros. Brawl, in a fight</h3>
+    <div class="row mako"><span>Mako</span><div class="fill" style="width:83%">37.3</div></div>
+    <div class="row"><span>Dolphin</span><div class="fill" style="width:67%">30.1</div></div></div>
+  <div class="scene"><h3>Fire Emblem: Radiant Dawn, in a battle</h3>
+    <div class="row mako"><span>Mako</span><div class="fill" style="width:90%">40.1</div></div>
+    <div class="row"><span>Dolphin</span><div class="fill" style="width:68%">30.3</div></div></div>
+  <p class="soft" style="margin-top:24px">Measured on 25 December 2026, in the heaviest scene of each game, at three times the original resolution. Fewer instructions do not always mean less processor time: in both Mario Kart races, Dolphin still used less. And Dolphin runs far more games, far more completely. <a href="https://github.com/thomashbrnrd/gamecube-recompiler/tree/main/docs/benchmarks">All the measurements</a></p>
 </div></section>
 
 <section class="deep"><div class="wrap">
+  <h2>What runs today</h2>
+  <p>Sixteen games tried so far as native programs, on GameCube and Wii. Four are playable, eight more get into the game, and there are still flaws to fix.</p>
+  <a class="cta" href="games.html">Game by game: what works, and what does not yet</a>
+</div></section>
+
+<section><div class="wrap">
   <h2>A personal project, and a big thank you to Dolphin</h2>
   <p>Mako is an experiment, made first of all for myself. It is built largely with AI, under supervision: I set the direction, make the decisions and try the games; the AI writes most of the code.</p>
   <p>I have always been a big fan of <a href="https://dolphin-emu.org">Dolphin</a> and the work of its contributors. Mako checks its pictures and its speed against it, and relies on it for the games it cannot translate yet; it does not aim to replace it. Thank you to everyone who has contributed to it. To play the whole library today, Dolphin is the one to install.</p>

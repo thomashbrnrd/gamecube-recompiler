@@ -23,8 +23,8 @@ Les autres manettes courantes (PS4, 8BitDo…) sont reconnues aussi, sans avoir 
 
 ## Ce qu'il y a derrière
 
-Mako **traduit** les jeux en programmes natifs pour Mac (Apple Silicon), avant de les lancer : une autre approche que l'émulation, que j'avais
-envie d'explorer. Elle ne marche encore qu'avec quelques jeux, et pas sans défauts. Quand la version native d'un jeu n'est pas prête, Mako le lance avec Dolphin, s'il est installé.
+Mako **traduit** les jeux en programmes natifs pour Mac (Apple Silicon), avant de les lancer. La question technique qui m'intéresse : une traduction à
+l'avance (AOT) peut-elle battre l'excellent JIT de Dolphin ? Les mesures sont publiées, qu'elles soient bonnes ou mauvaises. L'approche ne marche encore qu'avec quelques jeux, et pas sans défauts. Quand la version native d'un jeu n'est pas prête, Mako le lance avec Dolphin, s'il est installé.
 
 **[Jeu par jeu](https://thomashbrnrd.github.io/gamecube-recompiler/games.html)** : état, conformité de l'image, mesures à côté de celles de Dolphin.
 [Page de présentation](https://thomashbrnrd.github.io/gamecube-recompiler/).

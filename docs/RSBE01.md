@@ -14,3 +14,7 @@ personnage et du décor, combat contre l'ordinateur. Essayé par script seulemen
 - **126 modules `.rel`** (`module/`, le plus gros : `sora_melee.rel`, 5,9 Mo) chargés à la volée à des adresses variables : ils tournent dans
   l'interpréteur, premier poste du profil (`ppc::execute`). C'est la prochaine optimisation (idées : `docs/references.md`).
 - 14 724 fonctions dans le DOL, 99,83 % couverts. Noms des fonctions : `doldecomp/brawl`, `config/RSBE01_02`.
+- **Touches** : écran « Controls » du jeu : A = attaque, B = coup spécial, X et Y = saut, Z = saisie, L et R = bouclier. B est à gauche de A sur la
+  manette GameCube : pour Melee et Brawl, sur manette PlayStation, carré donne B et rond X (`runtime/render.cpp`). Ailleurs, rond reste B, comme
+  le montrent les icônes de Fire Emblem. Un joueur 2 piloté par le tube n'arrive pas encore à rejoindre l'écran des personnages.
+- **Partie de l'utilisateur** (2026-12-25, 10,6 min) : « très jouable », aucun plantage, 99 % des images en moins de 18,0 ms.

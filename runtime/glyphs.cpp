@@ -222,13 +222,20 @@ void draw_glyph(Glyph glyph, uint8_t* atlas, uint32_t stride, uint32_t w, uint32
   }
 }
 
+}  // namespace
+
+bool is_playstation(SDL_GamepadType type) {
+  return type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
+}
+
+namespace {
+
 bool playstation_connected() {
   int count = 0;
   SDL_JoystickID* pads = SDL_GetGamepads(&count);
   bool found = false;
   for (int i = 0; i < count && !found; ++i) {
-    const SDL_GamepadType type = SDL_GetGamepadTypeForID(pads[i]);
-    found = type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
+    found = is_playstation(SDL_GetGamepadTypeForID(pads[i]));
   }
   SDL_free(pads);
   return found;

@@ -1,0 +1,317 @@
+#include <WebView2.h>
+#include <WebView2EnvironmentOptions.h>
+#include <windows.h>
+#include <winioctl.h>
+#include <wrl.h>
+
+#include <algorithm>
+
+#include "shell.hpp"
+#include "text.h"
+// after windows.h
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+
+namespace fs = std::filesystem;
+using Microsoft::WRL::Callback;
+using Microsoft::WRL::ComPtr;
+
+static const std::wstring kHome = L"https://mako.localhost/";  // answered here, never asked to the network
+constexpr UINT kWork = WM_APP;
+
+static shell::Page page;
+static HWND window;
+static ComPtr<ICoreWebView2Environment> environment;
+static ComPtr<ICoreWebView2Controller> controller;
+static ComPtr<ICoreWebView2> web;
+
+// The manifest makes UTF-8 the narrow encoding of the whole app, the system's functions and std::filesystem included.
+static std::wstring wide(const std::string& s) {
+  std::wstring out(MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0), 0);
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), out.data(), int(out.size()));
+  return out;
+}
+
+static std::string narrow(const std::wstring& s) {
+  std::string out(WideCharToMultiByte(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0, nullptr, nullptr), 0);
+  WideCharToMultiByte(CP_UTF8, 0, s.data(), int(s.size()), out.data(), int(out.size()), nullptr, nullptr);
+  return out;
+}
+
+static fs::path folder(const KNOWNFOLDERID& which) {
+  PWSTR path = nullptr;
+  SHGetKnownFolderPath(which, 0, nullptr, &path);
+  const fs::path found = path ? path : L"";
+  CoTaskMemFree(path);
+  return found;
+}
+
+// ---- The page
+
+static void answer(ICoreWebView2WebResourceRequestedEventArgs* asked) {
+  ComPtr<ICoreWebView2WebResourceRequest> request;
+  PWSTR uri = nullptr;
+  asked->get_Request(&request);
+  request->get_Uri(&uri);
+  const std::wstring address = uri;
+  CoTaskMemFree(uri);
+  const fs::path file = page.file(narrow(address.substr(kHome.size() - 1, address.find_first_of(L"?#") - (kHome.size() - 1))));
+  const bool found = !file.empty() && fs::is_regular_file(file);
+  const std::string content = found ? read_file(file) : "", kind = file.extension().string();
+  const wchar_t* type = kind == ".html"  ? L"text/html; charset=utf-8"
+                        : kind == ".css" ? L"text/css"
+                        : kind == ".js"  ? L"text/javascript"
+                                         : L"image/png";
+  ComPtr<IStream> stream;
+  stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(content.data()), UINT(content.size())));
+  ComPtr<ICoreWebView2WebResourceResponse> response;
+  environment->CreateWebResourceResponse(stream.Get(), found ? 200 : 404, found ? L"OK" : L"Not Found",
+                                         (std::wstring(L"Cache-Control: no-store\r\nContent-Type: ") + type).c_str(), &response);
+  asked->put_Response(response.Get());
+}
+
+static void fill_window() {
+  RECT inside;
+  GetClientRect(window, &inside);
+  if (controller) controller->put_Bounds(inside);
+}
+
+static HRESULT open_page(HRESULT, ICoreWebView2Controller* made) {
+  if (!made) return E_FAIL;
+  controller = made;
+  controller->get_CoreWebView2(&web);
+  ComPtr<ICoreWebView2Settings> settings;
+  web->get_Settings(&settings);
+  settings->put_AreDefaultContextMenusEnabled(FALSE);
+  settings->put_IsStatusBarEnabled(FALSE);
+  settings->put_IsZoomControlEnabled(FALSE);
+  web->add_WebMessageReceived(
+      Callback<ICoreWebView2WebMessageReceivedEventHandler>([](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* e) {
+        PWSTR text = nullptr;
+        if (SUCCEEDED(e->TryGetWebMessageAsString(&text))) page.message(narrow(text));
+        CoTaskMemFree(text);
+        return S_OK;
+      }).Get(),
+      nullptr);
+  web->AddWebResourceRequestedFilter((kHome + L"*").c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+  web->add_WebResourceRequested(
+      Callback<ICoreWebView2WebResourceRequestedEventHandler>([](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* e) {
+        answer(e);
+        return S_OK;
+      }).Get(),
+      nullptr);
+  fill_window();
+  web->Navigate((kHome + L"index.html").c_str());
+  controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+  return S_OK;
+}
+
+static HRESULT open_browser(HRESULT, ICoreWebView2Environment* made) {
+  environment = made;
+  return made ? made->CreateCoreWebView2Controller(window,
+                                                   Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(open_page).Get())
+              : E_FAIL;
+}
+
+// ---- The window
+
+static LRESULT CALLBACK on_event(HWND w, UINT event, WPARAM a, LPARAM b) {
+  switch (event) {
+    case WM_SIZE:
+      fill_window();
+      return 0;
+    case WM_SETFOCUS:  // the page reads the controllers only when it has the focus
+      if (controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+      return 0;
+    case WM_TIMER:
+      SetTimer(w, 1, UINT(page.tick() * 1000), nullptr);
+      return 0;
+    case kWork: {
+      const std::unique_ptr<std::function<void()>> work(reinterpret_cast<std::function<void()>*>(b));
+      (*work)();
+      return 0;
+    }
+    case WM_DESTROY:
+      PostQuitMessage(0);
+      return 0;
+  }
+  return DefWindowProcW(w, event, a, b);
+}
+
+void shell::run(const Page& the_page, bool fullscreen) {
+  page = the_page;
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  WNDCLASSW kind = {};
+  kind.lpfnWndProc = on_event;
+  kind.hInstance = GetModuleHandleW(nullptr);
+  kind.hIcon = LoadIconW(kind.hInstance, MAKEINTRESOURCEW(1));
+  kind.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  kind.hbrBackground = HBRUSH(COLOR_WINDOW + 1);
+  kind.lpszClassName = L"Mako";
+  RegisterClassW(&kind);
+  const int scale = int(GetDpiForSystem());
+  window = CreateWindowW(L"Mako", L"Mako", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1280 * scale / 96, 800 * scale / 96, nullptr,
+                         nullptr, kind.hInstance, nullptr);
+  if (fullscreen) set_fullscreen(true);
+  ShowWindow(window, SW_SHOW);
+
+  const auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+  options->put_AdditionalBrowserArguments(L"--autoplay-policy=no-user-gesture-required");  // the music does not wait for a click
+  const std::wstring cache = (folder(FOLDERID_LocalAppData) / "Mako").wstring();
+  if (FAILED(CreateCoreWebView2EnvironmentWithOptions(
+          nullptr, cache.c_str(), options.Get(),
+          Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(open_browser).Get()))) {
+    MessageBoxW(window, L"Mako needs WebView2, a free part of Windows. Its download page will open: choose the Evergreen Bootstrapper.",
+                L"Mako", MB_OK);
+    ShellExecuteW(nullptr, L"open", L"https://developer.microsoft.com/microsoft-edge/webview2/", nullptr, nullptr, SW_SHOW);
+    return;
+  }
+  SetTimer(window, 1, 1, nullptr);
+  for (MSG message; GetMessageW(&message, nullptr, 0, 0) > 0;) {
+    TranslateMessage(&message);
+    DispatchMessageW(&message);
+  }
+}
+
+void shell::quit() { PostMessageW(window, WM_CLOSE, 0, 0); }
+
+void shell::script(const std::string& code) {
+  if (web) web->ExecuteScript(wide(code).c_str(), nullptr);
+}
+
+void shell::on_main(std::function<void()> work) { PostMessageW(window, kWork, 0, LPARAM(new std::function<void()>(std::move(work)))); }
+
+void shell::set_fullscreen(bool on) {
+  static WINDOWPLACEMENT before = {sizeof before};
+  const bool is = !(GetWindowLongW(window, GWL_STYLE) & WS_CAPTION);
+  if (is == on) return;
+  if (on) {
+    GetWindowPlacement(window, &before);
+    MONITORINFO monitor = {sizeof monitor};
+    GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
+    const RECT r = monitor.rcMonitor;
+    SetWindowLongW(window, GWL_STYLE, WS_POPUP | (GetWindowLongW(window, GWL_STYLE) & WS_VISIBLE));
+    SetWindowPos(window, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED);
+  } else {
+    SetWindowLongW(window, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    SetWindowPlacement(window, &before);
+    SetWindowPos(window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+  }
+}
+
+shell::Screen shell::screen() {
+  struct Search {
+    HMONITOR ours;
+    int count, index;
+  } search = {MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), 0, 0};
+  EnumDisplayMonitors(
+      nullptr, nullptr,
+      [](HMONITOR monitor, HDC, LPRECT, LPARAM to) -> BOOL {
+        auto& search = *reinterpret_cast<Search*>(to);
+        if (monitor == search.ours) search.index = search.count;
+        return ++search.count;
+      },
+      LPARAM(&search));
+  MONITORINFO monitor = {sizeof monitor};
+  GetMonitorInfoW(search.ours, &monitor);
+  const RECT r = monitor.rcMonitor;
+  const int scale = int(GetDpiForWindow(window));  // Qt keeps a screen's corner as it is, and counts its size in points
+  return {search.index, int(r.left), int(r.top), int(r.right - r.left) * 96 / scale, int(r.bottom - r.top) * 96 / scale};
+}
+
+// ---- The games
+
+void shell::bring_to_front(int64_t process) {
+  if (process)
+    AllowSetForegroundWindow(DWORD(process));
+  else
+    SetForegroundWindow(window);
+}
+
+// Only one of its windows: a second request would make Dolphin stop a game that is still putting its things away.
+void shell::ask_to_quit(int64_t process) {
+  struct Search {
+    DWORD process;
+    HWND best;
+    int64_t area;
+  } search = {DWORD(process), nullptr, 0};
+  EnumWindows(
+      [](HWND w, LPARAM to) -> BOOL {
+        auto& search = *reinterpret_cast<Search*>(to);
+        DWORD owner = 0;
+        GetWindowThreadProcessId(w, &owner);
+        RECT r;
+        if (owner != search.process || !IsWindowVisible(w) || !GetWindowRect(w, &r)) return TRUE;
+        const int64_t area = int64_t(r.right - r.left) * (r.bottom - r.top);
+        if (area > search.area) search.area = area, search.best = w;
+        return TRUE;
+      },
+      LPARAM(&search));
+  if (search.best) PostMessageW(search.best, WM_CLOSE, 0, 0);
+}
+
+// Dolphin comes as a folder that people put anywhere: the newest one in the usual places.
+std::string shell::dolphin() {
+  fs::path best;
+  fs::file_time_type newest;
+  std::error_code error;
+  const auto look_in = [&](const auto& self, const fs::path& place, int depth) -> void {
+    const fs::path exe = place / "Dolphin.exe";
+    if (const auto time = fs::last_write_time(exe, error); !error && (best.empty() || time > newest)) best = exe, newest = time;
+    if (depth)
+      for (fs::directory_iterator it(place, fs::directory_options::skip_permission_denied, error), end; !error && it != end;
+           it.increment(error))
+        if (std::error_code no; it->is_directory(no)) self(self, it->path(), depth - 1);
+  };
+  for (const fs::path& root : {folder(FOLDERID_ProgramFiles), folder(FOLDERID_LocalAppData) / "Programs", folder(FOLDERID_Downloads),
+                               folder(FOLDERID_Desktop), folder(FOLDERID_Documents), folder(FOLDERID_Profile), fs::path("C:\\")})
+    for (fs::directory_iterator it(root, fs::directory_options::skip_permission_denied, error), end; !error && it != end;
+         it.increment(error)) {
+      std::string name = it->path().filename().string();
+      std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+      if (std::error_code no; name.find("dolphin") != std::string::npos && it->is_directory(no)) look_in(look_in, it->path(), 2);
+    }
+  return best.string();
+}
+
+// In the order Dolphin itself follows.
+fs::path shell::dolphin_data(const std::string& dolphin) {
+  const wchar_t* key = L"Software\\Dolphin Emulator";
+  const fs::path beside = fs::path(dolphin).parent_path();
+  DWORD local = 0, size = sizeof local;
+  RegGetValueW(HKEY_CURRENT_USER, key, L"LocalUserConfig", RRF_RT_ANY, nullptr, &local, &size);
+  if (local || fs::exists(beside / "portable.txt")) return beside / "User";
+  wchar_t chosen[1024];
+  size = sizeof chosen;
+  if (!RegGetValueW(HKEY_CURRENT_USER, key, L"UserConfigPath", RRF_RT_REG_SZ, nullptr, chosen, &size)) return chosen;
+  const fs::path old = folder(FOLDERID_Documents) / "Dolphin Emulator";
+  return fs::exists(old) ? old : folder(FOLDERID_RoamingAppData) / "Dolphin Emulator";
+}
+
+// A junction: unlike a symbolic link, it asks for no special right.
+void shell::link_folder(const fs::path& target, const fs::path& link) {
+  std::error_code error;
+  if (fs::exists(link, error) || !fs::create_directory(link, error)) return;
+  const std::wstring shown = fs::absolute(target).make_preferred().wstring(), real = L"\\??\\" + shown;
+  struct {
+    DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+    WORD size = 0, reserved = 0, real_at = 0, real_size = 0, shown_at = 0, shown_size = 0;
+    wchar_t names[4096];
+  } data;
+  if (real.size() + shown.size() + 2 > std::size(data.names)) return;
+  data.real_size = WORD(real.size() * 2);
+  data.shown_at = data.real_size + 2;
+  data.shown_size = WORD(shown.size() * 2);
+  data.size = 8 + data.shown_at + data.shown_size + 2;
+  std::copy_n(real.c_str(), real.size() + 1, data.names);
+  std::copy_n(shown.c_str(), shown.size() + 1, data.names + real.size() + 1);
+  const HANDLE handle = CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  DWORD written = 0;
+  const bool made = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, &data, 8 + data.size, nullptr, 0, &written, nullptr);
+  CloseHandle(handle);
+  if (!made) fs::remove(link, error);
+}
+
+std::vector<shell::Box> shell::writing(const fs::path&, Box) { return {}; }

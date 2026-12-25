@@ -65,11 +65,13 @@ static Ini read_ini(const fs::path& path) {
   Ini ini;
   std::istringstream text(read_file(path));
   Section* section = nullptr;
-  for (std::string line; std::getline(text, line);)
+  for (std::string line; std::getline(text, line);) {
+    if (line.ends_with('\r')) line.pop_back();
     if (line.starts_with('['))
       section = &ini[line.substr(1, line.find(']') - 1)];
     else if (section && !line.empty())
       section->push_back(line);
+  }
   return ini;
 }
 
@@ -139,7 +141,7 @@ static void link_folder(const fs::path& ours, const fs::path& theirs) {
   for (const char* saves : {"GC", "Wii"}) fs::create_directories(theirs / saves, error);
   fs::create_directories(ours, error);
   for (const auto& entry : fs::directory_iterator(theirs, error))
-    if (entry.path().filename() != "Config") fs::create_symlink(entry.path(), ours / entry.path().filename(), error);
+    if (entry.is_directory() && entry.path().filename() != "Config") shell::link_folder(entry.path(), ours / entry.path().filename());
   fs::remove_all(ours / "Config", error);
   fs::copy(theirs / "Config", ours / "Config", fs::copy_options::recursive, error);
   fs::create_directories(ours / "Config", error);

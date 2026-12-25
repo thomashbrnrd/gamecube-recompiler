@@ -135,12 +135,19 @@ void shell::bring_to_front(int64_t process) {
     [NSApp activateIgnoringOtherApps:YES];  // a plain request may be refused: the game had the front, not the launcher
 }
 
+void shell::ask_to_quit(int64_t process) { kill(pid_t(process), SIGTERM); }
+
+void shell::link_folder(const std::filesystem::path& target, const std::filesystem::path& link) {
+  std::error_code error;
+  std::filesystem::create_directory_symlink(target, link, error);
+}
+
 std::string shell::dolphin() {
   NSURL* app = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"org.dolphin-emu.dolphin"];
   return app ? [app URLByAppendingPathComponent:@"Contents/MacOS/Dolphin"].path.UTF8String : "";
 }
 
-std::filesystem::path shell::dolphin_data() {
+std::filesystem::path shell::dolphin_data(const std::string&) {
   return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Dolphin"].UTF8String;
 }
 

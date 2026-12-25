@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include <strings.h>
+#include <string_view>
 
 namespace {
 
@@ -44,7 +44,10 @@ bool read_banner(const Dvd& dvd, Banner* banner) {
   constexpr uint32_t kImage = 0x20, kImageSize = Banner::kWidth * Banner::kHeight * 2, kText = kImage + kImageSize;
   constexpr uint32_t kTextSize = 0x140;  // short name, short maker, long name, long maker, description
   const auto files = dvd.disc().files();
-  const auto file = std::find_if(files.begin(), files.end(), [](const ppc::Disc::File& f) { return !strcasecmp(f.path.c_str(), "opening.bnr"); });
+  const auto file = std::find_if(files.begin(), files.end(), [](const ppc::Disc::File& f) {
+    const std::string_view name = "opening.bnr";
+    return std::equal(f.path.begin(), f.path.end(), name.begin(), name.end(), [](char a, char b) { return (a >= 'A' && a <= 'Z' ? a + 32 : a) == b; });
+  });
   std::vector<uint8_t> bnr(kText + kTextSize);
   if (file == files.end() || file->size < bnr.size() || !dvd.read(file->offset, bnr.data(), uint32_t(bnr.size()))) return false;
   if (!std::memcmp(&bnr[0x40], "IMET", 4)) {

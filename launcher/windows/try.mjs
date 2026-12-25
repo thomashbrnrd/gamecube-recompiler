@@ -1,0 +1,131 @@
+// Tries Mako on a fresh Windows, as a new player would: no Dolphin, then a real one, and a tiny disc of ours that only waits.
+// node try.mjs <folder with Mako.exe> <folder with Dolphin> <folder for the pictures>
+import { execFileSync, spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const [mako, dolphin, pictures] = process.argv.slice(2);
+const { APPDATA, USERPROFILE } = process.env;
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const powershell = code => execFileSync('powershell', ['-NoProfile', '-Command', code], { encoding: 'utf8' }).trim();
+let failed = false;
+function check(what, ok, details = '') {
+  console.log(ok ? 'ok  ' : 'FAIL', what, details);
+  failed ||= !ok;
+}
+async function until(what, seconds, test) {
+  for (let i = 0; i < seconds * 4; i++) {
+    const value = await test();
+    if (value) return check(what, true, `(${i / 4} s)`), value;
+    await wait(250);
+  }
+  check(what, false);
+}
+const running = name => powershell(`(Get-Process ${name} -ErrorAction SilentlyContinue | Select -First 1).Id`);
+const front = () =>
+  powershell(`Add-Type -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);'
+    $p = 0; [void][N.W]::GetWindowThreadProcessId([N.W]::GetForegroundWindow(), [ref]$p); (Get-Process -Id $p).ProcessName`);
+const picture = name =>
+  powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+    [System.Drawing.Graphics]::FromImage($b).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size); $b.Save('${join(pictures, name)}.png')`);
+
+function makeDisc(file) {
+  const disc = Buffer.alloc(4 << 20);
+  disc.write('GMKE01', 0);
+  disc.writeUInt32BE(0xc2339f3d, 0x1c);
+  disc.write('Mako test disc', 0x20);
+  disc.writeUInt32BE(0x81200000, 0x2450); // the loader: its start, then its size
+  disc.writeUInt32BE(0x100, 0x2454);
+  const code = {
+    0x00: [0x3cc08120, 0x60c70040, 0x90e30000, 0x60c70044, 0x90e40000, 0x60c7004c, 0x90e50000, 0x4e800020], // gives its three functions
+    0x40: [0x4e800020], // begin
+    0x44: [0x38600000, 0x4e800020], // nothing to load
+    0x4c: [0x3c608120, 0x60630060, 0x4e800020], // where the program starts
+    0x60: [0x48000000], // the program: wait forever
+  };
+  for (const [at, words] of Object.entries(code)) for (const [i, word] of words.entries()) disc.writeUInt32BE(word, 0x2460 + Number(at) + 4 * i);
+  writeFileSync(file, disc);
+}
+
+mkdirSync(pictures, { recursive: true });
+const games = join(USERPROFILE, 'Mes jeux d’été');
+mkdirSync(games, { recursive: true });
+makeDisc(join(games, 'Disque d’essai é.iso'));
+mkdirSync(join(APPDATA, 'Mako'), { recursive: true });
+writeFileSync(join(APPDATA, 'Mako', 'settings.txt'), `folder ${games}\n`);
+
+const app = spawn(join(mako, 'Mako.exe'), {
+  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--autoplay-policy=no-user-gesture-required --remote-debugging-port=9222' },
+});
+app.on('exit', code => console.log('Mako left with', code));
+const target = await until('the page opens', 40, async () => {
+  const list = await fetch('http://127.0.0.1:9222/json').then(r => r.json(), () => []);
+  return list.find(t => t.url.startsWith('https://mako.localhost'));
+});
+if (!target) {
+  picture('0-no-page');
+  process.exit(1);
+}
+const socket = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise(done => socket.addEventListener('open', done));
+let last = 0;
+const page = code =>
+  new Promise(done => {
+    const id = ++last;
+    socket.addEventListener('message', function heard(event) {
+      const answer = JSON.parse(event.data);
+      if (answer.id !== id) return;
+      socket.removeEventListener('message', heard);
+      done(answer.result?.result?.value ?? answer.result?.exceptionDetails?.text);
+    });
+    socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: code, returnByValue: true } }));
+  });
+const press = key => page(`dispatchEvent(new KeyboardEvent('keydown', { key: '${key}' }))`);
+
+await until('the disc is found, accents included', 15, async () => (await page(`document.querySelector('.tile[data-id]')?.dataset.id`)) === 'GMKE01');
+check('the page has the focus', await page('document.hasFocus()'));
+picture('1-menu');
+await press('Enter');
+await wait(800);
+picture('2-game');
+await press('Enter');
+await until('without Dolphin, the player is told', 60, async () => (await page(`document.querySelector('#problem').innerText`))?.includes('needs Dolphin'));
+picture('3-needs-dolphin');
+await press('Escape');
+
+cpSync(dolphin, join(USERPROFILE, 'Downloads', 'dolphin-x64'), { recursive: true });
+await press('Enter');
+await until('Dolphin starts', 60, () => running('Dolphin'));
+await wait(12000);
+picture('4-playing');
+check('Dolphin is in front', front() === 'Dolphin', front());
+console.log(powershell(`(Get-CimInstance Win32_Process -Filter "Name='Dolphin.exe'").CommandLine`));
+console.log(powershell(`Get-Process Dolphin | Select -Expand MainWindowTitle`));
+const ours = join(APPDATA, 'Mako', 'Dolphin');
+console.log('our Dolphin folder:', readdirSync(ours).join(' '));
+console.log(powershell(`Get-ChildItem '${ours}' | ? LinkType | % { $_.Name + ' -> ' + $_.Target }`));
+
+await page(`window.chrome.webview.postMessage('stop')`);
+const asked = Date.now();
+await until('Dolphin leaves when asked', 20, () => !running('Dolphin'));
+check('by itself, before Mako loses patience', Date.now() - asked < 9500, `${Date.now() - asked} ms`);
+await until('the menu is back in front', 5, () => front() === 'Mako');
+check('no error is shown', await page(`document.querySelector('#problem').hidden && document.querySelector('#running').hidden`));
+picture('5-back');
+for (const root of [join(APPDATA, 'Dolphin Emulator'), join(USERPROFILE, 'Documents', 'Dolphin Emulator')])
+  if (existsSync(root)) console.log(root, readdirSync(root, { recursive: true }).slice(0, 20).join(' | '));
+
+await press('Escape');
+await wait(600);
+await page(`document.querySelector('#settings-button').click(); document.activeElement.closest('#settings') && [...document.querySelectorAll('.setting')][5].click()`);
+await wait(1500);
+picture('6-window');
+check('full screen is off', readFileSync(join(APPDATA, 'Mako', 'settings.txt'), 'utf8').includes('fullscreen Off'));
+await page(`window.chrome.webview.postMessage('add-folder')`);
+await wait(4000);
+picture('7-add-folder');
+await page(`window.chrome.webview.postMessage('quit')`);
+await until('Mako quits', 10, () => app.exitCode !== null);
+check('without an error', app.exitCode === 0, app.exitCode);
+process.exit(failed ? 1 : 0);

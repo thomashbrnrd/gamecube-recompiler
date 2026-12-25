@@ -2,7 +2,8 @@
 import { createSound } from './sound.js';
 
 const $ = selector => document.querySelector(selector);
-const app = window.webkit?.messageHandlers?.mako;
+const app = window.webkit?.messageHandlers?.mako ?? window.chrome?.webview; // macOS, Windows
+const mac = navigator.platform.startsWith('Mac');
 const host = (...words) => (app ? app.postMessage(words.join(' ')) : demo(...words));
 
 const columns = 4,
@@ -269,6 +270,7 @@ function askForDolphin() {
     '#problem',
     element('h1', { textContent: 'This game needs Dolphin, a free app. Install it, open it once, then come back here.' }),
     choice('Not Now', () => hide('#problem')),
+    ...(mac ? [] : [choice('I Have It', () => host('find-dolphin'))]),
     choice('Get Dolphin', () => host('get-dolphin'), true),
   );
 }
@@ -389,7 +391,8 @@ function receive(news) {
       '#running',
       element('h1', { textContent: state.playing.title }),
       element('p', {
-        textContent: 'To come back to the menu, hold both small middle buttons of the controller for a second, or press ⌘Q.',
+        textContent:
+          'To come back to the menu, hold both small middle buttons of the controller for a second, or press ' + (mac ? '⌘Q.' : 'Alt+F4.'),
       }),
       choice('Quit Game', () => host('stop')),
     );

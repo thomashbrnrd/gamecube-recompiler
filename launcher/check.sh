@@ -3,5 +3,5 @@
 set -e
 cd "$(dirname "$0")"
 if [ "$1" = --fix ]; then biome="check --write" format=-i; else biome=check format="--dry-run --Werror"; fi
-npx --yes @biomejs/biome@2.6.12 $biome web
+npx --yes @biomejs/biome@2.6.12 $biome web windows
 xcrun clang-format $format *.cpp *.mm *.hpp *.h

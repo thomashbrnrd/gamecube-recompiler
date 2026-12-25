@@ -2,7 +2,12 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 #include <zstd.h>
 
 #include <algorithm>
@@ -15,7 +20,23 @@ namespace {
 uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }
 uint64_t be64(const uint8_t* p) { return uint64_t(be32(p)) << 32 | be32(p + 4); }
 
+#ifdef _WIN32
+constexpr int kReadOnly = O_RDONLY | O_BINARY;
+using Stat = struct _stat64;
+int status(int fd, Stat* st) { return _fstat64(fd, st); }
+bool read_at(int fd, uint64_t offset, void* out, uint64_t size) {
+  OVERLAPPED at = {};
+  at.Offset = DWORD(offset);
+  at.OffsetHigh = DWORD(offset >> 32);
+  DWORD done = 0;
+  return ReadFile(HANDLE(_get_osfhandle(fd)), out, DWORD(size), &done, &at) && done == size;
+}
+#else
+constexpr int kReadOnly = O_RDONLY;
+using Stat = struct stat;
+int status(int fd, Stat* st) { return fstat(fd, st); }
 bool read_at(int fd, uint64_t offset, void* out, uint64_t size) { return pread(fd, out, size, off_t(offset)) == ssize_t(size); }
+#endif
 
 bool decompress(const std::vector<uint8_t>& in, std::vector<uint8_t>* out) {
   return ZSTD_decompress(out->data(), out->size(), in.data(), in.size()) == out->size();
@@ -34,9 +55,9 @@ Disc::~Disc() {
 }
 
 bool Disc::open(const std::string& path, std::string* error) {
-  fd_ = ::open(path.c_str(), O_RDONLY);
-  struct stat st;
-  if (fd_ < 0 || fstat(fd_, &st) != 0) {
+  fd_ = ::open(path.c_str(), kReadOnly);
+  Stat st;
+  if (fd_ < 0 || status(fd_, &st) != 0) {
     *error = "cannot open " + path;
     return false;
   }

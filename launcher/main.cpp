@@ -156,7 +156,13 @@ static bool is_native(const std::string& id, const Game& game) {
   return fs::exists(native / "game") && (fs::exists(native / "disc") || game.native_readable);
 }
 
-static Saves saves() { return {shell::dolphin_data(), data.parent_path().parent_path() / "ppcrecomp", data / "Old Saves"}; }
+// The one the player showed, or the one the system finds.
+static std::string dolphin() {
+  const auto chosen = settings.find("dolphin");
+  return chosen != settings.end() && fs::exists(chosen->second) ? chosen->second : shell::dolphin();
+}
+
+static Saves saves() { return {shell::dolphin_data(dolphin()), data.parent_path().parent_path() / "ppcrecomp", data / "Old Saves"}; }
 
 static void send_games() {
   std::string list;
@@ -196,6 +202,22 @@ static void add_folder() {
       },
       nullptr, nullptr, nullptr, false);
 }
+
+#ifdef _WIN32  // where Dolphin is a folder that can be anywhere
+static void find_dolphin() {
+  static const SDL_DialogFileFilter kind = {"Dolphin", "exe"};
+  SDL_ShowOpenFileDialog(
+      [](void*, const char* const* chosen, int) {
+        if (!chosen || !*chosen) return;
+        shell::on_main([file = std::string(*chosen)] {
+          settings["dolphin"] = file;
+          save_settings();
+          send("problem:'Dolphin is ready. Have fun!'");
+        });
+      },
+      nullptr, nullptr, &kind, 1, nullptr, false);
+}
+#endif
 
 // ---- Controllers, in the order of the players. The page reads them in the menu; behind a game it no longer can, so the way back
 // is watched here.
@@ -285,11 +307,12 @@ static std::vector<std::string> command(const std::string& id, const Game& game)
     const fs::path disc = fs::exists(native / "disc") ? fs::canonical(native / "disc") : game.disc;
     return {fs::canonical(native / "game").string(), "--disc", disc.string(), "--render", "--fullscreen"};
   }
-  const std::string dolphin = shell::dolphin();
-  if (dolphin.empty()) return {};
+  const std::string emulator = dolphin();
+  if (emulator.empty()) return {};
   // The player's own Dolphin, with its saves and settings, but for these, the controllers and the screen.
-  std::vector<std::string> words = {dolphin, "-b"};
-  for (const auto& word : prepare_dolphin(data / "Dolphin", shell::dolphin_data(), players(), shell::screen())) words.push_back(word);
+  std::vector<std::string> words = {emulator, "-b"};
+  for (const auto& word : prepare_dolphin(data / "Dolphin", shell::dolphin_data(emulator), players(), shell::screen()))
+    words.push_back(word);
   for (const char* setting : {"Dolphin.Display.Fullscreen=True", "Dolphin.Interface.ConfirmStop=False", "Graphics.Settings.ShowFPS=False",
                               "Graphics.Settings.InternalResolution=0",   // as sharp as the screen
                               "Dolphin.Analytics.PermissionAsked=True"})  // no question before a first game, and nothing sent
@@ -332,7 +355,7 @@ static void bring_save(const std::string& id) {
 static void stop() {
   if (!process || stop_asked) return;
   stop_asked = SDL_GetTicks();
-  SDL_KillProcess(process, false);
+  shell::ask_to_quit(SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0));
 }
 
 static void watch_game() {
@@ -426,6 +449,10 @@ static void on_message(const std::string& message) {
     bring_save(rest);
   else if (word == "get-dolphin")
     SDL_OpenURL("https://dolphin-emu.org/download/");
+#ifdef _WIN32
+  else if (word == "find-dolphin")
+    find_dolphin();
+#endif
   else if (word == "stop")
     stop();
   else if (word == "quit")

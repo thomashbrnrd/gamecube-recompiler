@@ -1,0 +1,3 @@
+{
+  "dependencies": ["curl", "sdl3", "webview2", "zstd"]
+}

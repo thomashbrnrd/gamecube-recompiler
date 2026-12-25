@@ -1,4 +1,5 @@
-// What differs from one system to another: the window with the web page in it, and a few services. shell_mac.mm for macOS.
+// What differs from one system to another: the window with the web page in it, and a few services. shell_mac.mm for macOS,
+// shell_win.cpp for Windows.
 #pragma once
 
 #include <filesystem>
@@ -28,10 +29,12 @@ void quit();
 void script(const std::string& code);      // runs it in the page
 void on_main(std::function<void()> work);  // the only one to call from another thread
 void set_fullscreen(bool on);
-Screen screen();                                                         // the one the launcher is on
-void bring_to_front(int64_t process);                                    // 0: the launcher
-std::string dolphin();                                                   // its executable; empty if it is not installed
-std::filesystem::path dolphin_data();                                    // the folder with its saves and settings
+Screen screen();                                                 // the one the launcher is on
+void bring_to_front(int64_t process);                            // 0: the launcher
+void ask_to_quit(int64_t process);                               // as closing its window does
+std::string dolphin();                                           // its executable; empty if it is not installed
+std::filesystem::path dolphin_data(const std::string& dolphin);  // the folder with its saves and settings
+void link_folder(const std::filesystem::path& target, const std::filesystem::path& link);
 std::vector<Box> writing(const std::filesystem::path& cover, Box part);  // where letters are; none if the system cannot tell
 
 }  // namespace shell

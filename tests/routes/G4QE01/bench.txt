@@ -1,0 +1,38 @@
+# Benchmark and screens compared with Dolphin, from a new card: a match between Mario and Luigi, left alone.
+wait 900
+capture warning
+press a
+wait 200
+capture create-file
+press a
+wait 1100
+press a
+wait 800
+press start
+wait 200
+capture main-menu
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+press a
+wait 200
+press left
+wait 200
+press a
+wait 200
+press a
+wait 400
+press a
+wait 200
+stick -100 0 10
+wait 200
+press a
+wait 300
+press a
+wait 1500
+measure match 15

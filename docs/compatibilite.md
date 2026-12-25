@@ -8,17 +8,17 @@ relue image par image. « Jusqu'où » dit ce qui a été vu, pas ce qui est gar
 | Fire Emblem: Path of Radiance | `GFEP01` | jouable (prologue, combats, sauvegardes) | validé à l'écoute | — |
 | Mario Kart: Double Dash!! | `GM4P01` | jouable (course complète, 2 joueurs) | validé à l'écoute | — |
 | Mario Kart Wii (Wii) | `RMCP01` | jouable à la manette GameCube (Grand Prix complet, bataille, 2 et 4 joueurs) | mesuré | traînées sur la carte ; `docs/RMCP01.md` |
-| Mario Power Tennis | `GOME01` | un match se joue | mesuré | ombre mouchetée, à comparer avec Dolphin |
+| Mario Power Tennis | `GOME01` | un match se joue | mesuré | **lignes du court en partie absentes** (visibles dans Dolphin) ; ombre mouchetée, à comparer |
 | Astérix & Obélix XXL | `GAGP70` | en jeu : premier niveau, personnage à l'écran | mesuré | compresseur audio non fait |
 | Gauntlet: Dark Legacy | `GUNP5D` | en jeu : la tour, premier dialogue ; menus identiques à Dolphin | non vérifié | — |
 | Mario Party 6 | `GP6P01` | en jeu : une partie commence, premier plateau | non vérifié | 131 modules `.rel` dans l'interpréteur |
 | Super Mario Strikers | `G4QE01` | en jeu : un match | non vérifié | terrain noir pendant les premières secondes, à comparer avec Dolphin |
-| Super Smash Bros. Melee | `GALP01` | en jeu : un combat du mode Classique | mesuré | — |
+| Super Smash Bros. Melee | `GALP01` | en jeu : combats (Classique, Event Match) | mesuré | image environ 9 % trop large : Dolphin laisse des bords noirs, nous remplissons le 4:3 |
 | Fire Emblem: Radiant Dawn (Wii) | `RFEP01` | en jeu à la manette GameCube : vidéos, tutoriel, carte du prologue, combats 3D, sauvegarde en combat relue | non vérifié | `docs/RFEP01.md` |
 | Zelda: Twilight Princess | `GZ2P01` | en jeu : création de sauvegarde, premières scènes | non vérifié | — |
 | Monster Hunter Tri (Wii) | `RMHP08` | vidéo d'ouverture, écran-titre | non vérifié | — |
 | New Super Mario Bros. Wii (Wii) | `SMNE01` | premiers écrans | non vérifié | attend une télécommande Wii |
-| Zelda: Four Swords Adventures | `G4SP01` | menus, création de sauvegarde | non vérifié | le joueur aveugle répond « No » |
+| Zelda: Four Swords Adventures | `G4SP01` | création de sauvegarde, histoire d'ouverture | non vérifié | — |
 | Harry Potter et la Coupe de Feu | `GH4P69` | menu principal | non vérifié | — |
 
 « Mesuré » : un niveau sonore normal a été enregistré (`--wav`), sans écoute humaine.
@@ -58,11 +58,12 @@ colonne « Written for this game » de la page. **12 jeux sur 16 tournent sans r
 
 ## Comparer une scène avec Dolphin
 
-`python3 tools/compare_images.py <ID> --card CARTE [--save]` joue `tests/routes/<ID>/images.txt` des deux côtés et note chaque écran :
-part des pixels semblables (écart d'au plus 16 sur 255 par couleur, en 640×480, bords noirs retirés de chaque côté). Quatre images par écran et par
+`python3 tools/compare_images.py <ID> --card CARTE [--save]` joue `tests/routes/<ID>/images.txt` (sinon `bench.txt`) des deux côtés et note chaque écran :
+part des pixels semblables (écart d'au plus 16 sur 255 par couleur, en 640×480, bords noirs retirés de chaque côté, puis les deux cadres calés l'un sur l'autre : une position ou une proportion fausse ne se voit donc pas dans la note). Quatre images par écran et par
 côté : les pixels qui changent de l'une à l'autre sont animés et ne sont pas notés ; la part fixe de l'écran est donnée à côté de la note. Il écrit aussi notre image, celle de Dolphin et leur différence dans `build/compare/<ID>/` :
 **les regarder avant de croire une note**. `--again` recalcule sans rejouer ; `--save` met à jour la page.
 
-Pièges : les deux chargent à leur rythme, donc capturer des écrans qui attendent le joueur ; une animation lente
+Pièges : un jeu dont la traduction est plus vieille que le recompilateur peut ne plus démarrer (`python3 tools/rebuild.py` les refait tous) ; éviter les
+scènes tirées au hasard (l'adversaire du mode Classique de Melee) ; les deux chargent à leur rythme, donc capturer des écrans qui attendent le joueur ; une animation lente
 (compte à rebours, chronomètre) peut échapper au tri et faire baisser la note sans être un défaut ; une part fixe faible rend la note peu parlante. L'écran « Start » de
 Fire Emblem a été retiré : Dolphin était resté sur le menu précédent (9,9 %, sans rapport avec le rendu).

@@ -31,3 +31,8 @@ personnage et du décor, combat contre l'ordinateur. Essayé par script seulemen
   profil de jeu** (`tools/record_profile.py RSBE01`), 30,1 M pour Dolphin. Énergie CPU 13,1 → 6 mJ par image (Dolphin 6,0). L'interpréteur ne pèse
   presque plus. **Regarder les captures de Dolphin** : deux passages où il était resté dans la vidéo ont été jetés. Combat identique (mêmes dégâts, même place), et la partie de l'utilisateur
   rejouée arrive à la même image, avec les mêmes nombres de tracés tout du long.
+- **Face à Dolphin, le soir du 25 décembre** (3 passages chacun) : à 60 images/s, 30,7 M d'instructions par image contre 32,6 (29,6 à 32,6 chez Dolphin) et 4,4 mJ
+  contre 5,5 (les plages se touchent) : **égalité**, pas une avance. Sans limite de vitesse, Dolphin reste devant : 29,4 M contre 33,4. Ce qui a été gagné :
+  `docs/optimisations.md`.
+- **Un banc faux, jeté** : une manette allumée dans la pièce rejoignait la partie comme joueur 2 et bloquait le choix des personnages, chez nous seulement. Les
+  lancements par script (`--control`) ignorent maintenant les manettes de l'hôte.

@@ -33,7 +33,7 @@ Instructions par image (en millions), même scène des deux côtés ; Dolphin en
 | Path of Radiance, carte | 19,4 → 16,1 → 15,5 (42,9) |
 | Double Dash, course | 52,7 → 42,3 → 38,8 → 37,8 (43,2) |
 | Mario Kart Wii, menu | 65 → 37,4 (41,1) |
-| Brawl, combat | 66,9 → 38,3 → 37,3 (30,1) : Dolphin encore devant |
+| Brawl, combat | 66,9 → 38,3 → 37,3 → 30,7 (30,1 puis 32,6) : à égalité |
 | Radiant Dawn, carte | 40,8 → 25,2 (29,4) |
 | Radiant Dawn, combat | 40,1 → 25,2 (30,8) |
 
@@ -47,6 +47,15 @@ Instructions par image (en millions), même scène des deux côtés ; Dolphin en
 - **Plus de cycles, deux fois moins d'énergie** : macOS nous plaçait sur les cœurs économes. Un chiffre seul ne dit pas qui gagne.
 - **Le gain trop beau** (Radiant Dawn, 25 déc.) : une règle d'horloge divisait le travail, mais mettait les combats à 30 images/s au lieu de 60. Corrigée
   le jour même : l'essentiel du gain était réel, une partie du code était prise à tort pour de l'attente. `docs/optimisations.md`
+
+- **Une manette allumée dans la pièce a faussé un banc** (Brawl, 25 déc.) : elle entrait dans la partie, le jeu restait au choix des personnages, et nous
+  semblions passer devant Dolphin. Les scripts ignorent maintenant les manettes, et chaque profil enregistre une image de la scène mesurée.
+- **Un dossier de mesures réutilisé** mélangeait d'anciens passages aux nouveaux : un dossier neuf par banc.
+
+- **Des jeux qui ne démarraient plus** : on les recompilait sans les retraduire, avec un moteur dont les règles d'attente avaient changé. Les tests des jeux
+  de référence ne le voyaient pas. `tools/rebuild.py` refait maintenant tous les jeux.
+- **Des notes d'image trop basses** : quelques pixels de décalage entre les deux cadres suffisaient. Une fois calés, la plupart des jeux passent à 99 %, et les vrais
+  défauts ressortent : des lignes absentes du court de Mario Tennis.
 
 ## Des sujets faciles à montrer
 - Le même combat ou la même course côte à côte avec Dolphin, compteurs affichés.

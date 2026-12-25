@@ -39,11 +39,11 @@ def measured(games):
         name, scene = ([(None, None)] + [s for s in g.get("speed", {}).get("values", {}).items() if s[0] != "unlimited"])[-1]
         if scene:
             scenes.append(scene)
-            rows.append((f"{g['name']} ({name.replace('-', ' ')})", *(versus(scene, k) for k in ("instructions_per_frame", "cpu_percent"))))
-    fewer, lighter = (sum(s["ours"][k] < s["dolphin"][k] for s in scenes) for k in ("instructions_per_frame", "cpu_percent"))
+            rows.append((f"{g['name']} ({name.replace('-', ' ')})", *(versus(scene, k) for k in ("instructions_per_frame", "cpu_mj_per_frame"))))
+    fewer, lighter = (sum(s["ours"][k] < s["dolphin"][k] for s in scenes) for k in ("instructions_per_frame", "cpu_mj_per_frame"))
     date = datetime.date.fromisoformat(max(g["speed"]["date"] for g in games if "speed" in g))
-    return (table(("Mako / Dolphin", "Instructions per frame (M)", "Processor use (% of a core)"), *rows)
-            + f"\n\nLast measured on {date.day} {date:%B %Y}. Mako needs fewer instructions in {fewer} of these {len(scenes)} games, and less processor time in {lighter}.")
+    return (table(("Mako / Dolphin", "Instructions per frame (M)", "Processor energy per frame (mJ)"), *rows)
+            + f"\n\nLast measured on {date.day} {date:%B %Y}. Mako needs fewer instructions in {fewer} of these {len(scenes)} games, and less energy in {lighter}.")
 
 
 def update(root=ROOT):

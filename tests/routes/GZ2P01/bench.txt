@@ -1,0 +1,40 @@
+# Benchmark and screens compared with Dolphin, from a new card: the save menus, then the opening scene, on its first lines.
+wait 900
+capture warning
+press a
+wait 1500
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 200
+press a
+wait 200
+stick -100 0 8
+wait 40
+capture create-file
+press a
+wait 400
+press a
+wait 200
+capture quest-logs
+press a
+wait 200
+capture name
+press start
+wait 200
+press a
+wait 200
+press start
+wait 200
+press a
+wait 200
+capture settings
+press start
+wait 200
+press a
+wait 900
+measure scene 15

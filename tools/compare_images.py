@@ -7,8 +7,8 @@ The route (default: tests/routes/<ID>/images.txt, or bench.txt without one) is a
 (tools/bench_dolphin.py: wait, press, stick) with `capture NAME` lines; without a card, both start from the same new one. Both sides load at their own pace, so
 capture screens that wait for the player. What is animated there is never at the same instant on both sides: each side
 takes a few pictures, and pixels that change from one to the next are left out. The score is the share of the others
-that look the same: at most 16 apart, of 255, on every channel, once both are cropped to the game's image, in the same
-colours and at the original resolution. Writes DIR/NAME.png (ours, Dolphin, difference x4, animated parts in blue): look
+that look the same: at most 16 apart, of 255, on every channel, once both are cropped to the game's image and laid over
+each other, in the same colours and at the original resolution. Writes DIR/NAME.png (ours, Dolphin, difference x4, animated parts in blue): look
 at it before trusting a score. --save records the scores in docs/games.json. Needs ffmpeg and numpy.
 """
 
@@ -59,7 +59,34 @@ def frame(side, shots):
                           f"crop=iw:ih-{SIDES[side]}:0:{SIDES[side]},cropdetect=limit=24:round=2:skip=0:reset=0", "-f", "null", "-"],
                          check=True, capture_output=True, text=True).stderr
     w, h, x, y = map(int, re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", log)[-1])
-    return f"crop={w}:{h}:{x}:{y + SIDES[side]},scale=640:480:flags=area"
+    return x, y + SIDES[side], x + w, y + SIDES[side] + h
+
+
+def cropped(edges):
+    left, top, right, bottom = edges
+    return f"crop={right - left}:{bottom - top}:{left}:{top}:exact=1,scale=640:480:flags=area"
+
+
+def align(moved, frames, captures, shots, pool):
+    """Moves the edges of one side's frame until both pictures overlap best: dark borders are only seen to within a few
+    pixels. Returns what still differs, and the frames."""
+    def pictures(side, edges):
+        return list(pool.map(lambda scene: read(shots / f"{side}-{scene}.0.png", cropped(edges)), captures))
+
+    def distance(edges):
+        try:
+            return sum(np.abs(a - b).mean() for a, b in zip(pictures(moved, edges), target))
+        except subprocess.CalledProcessError:  # out of the screenshot
+            return np.inf
+
+    target, best = next(pictures(side, frames[side]) for side in SIDES if side != moved), frames[moved]
+    lowest = distance(best)
+    for step in (16, 8, 4, 2, 1):
+        for edges, way in itertools.product(({0, 2}, {1, 3}, {0}, {1}, {2}, {3}), (-step, step)):  # whole picture, then each edge
+            tried = [v + way * (i in edges) for i, v in enumerate(best)]
+            if (d := distance(tried)) < lowest:
+                best, lowest = tried, d
+    return lowest, {**frames, moved: best}
 
 
 def read(shot, crop):
@@ -117,9 +144,11 @@ def main():
     if not args.again:
         keep_display_on()
         record(args, shots)
-    frames = [frame(side, shots) for side in SIDES]
     captures = re.findall(r"^capture (\S+)", args.scenario.read_text(), re.M)
-    with ThreadPoolExecutor(4) as pool:
+    frames = {side: frame(side, shots) for side in SIDES}
+    with ThreadPoolExecutor(6) as pool:
+        _, frames = min((align(side, frames, captures, shots, pool) for side in SIDES), key=lambda found: found[0])
+        frames = [cropped(frames[side]) for side in SIDES]
         scores = dict(zip(captures, pool.map(lambda scene: compare(scene, frames, shots, out), captures)))
     for name, score in scores.items():
         print(f"{name}: {score['match']} % the same, on the {score['still']} % of the screen that is still, {out / (name + '.png')}")

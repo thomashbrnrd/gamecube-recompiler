@@ -12,6 +12,7 @@ press a
 wait 200
 press a
 wait 400
+capture map
 measure map 10
 press x
 wait 120

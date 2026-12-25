@@ -120,7 +120,11 @@ class Side:
         return sorted(inside)
 
     def capture(self, name, out):
-        subprocess.run([ROOT / "tools" / "capture_window.sh", f"{out}-{name}.png", str(self.proc.pid)])
+        picture = Path(f"{out}-{name}.png")
+        for _ in range(3):  # macOS now and then refuses one
+            subprocess.run([ROOT / "tools" / "capture_window.sh", picture, str(self.proc.pid)])
+            if picture.exists():
+                break
 
     def play(self, scenario, out):
         results = []
@@ -235,7 +239,7 @@ class Dolphin(Side):
         config = user / "Config"
         (config / "Dolphin.ini").write_text(
             f"[Core]\nGFXBackend = Metal\nPrecisionFrameTiming = {precise}\nSIDevice0 = 6\nSlotA = 1\nFastDiscSpeed = True\n"
-            f"MemcardAPath = {user / 'card.raw'}\n[DSP]\nVolume = 0\n[Input]\nBackgroundInput = True\n[Interface]\nConfirmStop = False\nUsePanicHandlers = False\nSkipNKitWarning = True\n"
+            f"MemcardAPath = {user / 'card.raw'}\n[DSP]\nVolume = 0\n[Input]\nBackgroundInput = True\n[Interface]\nConfirmStop = False\nOnScreenDisplayMessages = False\nUsePanicHandlers = False\nSkipNKitWarning = True\n"
             "[General]\nHotkeysRequireFocus = False\n[Analytics]\nPermissionAsked = True\nEnabled = False\n"
             "[Display]\nRenderWindowWidth = {}\nRenderWindowHeight = {}\n".format(*window_size(game)))
         (config / "WiimoteNew.ini").write_text("[Wiimote1]\nSource = 0\n")  # the GameCube controller plays
@@ -244,7 +248,8 @@ class Dolphin(Side):
             "[GCPad1]\nDevice = Pipe/0/p1\nButtons/A = `Button A`\nButtons/B = `Button B`\nButtons/X = `Button X`\n"
             "Buttons/Start = `Button START`\n"
             "Main Stick/Up = `Axis MAIN Y +`\nMain Stick/Down = `Axis MAIN Y -`\n"
-            "Main Stick/Left = `Axis MAIN X -`\nMain Stick/Right = `Axis MAIN X +`\n")
+            "Main Stick/Left = `Axis MAIN X -`\nMain Stick/Right = `Axis MAIN X +`\n"
+            "D-Pad/Up = `Button D_UP`\nD-Pad/Down = `Button D_DOWN`\nD-Pad/Left = `Button D_LEFT`\nD-Pad/Right = `Button D_RIGHT`\n")
         (config / "Hotkeys.ini").write_text(
             "[Hotkeys]\nDevice = Pipe/0/p1\nEmulation Speed/Disable Emulation Speed Limit = `Button Z`\n")
         for log in (user / "Logs").glob("*times*"):
@@ -263,9 +268,11 @@ class Dolphin(Side):
         if words[0] == "wait":
             self.sleep_fields(int(words[1]))
         elif words[0] == "press":
-            self.pipe.write(f"PRESS {words[1].upper()}\n")
+            button = words[1].upper()
+            button = "D_" + button if button in ("UP", "DOWN", "LEFT", "RIGHT") else button
+            self.pipe.write(f"PRESS {button}\n")
             self.sleep_fields(6)
-            self.pipe.write(f"RELEASE {words[1].upper()}\n")
+            self.pipe.write(f"RELEASE {button}\n")
         elif words[0] == "stick":
             x, y = (min(1, max(0, 0.5 + int(v) / 208)) for v in words[1:3])  # Dolphin's full tilt is a real stick's: 104
             self.pipe.write(f"SET MAIN {x} {y}\n")

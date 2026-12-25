@@ -8,12 +8,12 @@
    "date": "2026-12-25",
    "values": {
     "map": {
-     "match": 97.6,
+     "match": 99.9,
      "still": 96.1
     },
     "map-menu": {
-     "match": 98.4,
-     "still": 97.9
+     "match": 99.9,
+     "still": 98.0
     }
    }
   },
@@ -109,35 +109,35 @@
    "date": "2026-12-25",
    "values": {
     "refresh-rate": {
-     "match": 91.9,
-     "still": 28.1
+     "match": 92.7,
+     "still": 27.9
     },
     "title": {
-     "match": 97.7,
-     "still": 97.0
+     "match": 100.0,
+     "still": 97.1
     },
     "main-menu": {
-     "match": 96.7,
+     "match": 100.0,
      "still": 100.0
     },
     "modes": {
-     "match": 94.6,
-     "still": 23.2
+     "match": 100.0,
+     "still": 23.3
     },
     "characters": {
-     "match": 94.2,
+     "match": 99.3,
      "still": 37.3
     },
     "cups": {
-     "match": 88.6,
-     "still": 22.0
+     "match": 99.9,
+     "still": 22.2
     },
     "cup-chosen": {
-     "match": 89.3,
-     "still": 23.0
+     "match": 99.9,
+     "still": 23.1
     },
     "race": {
-     "match": 95.0,
+     "match": 96.5,
      "still": 87.8
     }
    }
@@ -264,39 +264,39 @@
    "date": "2026-12-25",
    "values": {
     "title": {
-     "match": 99.5,
+     "match": 100.0,
      "still": 98.4
     },
     "licence": {
-     "match": 96.1,
+     "match": 98.0,
      "still": 94.8
     },
     "main-menu": {
-     "match": 96.1,
+     "match": 98.9,
      "still": 88.8
     },
     "single-player": {
-     "match": 99.0,
-     "still": 32.8
+     "match": 97.0,
+     "still": 32.7
     },
     "class": {
-     "match": 99.3,
-     "still": 35.8
+     "match": 97.0,
+     "still": 35.9
     },
     "characters": {
-     "match": 99.1,
-     "still": 33.8
+     "match": 97.3,
+     "still": 33.9
     },
     "vehicles": {
-     "match": 98.8,
-     "still": 37.0
+     "match": 97.2,
+     "still": 36.9
     },
     "cups": {
-     "match": 98.7,
+     "match": 95.2,
      "still": 30.4
     },
     "race": {
-     "match": 97.9,
+     "match": 98.0,
      "still": 91.8
     }
    }
@@ -426,65 +426,103 @@
    "values": {
     "menu": {
      "dolphin": {
-      "runs": 2,
-      "instructions_per_frame": 13.8,
-      "cycles_per_frame": 9.6,
-      "fps": 60.0,
+      "runs": 3,
+      "instructions_per_frame": 14.0,
+      "cycles_per_frame": 10.8,
+      "p_core_share": 1.6,
+      "fps": 59.9,
       "p50_ms": 16.7,
       "p99_ms": 18.2,
-      "worst_ms": 22.2,
-      "cpu_percent": 37.3,
-      "cpu_ms_per_frame": 6.2,
-      "cpu_mj_per_frame": 0.8,
-      "gpu_ms_per_frame": 4.4,
-      "memory_mb": 856.5,
-      "load": 2.0
+      "worst_ms": 19.4,
+      "cpu_percent": 38.7,
+      "cpu_ms_per_frame": 6.5,
+      "cpu_mj_per_frame": 1.0,
+      "gpu_ms_per_frame": 4.2,
+      "memory_mb": 866.4,
+      "load": 4.0
      },
      "ours": {
-      "runs": 2,
-      "instructions_per_frame": 12.7,
-      "cycles_per_frame": 8.3,
-      "fps": 60.1,
+      "runs": 3,
+      "instructions_per_frame": 11.9,
+      "cycles_per_frame": 8.4,
+      "p_core_share": 0.4,
+      "fps": 60.0,
       "p50_ms": 16.7,
       "p99_ms": 17.7,
-      "worst_ms": 20.0,
-      "cpu_percent": 28.1,
-      "cpu_ms_per_frame": 4.7,
-      "cpu_mj_per_frame": 1.7,
+      "worst_ms": 17.8,
+      "cpu_percent": 37.5,
+      "cpu_ms_per_frame": 6.3,
+      "cpu_mj_per_frame": 0.7,
       "gpu_ms_per_frame": 3.5,
-      "memory_mb": 1107.6,
-      "load": 2.6
+      "memory_mb": 1072.8,
+      "load": 2.0
      }
     },
     "fight": {
      "dolphin": {
-      "runs": 2,
-      "instructions_per_frame": 30.1,
-      "cycles_per_frame": 12.0,
-      "fps": 59.4,
+      "runs": 3,
+      "instructions_per_frame": 32.6,
+      "cycles_per_frame": 11.4,
+      "p_core_share": 90.0,
+      "fps": 59.9,
       "p50_ms": 16.7,
-      "p99_ms": 18.6,
-      "worst_ms": 280.2,
-      "cpu_percent": 33.7,
-      "cpu_ms_per_frame": 5.7,
-      "cpu_mj_per_frame": 6.0,
-      "gpu_ms_per_frame": 4.3,
-      "memory_mb": 1022.1,
-      "load": 1.8
+      "p99_ms": 18.2,
+      "worst_ms": 92.6,
+      "cpu_percent": 35.3,
+      "cpu_ms_per_frame": 5.9,
+      "cpu_mj_per_frame": 5.5,
+      "gpu_ms_per_frame": 4.6,
+      "memory_mb": 1027.4,
+      "load": 2.8
      },
      "ours": {
-      "runs": 2,
-      "instructions_per_frame": 37.3,
-      "cycles_per_frame": 12.8,
+      "runs": 3,
+      "instructions_per_frame": 30.7,
+      "cycles_per_frame": 15.8,
+      "p_core_share": 46.6,
       "fps": 60.0,
       "p50_ms": 16.7,
-      "p99_ms": 17.5,
-      "worst_ms": 49.9,
-      "cpu_percent": 37.7,
-      "cpu_ms_per_frame": 6.3,
-      "cpu_mj_per_frame": 6.4,
-      "gpu_ms_per_frame": 4.4,
-      "memory_mb": 1199.0,
+      "p99_ms": 17.7,
+      "worst_ms": 20.8,
+      "cpu_percent": 44.6,
+      "cpu_ms_per_frame": 7.4,
+      "cpu_mj_per_frame": 4.4,
+      "gpu_ms_per_frame": 4.2,
+      "memory_mb": 1115.6,
+      "load": 2.3
+     }
+    },
+    "unlimited": {
+     "dolphin": {
+      "runs": 3,
+      "instructions_per_frame": 29.4,
+      "cycles_per_frame": 10.7,
+      "p_core_share": 92.9,
+      "fps": 117.0,
+      "p50_ms": 8.3,
+      "p99_ms": 9.5,
+      "worst_ms": 210.8,
+      "cpu_percent": 46.2,
+      "cpu_ms_per_frame": 4.0,
+      "cpu_mj_per_frame": 6.8,
+      "gpu_ms_per_frame": 5.1,
+      "memory_mb": 1036.9,
+      "load": 2.5
+     },
+     "ours": {
+      "runs": 3,
+      "instructions_per_frame": 33.4,
+      "cycles_per_frame": 11.6,
+      "p_core_share": 97.8,
+      "fps": 127.3,
+      "p50_ms": 8.3,
+      "p99_ms": 10.7,
+      "worst_ms": 14.6,
+      "cpu_percent": 36.5,
+      "cpu_ms_per_frame": 2.9,
+      "cpu_mj_per_frame": 14.1,
+      "gpu_ms_per_frame": 5.5,
+      "memory_mb": 1131.5,
       "load": 2.5
      }
     }
@@ -503,13 +541,26 @@
     "interpreted_modules": 125,
     "speed_profile": true
    }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "chosen": {
+     "match": 94.7,
+     "still": 57.4
+    },
+    "stage": {
+     "match": 97.0,
+     "still": 96.0
+    }
+   }
   }
  },
  "GOME01": {
   "name": "Mario Power Tennis",
   "console": "GameCube",
   "state": "In game",
-  "note": "A match can be played; one shadow is drawn wrong.",
+  "note": "A match can be played; some lines of the court are missing, and one shadow is drawn wrong.",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -519,6 +570,19 @@
     "adaptations": [],
     "interpreted_modules": 0,
     "speed_profile": false
+   }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "characters": {
+     "match": 99.5,
+     "still": 78.2
+    },
+    "arena": {
+     "match": 93.4,
+     "still": 92.2
+    }
    }
   }
  },
@@ -537,6 +601,19 @@
     "interpreted_modules": 0,
     "speed_profile": false
    }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "language": {
+     "match": 99.7,
+     "still": 100.0
+    },
+    "main-menu": {
+     "match": 98.1,
+     "still": 14.1
+    }
+   }
   }
  },
  "GUNP5D": {
@@ -554,13 +631,26 @@
     "interpreted_modules": 0,
     "speed_profile": false
    }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "title": {
+     "match": 99.9,
+     "still": 97.1
+    },
+    "message": {
+     "match": 99.1,
+     "still": 98.4
+    }
+   }
   }
  },
  "GALP01": {
   "name": "Super Smash Bros. Melee",
   "console": "GameCube",
   "state": "In game",
-  "note": "A Classic mode fight can be played.",
+  "note": "Fights can be played; the picture is slightly too wide.",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -572,6 +662,27 @@
     ],
     "interpreted_modules": 0,
     "speed_profile": false
+   }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "refresh-rate": {
+     "match": 95.0,
+     "still": 100.0
+    },
+    "create-file": {
+     "match": 96.1,
+     "still": 100.0
+    },
+    "main-menu": {
+     "match": 88.9,
+     "still": 43.4
+    },
+    "events": {
+     "match": 81.0,
+     "still": 50.9
+    }
    }
   }
  },
@@ -590,6 +701,15 @@
     "interpreted_modules": 131,
     "speed_profile": false
    }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "warning": {
+     "match": 99.9,
+     "still": 98.5
+    }
+   }
   }
  },
  "G4QE01": {
@@ -607,13 +727,30 @@
     "interpreted_modules": 0,
     "speed_profile": false
    }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "warning": {
+     "match": 98.9,
+     "still": 97.3
+    },
+    "create-file": {
+     "match": 99.9,
+     "still": 18.1
+    },
+    "main-menu": {
+     "match": 99.9,
+     "still": 86.2
+    }
+   }
   }
  },
  "G4SP01": {
   "name": "Zelda: Four Swords Adventures",
   "console": "GameCube",
   "state": "Menus",
-  "note": "Up to the creation of a save.",
+  "note": "Save creation and the opening story.",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -623,6 +760,31 @@
     "adaptations": [],
     "interpreted_modules": 0,
     "speed_profile": false
+   }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "main-menu": {
+     "match": 99.9,
+     "still": 27.4
+    },
+    "adventure": {
+     "match": 100.0,
+     "still": 86.9
+    },
+    "game-page": {
+     "match": 100.0,
+     "still": 83.0
+    },
+    "create-file": {
+     "match": 100.0,
+     "still": 99.8
+    },
+    "quest-logs": {
+     "match": 99.8,
+     "still": 95.3
+    }
    }
   }
  },
@@ -657,6 +819,31 @@
     "adaptations": [],
     "interpreted_modules": 623,
     "speed_profile": false
+   }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "warning": {
+     "match": 99.9,
+     "still": 98.3
+    },
+    "create-file": {
+     "match": 99.8,
+     "still": 96.7
+    },
+    "quest-logs": {
+     "match": 99.3,
+     "still": 77.3
+    },
+    "name": {
+     "match": 99.8,
+     "still": 99.7
+    },
+    "settings": {
+     "match": 100.0,
+     "still": 28.6
+    }
    }
   }
  },
@@ -781,6 +968,15 @@
     "adaptations": [],
     "interpreted_modules": 0,
     "speed_profile": true
+   }
+  },
+  "image": {
+   "date": "2026-12-25",
+   "values": {
+    "map": {
+     "match": 99.8,
+     "still": 86.9
+    }
    }
   }
  },

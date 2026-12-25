@@ -40,15 +40,15 @@ That is what I want to find out. Dolphin's just-in-time compiler (JIT) is excell
 
 <!-- measures -->
 
-| Mako / Dolphin | Instructions per frame (M) | Processor use (% of a core) |
+| Mako / Dolphin | Instructions per frame (M) | Processor energy per frame (mJ) |
 |---|---|---|
-| Fire Emblem: Path of Radiance (map) | **15.5** / 42.9 | **38.9** / 44.1 |
-| Mario Kart: Double Dash!! (race) | **37.8** / 43.2 | 42.5 / **37.9** |
-| Mario Kart Wii (race) | **42.7** / 44.8 | 43.9 / **42.5** |
-| Super Smash Bros. Brawl (fight) | 37.3 / **30.1** | 37.7 / **33.7** |
-| Fire Emblem: Radiant Dawn (fight) | **25.2** / 30.8 | 37.2 / **28.7** |
+| Fire Emblem: Path of Radiance (map) | **15.5** / 42.9 | **0.8** / 7.4 |
+| Mario Kart: Double Dash!! (race) | **37.8** / 43.2 | **6.1** / 8.9 |
+| Mario Kart Wii (race) | **42.7** / 44.8 | **6.2** / 10.1 |
+| Super Smash Bros. Brawl (fight) | **30.7** / 32.6 | **4.4** / 5.5 |
+| Fire Emblem: Radiant Dawn (fight) | **25.2** / 30.8 | **3.0** / 5.8 |
 
-Last measured on 25 December 2026. Mako needs fewer instructions in 4 of these 5 games, and less processor time in 1.
+Last measured on 25 December 2026. Mako needs fewer instructions in 5 of these 5 games, and less energy in 5.
 
 <!-- /measures -->
 
@@ -70,14 +70,14 @@ Each game is measured in its heaviest scene, on an Apple M4, at three times the 
 | Fire Emblem: Radiant Dawn | Wii | In game | With a GameCube controller: the prologue map, 3D battles and battle saves. |
 | Gauntlet: Dark Legacy | GameCube | In game | Reaches the first area. |
 | Mario Party 6 | GameCube | In game | A party starts and reaches the board. |
-| Mario Power Tennis | GameCube | In game | A match can be played; one shadow is drawn wrong. |
+| Mario Power Tennis | GameCube | In game | A match can be played; some lines of the court are missing, and one shadow is drawn wrong. |
 | Super Mario Strikers | GameCube | In game | A match can be played; the field stays black for its first seconds. |
-| Super Smash Bros. Melee | GameCube | In game | A Classic mode fight can be played. |
+| Super Smash Bros. Melee | GameCube | In game | Fights can be played; the picture is slightly too wide. |
 | Zelda: Twilight Princess | GameCube | In game | Save creation and the opening scenes. |
 | Harry Potter and the Goblet of Fire | GameCube | Menus | Main menu. |
 | Monster Hunter Tri | Wii | Menus | Opening video and title screen. |
 | New Super Mario Bros. Wii | Wii | Menus | First screens; needs a Wii Remote, not emulated yet. |
-| Zelda: Four Swords Adventures | GameCube | Menus | Up to the creation of a save. |
+| Zelda: Four Swords Adventures | GameCube | Menus | Save creation and the opening story. |
 
 <!-- /games -->
 

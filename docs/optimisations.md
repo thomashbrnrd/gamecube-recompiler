@@ -157,6 +157,17 @@ de Mario Kart Wii se figeaient ; avec 20 seulement, deux fils de Fire Emblem qui
   faudrait savoir quelle mémoire a changé.
 - **Cœurs rapides ou économes** : le banc affiche désormais la part du temps passée sur les cœurs rapides. Sans elle, les cycles trompent.
 
+### Combat de Brawl : de 39,0 à environ 31 M d'instructions par image, sans limite de vitesse (2026-12-25)
+Mesures successives sur la même scène (5 s, passages uniques, image vérifiée) ; chaque étape sert aussi aux autres jeux.
+- **Matrices écrites dans le cache verrouillé** (`ppc_psq_store_slow`) : chemin direct pour les flottants. 39,0 → 36,2 M.
+- **Listes d'affichage préparées par série** (`runtime/gx.cpp`) : une liste qui change d'état entre ses tracés n'était pas gardée. Chaque série de
+  tracés entre deux changements l'est désormais. → environ 32,6 M.
+- **Accès mémoire toujours intégrés** (`PPC_SEM`, `ppc/ppc_state.h`) : un seul appel qui reçoit l'adresse des registres locaux oblige clang à les garder
+  **tous** en mémoire dans la fonction. C'était le cas de 5 à 6 % des fonctions ; il n'en reste presque aucune. Avec un profil refait : → environ 31,9 M.
+- **Copie de matrices sans branchement** dans Aurora (`store_xf_f32s`). → 30,6 à 31,6 M.
+- **Sans effet, retiré** : sauter les chargements XF indexés redondants (un tiers d'entre eux) ; 36,4 contre 36,2 M.
+- **Profil périmé** : refait sous le même nom, il ne relançait aucune compilation. Le build dépend maintenant de son contenu (`CMakeLists.txt`).
+
 ## Pistes, par gain attendu
 
 | # | Piste | Gain attendu | Coût | Quand |

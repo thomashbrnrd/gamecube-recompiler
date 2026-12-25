@@ -1,0 +1,34 @@
+# A two-minute Brawl, Zelda against a random fighter of the computer, on a random stage, from a console without a save.
+game RSBE01
+speed 4
+wait 1200
+press a
+wait 600
+press a
+wait 600
+press start
+wait 500
+press start
+wait 500
+press a
+wait 300
+press a
+wait 400
+press a
+wait 60
+stick 0 100 30
+wait 60
+press a
+wait 60
+stick 0 -100 30
+wait 30
+stick 100 0 15
+wait 60
+press a
+wait 60
+press start
+wait 300
+capture stages
+press a
+wait 900
+capture fight

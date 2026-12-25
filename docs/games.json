@@ -379,6 +379,12 @@
    }
   }
  },
+ "RSBE01": {
+  "name": "Super Smash Bros. Brawl",
+  "console": "Wii",
+  "state": "In game",
+  "note": "With a GameCube controller: menus and a fight against the computer."
+ },
  "GOME01": {
   "name": "Mario Power Tennis",
   "console": "GameCube",

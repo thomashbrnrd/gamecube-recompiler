@@ -396,6 +396,10 @@ correctement. Notes, commandes de construction, pièges et défauts connus : **`
 `docs/wii.md`. Disque converti en RVZ par Dolphin dans `build/discs/RMCP01.rvz` (déjà déchiffré : aucune clé chez nous),
 build `build/cmake-rmc`, code généré dans `build/gen-rmc` avec `--module` (le jeu est surtout dans un `.rel`).
 
+## Super Smash Bros. Brawl (RSBE01, USA Rev 2), commencé le 2026-12-25
+**Un combat se joue** à la manette GameCube, à 60 images/s ; modules `.rel` encore interprétés : **`docs/RSBE01.md`**. Jeu en ligne, voies
+étudiées : `docs/wii.md`. Dépôts dont s'inspirer, et ce que leurs licences permettent : `docs/references.md`.
+
 ## Reprendre le travail (mémo de continuité)
 Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de
 l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
@@ -415,7 +419,7 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
   joue un trajet versionné (commandes du tube + `game`, `card`, `capture NOM`) et capture la fenêtre au bon moment
   (commande `mark` du tube, attendue dans le journal). Trajets : `GM4P01/title-menu`, `GM4P01/race-2p`,
   `GFEP01/prologue-map`, `GOME01/match`, `RMCP01/licence`, `RMCP01/race`, `RMCP01/race-2p`,
-  `RMCP01/battle`, `RMCP01/race-finish` (`autorace` conduit jusqu'à l'arrivée ; `peek` lit la mémoire du jeu). La commande `speed` s'applique dès sa lecture : la placer après une `capture`. Disques et builds : `tools/games.py` (partagé avec les tests). En écrire un nouveau pour
+  `RMCP01/battle`, `RSBE01/fight`, `RMCP01/race-finish` (`autorace` conduit jusqu'à l'arrivée ; `peek` lit la mémoire du jeu). La commande `speed` s'applique dès sa lecture : la placer après une `capture`. Disques et builds : `tools/games.py` (partagé avec les tests). En écrire un nouveau pour
   chaque parcours qu'on refait.
 - **Jouer soi-même (agent)** : `--render --speed 4 --control /chemin/ctl` puis écrire des commandes dans le tube
   (`printf 'press a\nwait 240\n' > ctl` ; `press left`, `press a+start 10`, `stick X Y N` (décalages −127…127),

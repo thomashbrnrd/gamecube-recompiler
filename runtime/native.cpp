@@ -133,9 +133,9 @@ void thread_main(Fiber*) {
 }
 
 // Interrupt taken in interpreted code: the handler runs on in the interpreter loop of the caller.
-uint32_t pending_vector(PPCState* s, bool idle) {
+uint32_t pending_vector(PPCState* s, Wait wait) {
   check_limits(s);
-  return hardware().pending_exception(s, idle);
+  return hardware().pending_exception(s, wait);
 }
 
 }  // namespace
@@ -162,8 +162,8 @@ extern "C" void ppc_load_context(PPC_NOESCAPE PPCState* s, uint32_t function) {
 
 extern "C" jmp_buf* ppc_save_point(PPC_NOESCAPE PPCState* s, uint32_t resume_pc) { return &bind(s->gpr[3], resume_pc)->buf; }
 
-extern "C" void ppc_safepoint(PPC_NOESCAPE PPCState* s, uint32_t pc, int idle) {
-  const uint32_t vector = pending_vector(s, idle);
+extern "C" void ppc_safepoint(PPC_NOESCAPE PPCState* s, uint32_t pc, int wait) {
+  const uint32_t vector = pending_vector(s, Wait(wait));
   if (!vector) return;
   Resume* r = bind(current_os_context(s), pc);
   if (_setjmp(r->buf)) return;  // the handler resumed the interrupted context
@@ -263,7 +263,7 @@ extern "C" void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t ret
       continue;
     }
     if (const Wait wait = wait_loop(from, s->pc); wait != Wait::kNo && !after_rfi) {
-      if (const uint32_t vector = pending_vector(s, wait == Wait::kIdle)) {
+      if (const uint32_t vector = pending_vector(s, wait)) {
         if (_setjmp(bind(current_os_context(s), s->pc)->buf)) {
           after_rfi = true;
           continue;
@@ -294,7 +294,7 @@ extern "C" void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t ret
     ppc::execute(s, w);
     after_rfi = is_rfi(w);
     if (is_mtmsr(w)) {
-      if (const uint32_t vector = pending_vector(s, false)) {
+      if (const uint32_t vector = pending_vector(s, Wait::kNo)) {
         if (_setjmp(bind(current_os_context(s), s->pc)->buf)) {
           after_rfi = true;
           continue;

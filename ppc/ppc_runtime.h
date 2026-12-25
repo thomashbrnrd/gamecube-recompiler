@@ -54,8 +54,11 @@ typedef struct {
   int idle;
 } PPCWaitLoop;
 
-/* Takes a pending interrupt before the instruction at `pc`. `idle`: head of a busy-wait loop. */
-void ppc_safepoint(PPC_NOESCAPE PPCState* s, uint32_t pc, int idle);
+/* Whether the instruction is the head of a loop that waits for an interrupt, busy waiting or working. */
+enum { PPC_WAIT_NO, PPC_WAIT_WORKING, PPC_WAIT_IDLE };
+
+/* Takes a pending interrupt before the instruction at `pc`. */
+void ppc_safepoint(PPC_NOESCAPE PPCState* s, uint32_t pc, int wait);
 
 /* Call to OSSaveContext or setjmp: the thread resumes here, at `resume_pc`, when that context is loaded. */
 jmp_buf* ppc_save_point(PPC_NOESCAPE PPCState* s, uint32_t resume_pc);

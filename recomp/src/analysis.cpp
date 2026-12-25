@@ -38,8 +38,25 @@ int dest_reg(Op op, uint32_t w) {
   }
 }
 
+// The address `reg` holds before the instruction at `a`, built with lis, addi and mr in straight code; often a pool of
+// data that the function keeps in a saved register, whose restoring by an early return does not count.
+std::optional<uint32_t> constant(const Dol& dol, int reg, uint32_t a, uint32_t func_start) {
+  uint32_t sum = 0;
+  while (a > func_start) {
+    const uint32_t w = *dol.read32(a -= 4);
+    const Op op = decode(w);
+    if (dest_reg(op, w) != reg || (op == Op::lwz && ppc_rA(w) == 1)) continue;
+    if (op == Op::addi) sum += uint32_t(ppc_simm(w));
+    else if (op == Op::addis) sum += ppc_uimm(w) << 16;
+    else if (op != Op::or_ || ppc_rS(w) != ppc_rB(w)) return std::nullopt;
+    reg = int(op == Op::or_ ? ppc_rS(w) : ppc_rA(w));
+    if (!reg && op != Op::or_) return sum;
+  }
+  return std::nullopt;
+}
+
 // MWCC switch pattern, in any instruction order:
-//   cmplwi rI, N ; bgt default ; lis rT, tbl@ha ; addi rT, rT, tbl@l ; slwi rO, rI, 2 ;
+//   cmplwi rI, N ; bgt default ; rT = tbl ; slwi rO, rI, 2 ;
 //   lwzx rC, rT, rO ; mtctr rC ; bctr
 std::optional<JumpTable> find_jump_table(const Dol& dol, uint32_t bctr, uint32_t func_start) {
   constexpr int kWindow = 32;
@@ -64,10 +81,8 @@ std::optional<JumpTable> find_jump_table(const Dol& dol, uint32_t bctr, uint32_t
   for (auto [base, off] : {std::pair{ra, rb}, std::pair{rb, ra}}) {
     const auto shift = def(off, *load + 1);
     if (!shift || decode(back[*shift]) != Op::rlwinm || ppc_sh(back[*shift]) != 2) continue;
-    const auto lo = def(base, *load + 1);
-    if (!lo || decode(back[*lo]) != Op::addi) continue;
-    const auto hi = def(int(ppc_rA(back[*lo])), *lo + 1);
-    if (!hi || decode(back[*hi]) != Op::addis || ppc_rA(back[*hi]) != 0) continue;
+    const auto table = constant(dol, base, bctr - 4 * uint32_t(*load + 1), func_start);
+    if (!table) continue;
 
     const int idx = int(ppc_rS(back[*shift]));
     std::optional<uint32_t> bound;
@@ -75,7 +90,7 @@ std::optional<JumpTable> find_jump_table(const Dol& dol, uint32_t bctr, uint32_t
       if (decode(back[i]) == Op::cmpli && int(ppc_rA(back[i])) == idx) bound = ppc_uimm(back[i]);
     if (!bound) continue;
 
-    JumpTable jt{bctr, (ppc_uimm(back[*hi]) << 16) + uint32_t(ppc_simm(back[*lo])), {}};
+    JumpTable jt{bctr, *table, {}};
     bool ok = true;
     for (uint32_t i = 0; i <= *bound && ok; ++i) {
       const auto t = dol.read32(jt.table + 4 * i);

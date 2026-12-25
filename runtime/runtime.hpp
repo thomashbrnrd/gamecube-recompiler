@@ -8,9 +8,7 @@
 
 Hardware& hardware();
 
-// Safe points: heads of the loops that wait for an interrupt (ppc::WaitLoops), where pending ones are taken and, when
-// the loop is idle, the clock may jump ahead. Which kind of loop the jump from `from` to `pc` starts another pass of.
-enum class Wait { kNo, kWorking, kIdle };
+// Which kind of loop the jump from `from` to `pc` starts another pass of.
 Wait wait_loop(uint32_t from, uint32_t pc);
 
 // Returning from an exception does not stop at the safe point it lands on: the interrupted code first runs

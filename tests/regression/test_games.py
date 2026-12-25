@@ -26,6 +26,7 @@ SOUND = {
     "GM4P01": {"input": None, "sound_mmio": 5_000_000, "sound_from": 0.0},
     "GOME01": {"input": None, "sound_mmio": 4_000_000, "sound_from": 62.0},  # the logos are silent
     "RMCP01": {"input": None, "sound_mmio": 3_000_000, "sound_from": 3.0},
+    "RFEP01": {"input": None, "sound_mmio": 3_000_000, "sound_from": 0.0},
 }
 TRACE_MMIO = 300_000
 MIN_RMS = 300  # of 32767: well above silence, well below any real mix
@@ -97,6 +98,10 @@ class MarioTennis(GameTests, unittest.TestCase):
 
 class MarioKartWii(GameTests, unittest.TestCase):
     game_id = "RMCP01"
+
+
+class RadiantDawn(GameTests, unittest.TestCase):
+    game_id = "RFEP01"
 
 
 if __name__ == "__main__":

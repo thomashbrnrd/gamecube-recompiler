@@ -287,7 +287,9 @@ void Hardware::run_events() {
   }
 }
 
-uint32_t Hardware::pending_exception(const PPCState* s, bool idle) {
+uint32_t Hardware::pending_exception(const PPCState* s, Wait loop) {
+  const bool idle = loop == Wait::kIdle || (loop == Wait::kWorking && found_no_work_);
+  found_no_work_ = loop == Wait::kWorking;
   // An interrupt already pending is taken before any time passes.
   const bool wait = idle && !((s->msr & 0x8000) && ((interrupt_cause() & pi_[0x06 / 2]) || dec_pending_));
   if (wait) {

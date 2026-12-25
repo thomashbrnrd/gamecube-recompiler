@@ -10,7 +10,12 @@
 #include "gx.hpp"
 #include "ios.hpp"
 #include "si.hpp"
+#include "ppc_runtime.h"
 #include "ppc_state.h"
+
+// Safe points: heads of the loops that wait for an interrupt (ppc::WaitLoops), where pending ones are taken and, when
+// the loop is idle, the clock may jump ahead.
+enum class Wait { kNo = PPC_WAIT_NO, kWorking = PPC_WAIT_WORKING, kIdle = PPC_WAIT_IDLE };
 
 // Hardware registers, interrupts and the clock (registers after YAGCD).
 // The clock is deterministic: it advances a little on every timebase read and jumps to the next event when
@@ -61,9 +66,10 @@ class Hardware {
   void set_decrementer(uint32_t value);
   PPCPipe* pipe() { return &pipe_; }
 
-  // Exception vector to take now (0x500 external interrupt, 0x900 decrementer) or 0. When `idle`, the CPU is
-  // busy-waiting and the clock first jumps to the next event. A returned decrementer exception is acknowledged.
-  uint32_t pending_exception(const PPCState* s, bool idle);
+  // Exception vector to take now (0x500 external interrupt, 0x900 decrementer) or 0. In a wait
+  // loop that is idle, or whose last pass met no other safe point (it found no work), the clock first jumps to the next
+  // event. A returned decrementer exception is acknowledged.
+  uint32_t pending_exception(const PPCState* s, Wait wait);
 
  private:
   uint16_t read16(uint32_t addr);
@@ -97,6 +103,7 @@ class Hardware {
   uint32_t ai_base_ = 0;  // sample counter when ai_start_ was taken
   uint64_t ai_start_ = 0;
   bool ai_polled_ = false;
+  bool found_no_work_ = false;  // the last safe point was the head of a working loop
   uint64_t aid_end_ = UINT64_MAX;  // end of the audio DMA block being played
   AudioSink audio_sink_;
   void aid_block_start();  // the sample counter was read since the last safe point

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from games import ROOT, paths
 
-ROUTES = {"GFEP01": "prologue-map", "GM4P01": "race-2p", "RMCP01": "race-2p", "RSBE01": "fight"}
+ROUTES = {"GFEP01": "prologue-map", "GM4P01": "race-2p", "RMCP01": "race-2p", "RSBE01": "fight", "RFEP01": "fight"}
 
 
 def cache(build):

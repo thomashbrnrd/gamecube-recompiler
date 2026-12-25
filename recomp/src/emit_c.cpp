@@ -57,8 +57,8 @@ class FunctionEmitter {
       if (b.label) put(out_, "L_%08X:;\n", start);
       if (b.safepoint) {
         sync();
-        put(out_, "  if (waiting) {\n  waiting = 0;\n  ppc_safepoint(g, 0x%08Xu, %d);\n  }\n", start,
-            an_.wait_loops.at(start));
+        put(out_, "  if (waiting) {\n  waiting = 0;\n  ppc_safepoint(g, 0x%08Xu, %s);\n  }\n", start,
+            an_.wait_loops.at(start) ? "PPC_WAIT_IDLE" : "PPC_WAIT_WORKING");
       }
       bool falls_through = true;
       for (uint32_t a = start; a < b.end; a += 4) {
@@ -264,7 +264,7 @@ class FunctionEmitter {
         return false;
       case Op::mtmsr:
         sync();
-        put(out_, "  ppc_op_mtmsr(g, 0x%08Xu);\n  ppc_safepoint(g, 0x%08Xu, 0);\n", w, a + 4);
+        put(out_, "  ppc_op_mtmsr(g, 0x%08Xu);\n  ppc_safepoint(g, 0x%08Xu, PPC_WAIT_NO);\n", w, a + 4);
         return true;
       case Op::tw:
       case Op::twi:

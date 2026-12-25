@@ -188,9 +188,9 @@ void host_spr_written(PPCState* s, uint32_t spr) {
 }
 
 // Interpreter only: takes a pending exception before the instruction at s->pc.
-void take_exception(PPCState* s, bool idle) {
+void take_exception(PPCState* s, Wait wait) {
   check_limits(s);
-  if (const uint32_t vector = g_run.hw->pending_exception(s, idle)) {
+  if (const uint32_t vector = g_run.hw->pending_exception(s, wait)) {
     log_exception(s, vector, s->pc);
     ppc_exception(s, vector, s->pc);
     s->pc = s->npc;
@@ -683,11 +683,11 @@ int main(int argc, char** argv) {
       last_pc = s->pc;
       if (!g_run.tail.empty()) g_run.tail[g_run.interpreted % g_run.tail.size()] = {s->pc, s->gpr[1], s->lr};
       if (const Wait wait = wait_loop(from, s->pc); wait != Wait::kNo && !after_rfi)
-        take_exception(s.get(), wait == Wait::kIdle);
+        take_exception(s.get(), wait);
       from = s->pc;
       const uint32_t w = ppc_read32(s.get(), s->pc);
       ppc::execute(s.get(), w);
-      if (is_mtmsr(w)) take_exception(s.get(), false);
+      if (is_mtmsr(w)) take_exception(s.get(), Wait::kNo);
       after_rfi = is_rfi(w);
     }
     finish(s.get(), "instruction limit");

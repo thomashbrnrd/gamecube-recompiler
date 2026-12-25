@@ -92,6 +92,9 @@ jobs:
         run: |
           curl -sfL https://dl.dolphin-emu.org/releases/2609/dolphin-2609-x64.7z -o dolphin.7z
           7z x -y -odolphin dolphin.7z > /dev/null
+          curl -sfL https://files.pythonhosted.org/packages/source/v/vgamepad/vgamepad-0.2.0.tar.gz | tar xz
+          MSYS_NO_PATHCONV=1 msiexec.exe /i 'vgamepad-0.2.0\vgamepad\win\vigem\install\x64\ViGEmBusSetup_x64.msi' /quiet /norestart
+          export PYTHONPATH="$(cygpath -w "$PWD/vgamepad-0.2.0")"
           node launcher/windows/try.mjs "$(cygpath -w "$PWD/build/launcher/Mako")" "$(cygpath -w "$PWD/dolphin/Dolphin-x64")" "$(cygpath -w "$PWD/pictures")"
       - uses: actions/upload-artifact@v5
         if: always() && runner.os == 'Windows'

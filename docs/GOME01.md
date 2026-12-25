@@ -67,13 +67,13 @@ et des règles : tout s'enchaîne (A toutes les 4 s). Ce qu'il a fallu de plus (
   appelle `sc` : `rfi` posé en 0x300, 0x800 et 0xC00 avant (le jeu les remplace).
 - **Listes AX** : la taille du courrier `BABExxxx` compte des mots de 16 bits (on n'en lisait que la moitié ; la
   commande de sortie, à cheval sur la fin, écrivait 640 octets à une adresse lue au-delà de la liste).
-**Pas jouable (constaté le 2026-12-24)** : le match démarre, mais la scène 3D est noire ; seuls les scores et deux
-arcs violets s'affichent. Le choix des personnages perd aussi son décor. Cause inconnue ; pas vérifié si une version
-plus ancienne avait le même défaut. Le jeu est donc retiré du banc face à Dolphin (décision de l'utilisateur) ; son
-test de non-régression (traces, son) reste.
+**Un match se joue (2026-12-25)** : arène, services, échanges, points (`tests/routes/GOME01/match.txt`). Le court était
+noir parce que l'image était coupée à chaque trame : le jeu complète ses bandes de triangles à taille fixe par des
+sommets dont tous les indices valent `0xFFFF`, que la console ignore (indice de position tout à 1). Nous les prenions
+pour de vrais indices, d'où des tableaux déclarés à 256 Kio au lieu de 2, et un tampon d'image plein. `Gx::copy_shown`
+les retire maintenant au décodage (générique).
 
-Restes connus : « unsupported cull mode 3 » (Aurora : tout éliminer), une image coupée (7,8 Mo de tableaux) au
-passage d'un écran. Pas encore joué de match ; son non écouté.
+Service : un appui lance la balle, le second la frappe ~20 trames plus tard. Son du match non écouté.
 
 Outils ajoutés : `PPC_WATCH=adresse` (interpréteur : chaque instruction qui modifie ce mot), `PPC_TRACE_TAIL=N`
 (interpréteur et natif : dernières instructions à l'arrêt), registres et pile du jeu affichés à tout arrêt.

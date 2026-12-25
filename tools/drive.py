@@ -7,6 +7,7 @@ A route is a list of control pipe commands (runtime/control.hpp: press, stick, w
   game GAMEID          which game (first line)
   card PATH            memory card to start from (copied first; default: a blank card)
   capture NAME         when the game gets there, save the window as DIR/NAME.png
+The game's messages go to DIR/log.txt.
 Lines starting with # are comments. The game runs 4 times faster unless the route says otherwise; --keep leaves
 the window open at the end (to play on). Needs the Screen Recording permission (tools/capture_window.sh).
 """
@@ -45,7 +46,7 @@ def main():
         for l in lines:
             if l.startswith("card "):
                 shutil.copy(Path(os.path.expanduser(l[5:].strip())), card)
-        pipe, log = tmp / "control", tmp / "log.txt"
+        pipe, log = tmp / "control", args.out / "log.txt"
         os.mkfifo(pipe)
         game_proc = subprocess.Popen(
             [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--speed", "4", "--control", pipe,

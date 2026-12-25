@@ -7,7 +7,7 @@ Contexte pour Claude Code. Échanges en français, code / identifiants / comment
 jouable sur macOS (et non plus un portage du seul Path of Radiance), **plus performant que Dolphin sur les plus gros
 jeux**. Deux jeux de référence, chacun avec son benchmark à maintenir (`tests/routes/<ID>/bench.txt`,
 `tools/bench_dolphin.py <ID>`, résultats versionnés) : Fire Emblem: Path of Radiance (`GFEP01`), Mario Kart: Double
-Dash!! (`GM4P01`). Mario Power Tennis (`GOME01`) est retiré du banc tant qu'il n'est pas jouable. Tant que Dolphin est devant, l'optimisation continue, sauf gros
+Dash!! (`GM4P01`). Mario Power Tennis (`GOME01`), retiré du banc le 2026-12-24, joue un match depuis le 2026-12-25 : à remettre. Tant que Dolphin est devant, l'optimisation continue, sauf gros
 obstacle.
 
 Recompilateur statique PowerPC (Gekko, compatible Broadway), avec un cœur générique et un **preset par jeu**. Historique :
@@ -371,7 +371,8 @@ Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso
 ## Troisième jeu : Mario Power Tennis (GOME01, USA, NKit), commencé le 2026-12-10
 Dump : `~/roms/wii/Mario Power Tennis (USA) (Rev 1).nkit.iso` (version GameCube au format NKit, lisible comme un
 ISO brut) ; `build/GOME01.dol` ; build `build/cmake-gome` (`-DPPC_DISC=…`). Menus jusqu'au match atteints (2026-12-11) ; détails,
-adresses, blocages résolus et outils : **`docs/GOME01.md`**. **Pas jouable** : court noir pendant le match (2026-12-24). Corrections génériques qu'il a demandées : départs
+adresses, blocages résolus et outils : **`docs/GOME01.md`**. **Un match se joue** depuis le 2026-12-25 (sommets d'indice 0xFFFF
+ignorés). Corrections génériques qu'il a demandées : départs
 de « trous » rejetés s'ils tombent sur du code invalide (données dans la section de code), point d'arrêt du FIFO GX
 avec arrêt de la lecture, latence du GPU et signaux PE livrés un par un, apploader du disque exécuté au
 démarrage, listes AX en mots de 16 bits, et dans le recompilateur l'adresse de retour des sauts sortants (`lr0`).
@@ -388,7 +389,7 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
 - **Trajets scriptés (à préférer)** : `python3 tools/drive.py tests/routes/<ID>/<trajet>.txt [--out DIR] [--keep]`
   joue un trajet versionné (commandes du tube + `game`, `card`, `capture NOM`) et capture la fenêtre au bon moment
   (commande `mark` du tube, attendue dans le journal). Trajets : `GM4P01/title-menu`, `GM4P01/race-2p`,
-  `GFEP01/prologue-map`. Disques et builds : `tools/games.py` (partagé avec les tests). En écrire un nouveau pour
+  `GFEP01/prologue-map`, `GOME01/match`. La commande `speed` s'applique dès sa lecture : la placer après une `capture`. Disques et builds : `tools/games.py` (partagé avec les tests). En écrire un nouveau pour
   chaque parcours qu'on refait.
 - **Jouer soi-même (agent)** : `--render --speed 4 --control /chemin/ctl` puis écrire des commandes dans le tube
   (`printf 'press a\nwait 240\n' > ctl` ; `press left`, `press a+start 10`, `stick X Y N` (décalages −127…127),

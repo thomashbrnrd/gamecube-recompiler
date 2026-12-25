@@ -4,7 +4,8 @@ Projet personnel : un recompilateur statique général, qui prend un jeu GameCub
 natif jouable sur Mac (Apple Silicon), avec un runtime qui remplace la console (rendu moderne via Aurora, son
 recalculé, manettes via SDL3). But : faire mieux que Dolphin sur les plus gros jeux. Deux jeux de référence, chacun
 avec son benchmark (`docs/benchmarks/`) : *Fire Emblem: Path of Radiance* (`GFEP01`, jouable), *Mario Kart: Double
-Dash!!* (`GM4P01`, jouable). En cours, hors benchmark : *Mario Power Tennis* (`GOME01`, match à l'image noire).
+Dash!!* (`GM4P01`, jouable). Hors benchmark : *Mario Power Tennis* (`GOME01`,
+un match se joue).
 
 Ce dépôt ne contient et ne contiendra **aucun contenu du jeu**. Il faut fournir son propre dump ; la
 traduction du code se fait sur sa machine.

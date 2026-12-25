@@ -113,6 +113,8 @@ class Gx {
     bool only_draws = false;
     DrawList draws;
   };
+  uint32_t copy_shown(const uint8_t* vertices, uint32_t count, uint32_t vertex_size, std::vector<uint8_t>* out) const;
+  std::vector<uint8_t> shown_;  // the draw being sent, without the vertices the console skips
   const CachedList& analyse(uint32_t addr, uint32_t size);
   bool same_format(const CachedList& c) const;
   std::unordered_map<uint32_t, CachedList> lists_;

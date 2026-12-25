@@ -1,6 +1,7 @@
 #include "gx.hpp"
 
 #include <algorithm>
+#include <bit>
 
 #include <cstdio>
 #include <cstdlib>
@@ -265,6 +266,23 @@ bool Gx::same_format(const CachedList& c) const {
   return !std::memcmp(now, c.format, sizeof now);
 }
 
+// Appends the vertices a draw shows to `out` and returns their number: the console skips one whose position index is
+// all ones (padding in fixed-size strips).
+uint32_t Gx::copy_shown(const uint8_t* vertices, uint32_t count, uint32_t vertex_size, std::vector<uint8_t>* out) const {
+  const uint8_t* end = vertices + size_t(count) * vertex_size;
+  const uint32_t lo = cp_regs_[kCpVcdLo], mode = (lo >> 9) & 3, at = uint32_t(std::popcount(lo & 0x1FF));
+  auto skipped = [&](const uint8_t* v) { return v[at] == 0xFF && (mode == 2 || v[at + 1] == 0xFF); };
+  uint32_t shown = 0;
+  for (const uint8_t* v = vertices; v < end;) {
+    const uint8_t* run = v;
+    while (v < end && (mode < 2 || !skipped(v))) v += vertex_size;
+    out->insert(out->end(), run, v);
+    shown += uint32_t((v - run) / vertex_size);
+    while (v < end && skipped(v)) v += vertex_size;
+  }
+  return shown;
+}
+
 const Gx::CachedList& Gx::analyse(uint32_t addr, uint32_t size) {
   const uint8_t* p = ram_ + addr;
   const uint64_t hash = hash_bytes(p, size);
@@ -291,11 +309,12 @@ const Gx::CachedList& Gx::analyse(uint32_t addr, uint32_t size) {
     const uint32_t count = uint32_t(p[done + 1]) << 8 | p[done + 2];
     if ((op & 7) != c.draws.vat || size - done < 3 + size_t(count) * vertex) return c;
     if (c.draws.vertices + count > 0xFFFF) return c;  // 16-bit indices
-    scan_indices(p + done + 3, count, attrs, attr_count, vertex, &c.draws);
-    add_triangles(op & 0xF8, c.draws.vertices, count, &c.draws.triangles);
-    c.draws.vertex_data.insert(c.draws.vertex_data.end(), p + done + 3, p + done + 3 + size_t(count) * vertex);
+    const size_t first = c.draws.vertex_data.size();
+    const uint32_t shown = copy_shown(p + done + 3, count, vertex, &c.draws.vertex_data);
+    scan_indices(c.draws.vertex_data.data() + first, shown, attrs, attr_count, vertex, &c.draws);
+    add_triangles(op & 0xF8, c.draws.vertices, shown, &c.draws.triangles);
     ++c.draws.draws;
-    c.draws.vertices += count;
+    c.draws.vertices += shown;
     done += 3 + size_t(count) * vertex;
   }
   c.only_draws = c.draws.draws != 0;
@@ -458,6 +477,14 @@ size_t Gx::command(const uint8_t* p, size_t n) {
     std::fprintf(stderr, size > 64 ? " ... (%zu)\n" : "\n", size);
   }
   ++stats_.commands;
-  if (sink_ && op != 0x40) sink_->command(p, size);
+  if (!sink_ || op == 0x40) return size;
+  if (op >= 0x80 && ((cp_regs_[kCpVcdLo] >> 9) & 3) >= 2) {
+    shown_.assign(p, p + 3);
+    const uint32_t shown = copy_shown(p + 3, uint32_t(p[1]) << 8 | p[2], vertex_size(op & 7), &shown_);
+    shown_[1] = uint8_t(shown >> 8), shown_[2] = uint8_t(shown);
+    if (shown) sink_->command(shown_.data(), shown_.size());
+  } else {
+    sink_->command(p, size);
+  }
   return size;
 }

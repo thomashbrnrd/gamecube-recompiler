@@ -14,7 +14,7 @@
   <h1 style="font-size:clamp(36px,6vw,60px);max-width:16ch;margin:34px 0 12px">Game by game</h1>
   <p class="lead">How far each game plays, how closely it matches, and how it compares with the Dolphin emulator.</p>
   <div class="table"><table class="games">
-    <thead><tr><th>Game</th><th>State</th><th>Picture match</th><th>Instructions<br>per frame</th><th>Processor<br>use</th><th>Frame time,<br>99th percentile</th></tr></thead>
+    <thead><tr><th><button type="button" data-sort="name">Game</button></th><th><button type="button" data-sort="console">Console</button></th><th><button type="button" data-sort="state">State</button></th><th>Picture match</th><th>Instructions<br>per frame</th><th>Processor<br>use</th><th>Frame time,<br>99th percentile</th></tr></thead>
     <tbody id="games"></tbody>
   </table></div>
   <p class="soft small">Large figures: Mako, coloured where it does better than Dolphin in the same scene. Lower is better, except for the picture match. A dash: not measured yet.</p>
@@ -29,7 +29,7 @@
     <p class="soft">The heaviest scene measured (a map, a race, a fight), the same on both sides, on an Apple M4, at three times the original resolution. Instructions per frame are the steadiest measure of the work done. The 99th percentile frame time tells how smooth it is: 99 frames out of 100 are at least that quick, and 16.7 ms is a perfect 60 frames per second. <a href="https://github.com/thomashbrnrd/gamecube-recompiler/tree/main/docs/benchmarks">All the measurements</a></p>
   </section>
 </main>
-<footer class="wrap"><p>An independent project, not affiliated with or endorsed by Nintendo. Game names belong to their owners.</p></footer>
+<footer class="wrap"><p>An independent project, not affiliated with or endorsed by Nintendo. Game names and covers belong to their owners. Covers: <a href="https://www.gametdb.com/">GameTDB</a>.</p></footer>
 <script>
 const root = document.documentElement;
 const saved = localStorage.getItem('theme');
@@ -45,27 +45,11 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 const num = (v, digits = 1) => v.toFixed(digits);
-// Our own drawings: no cover or logo of the games.
-const ICONS = {
-  GFEP01: ['#d9623b', '#7c2440', 'M20 4l-1 5-9 9-4-4 9-9zM5 13l6 6M8 16l-4 4'],
-  GM4P01: ['#e0a02e', '#8a3a1c', 'M6 21V4h13l-3 4.5 3 4.5H6'],
-  RMCP01: ['#2f8f6b', '#12405a', 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM12 14v7M10 11.5L3.5 9M14 11.5L20.5 9'],
-  RSBE01: ['#6a5bd0', '#26235f', 'M12 2l2.5 6L21 6l-3 5.5 4 4-6 .5-1 6-4-4.5L6 21l.5-6L2 12l5.5-2L6 4l5 3z'],
-  GALP01: ['#b0436f', '#3d1b4d', 'M12 2l2.5 6L21 6l-3 5.5 4 4-6 .5-1 6-4-4.5L6 21l.5-6L2 12l5.5-2L6 4l5 3z'],
-  GOME01: ['#7da32f', '#27562f', 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM6 5.5c4 3.5 4 9.5 0 13M18 5.5c-4 3.5-4 9.5 0 13'],
-  GAGP70: ['#3f86c9', '#1c3570', 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM12 3v18M4 11h16'],
-  GUNP5D: ['#8b6b52', '#3a2a2a', 'M5 21V11a7 7 0 0 1 14 0v10zM12 4v17M9.5 13v2M14.5 13v2'],
-  GP6P01: ['#d6589a', '#6b2a86', 'M4 4h16v16H4zM8.5 8.5v.01M15.5 8.5v.01M12 12v.01M8.5 15.5v.01M15.5 15.5v.01'],
-  G4QE01: ['#3c9a4e', '#154a3d', 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 8l4 3-1.5 4.5h-5L8 11zM12 8V3M16 11l4.5-1.5M14.5 15.5l3 4M9.5 15.5l-3 4M8 11L3.5 9.5'],
-  G4SP01: ['#4aa08a', '#2b3f7a', 'M12 2l3 4-3 4-3-4zM12 14l3 4-3 4-3-4zM6 8l3 4-3 4-3-4zM18 8l3 4-3 4-3-4z'],
-  GH4P69: ['#4b63b8', '#1f2147', 'M6 3h12c0 6-2 10-6 10S6 9 6 3zM12 13v6M8 21h8M6 5H3c0 3 1 5 4 5M18 5h3c0 3-1 5-4 5'],
-};
-
-function icon(id) {
-  const [from, to, path] = ICONS[id] ?? ['#46636f', '#0b2430', 'M5 4h14v16H5z'];
-  const e = el('span', {className: 'icon', ariaHidden: 'true', innerHTML: `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`});
-  e.style.background = `linear-gradient(160deg,${from},${to})`;
-  return e;
+function cover(id) {  // linked, not copied; a plain tile when it cannot be loaded
+  const region = id[3] === 'E' ? 'US' : 'EN';
+  const img = el('img', {src: `https://art.gametdb.com/wii/cover/${region}/${id}.png`, alt: '', loading: 'lazy', width: 160, height: 224});
+  img.onerror = () => img.remove();
+  return el('span', {className: 'cover'}, img);
 }
 
 function versus(speed, key, unit) {
@@ -81,16 +65,36 @@ function match(image) {
             el('b', {textContent: num(mean) + ' %'}), el('small', {textContent: `${screens.length} screens`}));
 }
 
+const STATES = ['Playable', 'In game', 'Menus', 'Does not start'];
+const compare = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  console: (a, b) => a.console.localeCompare(b.console),
+  state: (a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state),
+};
+let rows = [];
+function sort(key, down) {
+  rows.sort((a, b) => (down ? -1 : 1) * compare[key](a.game, b.game) || compare.name(a.game, b.game));
+  games.replaceChildren(...rows.map(r => r.row));
+  for (const button of document.querySelectorAll('[data-sort]')) {
+    if (button.dataset.sort === key) button.parentElement.ariaSort = down ? 'descending' : 'ascending';
+    else button.parentElement.removeAttribute('aria-sort');
+  }
+}
+for (const button of document.querySelectorAll('[data-sort]'))
+  button.onclick = () => sort(button.dataset.sort, button.parentElement.ariaSort === 'ascending');
+
 fetch('games.json').then(r => r.json()).then(data => {
-  for (const [id, g] of Object.entries(data)) {
+  rows = Object.entries(data).map(([id, g]) => {
     // The last scene is the heaviest; without a speed limit both reach the display's.
     const speed = Object.entries(g.speed?.values ?? {}).filter(([scene]) => scene !== 'unlimited').at(-1)?.[1];
-    games.append(el('tr', {},
-      el('td', {}, el('div', {className: 'title'}, icon(id), el('div', {}, el('b', {textContent: g.name}), el('small', {textContent: `${g.console} · ${g.note}`})))),
+    return {game: g, row: el('tr', {},
+      el('td', {}, el('div', {className: 'title'}, cover(id), el('div', {}, el('b', {textContent: g.name}), el('small', {textContent: g.note})))),
+      el('td', {textContent: g.console}),
       el('td', {}, el('span', {className: 'state ' + g.state.toLowerCase().replace(' ', '-'), textContent: g.state})),
-      match(g.image), versus(speed, 'instructions_per_frame', ' M'), versus(speed, 'cpu_percent', ' %'), versus(speed, 'p99_ms', ' ms')));
-  }
-}).catch(() => games.append(el('tr', {}, el('td', {colSpan: 6, textContent: 'The measurements could not be loaded. Reload the page to try again.'}))));
+      match(g.image), versus(speed, 'instructions_per_frame', ' M'), versus(speed, 'cpu_percent', ' %'), versus(speed, 'p99_ms', ' ms'))};
+  });
+  sort('state');
+}).catch(() => games.append(el('tr', {}, el('td', {colSpan: 7, textContent: 'The measurements could not be loaded. Reload the page to try again.'}))));
 </script>
 </body>
 </html>

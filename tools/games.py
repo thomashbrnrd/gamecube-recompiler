@@ -1,7 +1,7 @@
 """Where each game's disc and builds are, shared by tests/regression and tools/drive.py.
 
 Discs default to ~/roms/gamecube/...; override with PPC_ISO_<GAMEID>. Builds default to build/<dir> (each native
-build is translated from one game); override with PPC_BUILD_<GAMEID>. Any other game is found in ROMS by its disc's ID,
+build is translated from one game); override with PPC_BUILD_<GAMEID>. Any other game is found by its disc's ID,
 and built in build/games/<ID> by tools/try_game.py.
 """
 
@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WII = ROOT / "build" / "discs"  # Wii discs, converted to RVZ by Dolphin
+WII = ROOT / "build" / "discs"  # discs converted to RVZ by Dolphin (Wii), or unpacked
 ROMS = Path.home() / "roms" / "gamecube"
 CARDS = Path.home() / "Library" / "Application Support" / "ppcrecomp"
 
@@ -59,8 +59,9 @@ def disc_id(disc):
 
 
 def discs():
-    """Every GameCube disc image of ROMS: ID -> path."""
-    return {disc_id(p).decode("ascii", "replace"): p for p in sorted(ROMS.iterdir()) if p.suffix in (".iso", ".gcm", ".rvz")}
+    """Every disc image of ROMS, of its neighbour for the Wii and of WII, whose converted discs win: ID -> path."""
+    return {disc_id(p).decode("ascii", "replace"): p for folder in (ROMS, ROMS.with_name("wii"), WII) if folder.exists()
+            for p in sorted(folder.iterdir()) if p.suffix in (".iso", ".gcm", ".rvz")}
 
 
 def paths(game_id):

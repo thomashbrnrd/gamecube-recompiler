@@ -56,9 +56,14 @@ nav a{margin-right:18px}
 .games .num b{font-size:17px}
 .games .ahead{color:var(--accent)}
 .title{display:flex;align-items:center;gap:13px}
-.icon{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:11px}
-.icon svg{width:26px;fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .state{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 11px;font-size:13px;white-space:nowrap}
 .state.playable{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
 .small{font-size:14px}
 @media(max-width:700px){.games td:first-child,.games th:first-child{position:sticky;left:0;background:var(--bg)}.title{width:170px}.title small{display:none}}
+.cover{flex:none;width:40px;height:56px;border-radius:5px;overflow:hidden;background:var(--wave)}
+.cover img{display:block;width:100%;height:100%;object-fit:cover}
+.games th button{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.games th button::after{content:'↕';margin-left:5px;opacity:.5}
+.games [aria-sort] button{color:var(--ink)}
+.games [aria-sort] button::after{content:'↑';opacity:1}
+.games [aria-sort=descending] button::after{content:'↓'}

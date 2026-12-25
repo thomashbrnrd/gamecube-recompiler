@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How far does a game go? Translates it, builds it, plays it blindly and shows what was on screen.
 
-Usage: tools/try_game.py GALP01 [GP6P01 ...] [--shots 24]
+Usage: tools/try_game.py GALP01 [GP6P01 ...] [--shots 24] [--play]
        tools/try_game.py --list
 
 Discs are found in ~/roms/gamecube by their ID (tools/games.py). Everything goes to build/games/<ID>: the generated C,
@@ -43,7 +43,7 @@ def play(game, home, shots):
     screenshots.mkdir(exist_ok=True)
     for old in screenshots.glob("*.png"):
         old.unlink()
-    route = [f"game {game}"]
+    route = [f"game {game}", "speed 4"]
     for i in range(shots):
         route += PRESSES + [f"capture {i:02}"]
     (home / "route.txt").write_text("\n".join(route) + "\n")
@@ -72,6 +72,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("games", nargs="*")
     parser.add_argument("--shots", type=int, default=24)
+    parser.add_argument("--play", action="store_true", help="play the existing build")
     parser.add_argument("--list", action="store_true", help="the discs found")
     args = parser.parse_args()
     if args.list:
@@ -80,7 +81,7 @@ def main():
     for game in args.games:
         home = ROOT / "build" / "games" / game
         home.mkdir(parents=True, exist_ok=True)
-        if game not in GAMES:
+        if game not in GAMES and not args.play:
             build(game, home)
         play(game, home, args.shots)
 

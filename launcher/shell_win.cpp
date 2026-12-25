@@ -233,10 +233,15 @@ shell::Screen shell::screen() {
 // ---- The games
 
 void shell::bring_to_front(int64_t process) {
-  if (process)
+  if (process) {
     AllowSetForegroundWindow(DWORD(process));
-  else
-    SetForegroundWindow(window);
+    return;
+  }
+  // Windows refuses the front to an app that does not have it, unless it shares the input of the one that does.
+  const DWORD other = GetWindowThreadProcessId(GetForegroundWindow(), nullptr), ours = GetCurrentThreadId();
+  const bool shared = other && other != ours && AttachThreadInput(ours, other, TRUE);
+  SetForegroundWindow(window);
+  if (shared) AttachThreadInput(ours, other, FALSE);
 }
 
 // Only one of its windows: a second request would make Dolphin stop a game that is still putting its things away.

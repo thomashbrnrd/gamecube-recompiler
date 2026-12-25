@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ site.title }}</title>
+<meta name="description" content="{{ site.description }}">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b2a3c'/><path d='M7 24C10 13 16 7 25 6c-4 5-4 11-1 18z' fill='%235fe0d0'/></svg>">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+{% comment %} The README gives the text: what precedes its first ## goes in the hero, then each ## is a band. {% endcomment %}
+{% assign parts = content | split: '<h2' %}
+<div class="hero">
+  <header class="wrap"><b>Mako</b><button id="theme" type="button" aria-label="Light or dark" title="Light or dark"></button></header>
+  <div class="wrap">
+    {% capture status %}<p class="status"><a class="cta icon" href="https://github.com/thomashbrnrd/gamecube-recompiler" aria-label="See the code on GitHub" title="See the code on GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a><em>{% endcapture %}
+    {{ parts[0] | remove_first: 'Mako: ' | replace_first: '<p><em>', status }}
+  </div>
+  <svg class="sea" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <path class="fin" d="M-6 140C8 72 44 26 104 12 82 46 80 94 101 140z"/>
+    <path class="w1" d="M0 84q75-26 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0V150H0z"/>
+    <path class="w2" d="M-60 112q75-26 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0V150H-60z"/>
+  </svg>
+</div>
+{% for part in parts offset: 1 %}
+<section{% cycle ' class="deep"', '' %}><div class="wrap"><h2{{ part }}</div></section>
+{% endfor %}
+<script src="site.js"></script>
+<script>
+function bar(name, value, top) {
+  return el('div', {className: 'row ' + name.toLowerCase()}, el('span', {textContent: name}),
+            el('div', {className: 'fill', style: `width:${100 * value / top}%`, textContent: num(value)}));
+}
+const work = side => side.instructions_per_frame;
+
+// The README's table of measures becomes bars.
+const table = [...document.querySelectorAll('table')].find(t => t.textContent.includes('Instructions'));
+fetch('games.json').then(r => r.json()).then(data => {
+  const measured = Object.values(data).filter(heaviest).map(g => [g.name, ...heaviest(g)]);
+  const top = Math.max(...measured.flatMap(([, , s]) => [work(s.ours), work(s.dolphin)]));
+  table.replaceWith(...measured.map(([name, scene, s]) => el('div', {className: 'scene'},
+    el('h3', {textContent: `${name} (${scene.replaceAll('-', ' ')})`}), bar('Mako', work(s.ours), top), bar('Dolphin', work(s.dolphin), top))));
+});
+</script>
+</body>
+</html>

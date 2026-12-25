@@ -18,8 +18,10 @@ h1{font-size:clamp(40px,7.5vw,78px);line-height:1.03;letter-spacing:-.03em;margi
 h2{font-size:clamp(27px,4vw,38px);line-height:1.15;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
 h3{margin:0 0 6px;font-size:19px}
 p{margin:0 0 14px;max-width:62ch}
-.lead{font-size:21px;color:var(--soft);max-width:44ch}
-.soft{color:var(--soft)}
+h1::first-letter{text-transform:uppercase}
+p:has(>img){max-width:none}
+.hero h1+p,.lead{font-size:21px;color:var(--soft);max-width:44ch}
+.soft,em{color:var(--soft);font-style:normal}
 .cta{display:inline-block;margin:14px 14px 0 0;padding:12px 24px;border-radius:99px;background:var(--accent);color:var(--on);text-decoration:none;font-weight:600}
 .cta.icon{padding:12px;vertical-align:-21px}
 .icon svg{display:block;width:30px;height:30px}
@@ -30,9 +32,14 @@ p{margin:0 0 14px;max-width:62ch}
 @media(prefers-reduced-motion:reduce){.sea .fin{animation:none;transform:translate(700px,0)}}
 section{padding:72px 0}
 .deep{background:var(--deep)}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:36px;margin-top:30px}
-.steps p{color:var(--soft)}
-.screen{display:block;width:100%;height:auto;margin:28px 0 12px;border:1px solid var(--line);border-radius:22px}
+section ul,section ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:36px;margin:30px 0 0;padding:0;list-style:none;counter-reset:step;color:var(--soft)}
+section li strong{display:block;margin-bottom:6px;font-size:19px;color:var(--ink)}
+section li br{display:none}
+ol li strong::before{counter-increment:step;content:counter(step) ". "}
+p>strong>a{display:inline-block;margin-top:14px;padding:12px 24px;border-radius:99px;background:var(--accent);color:var(--on);text-decoration:none}
+section table{display:block;overflow-x:auto}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px;font-size:15px}
+section img{display:block;width:100%;height:auto;margin:28px 0 12px;border:1px solid var(--line);border-radius:22px}
 .table{overflow-x:auto}
 table{border-collapse:collapse;width:100%;margin-top:18px}
 td,th{text-align:left;padding:11px 16px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}

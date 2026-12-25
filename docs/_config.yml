@@ -1,0 +1,9 @@
+# GitHub Pages turns README.md into the home page, inside _layouts/default.html.
+title: "Mako: your GameCube and Wii games, like on a console"
+description: Your GameCube and Wii games in one menu, on your TV, with a PS5 controller. Open source, in development.
+baseurl: /gamecube-recompiler
+include: [README.md]
+exclude: ["*.md", benchmarks]  # working notes, read on GitHub
+defaults:
+  - scope: {path: README.md}
+    values: {layout: default, permalink: /}

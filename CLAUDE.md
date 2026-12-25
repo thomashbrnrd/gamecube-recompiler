@@ -388,6 +388,12 @@ de « trous » rejetés s'ils tombent sur du code invalide (données dans la sec
 avec arrêt de la lecture, latence du GPU et signaux PE livrés un par un, apploader du disque exécuté au
 démarrage, listes AX en mots de 16 bits, et dans le recompilateur l'adresse de retour des sauts sortants (`lr0`).
 
+## Premier jeu Wii : Mario Kart Wii (RMCP01), commencé le 2026-12-25
+**Une course se joue** (image, son, manette GameCube). L'utilisateur a demandé de ne pas s'arrêter tant que le jeu ne tourne pas
+correctement. Notes, commandes de construction, pièges et défauts connus : **`docs/RMCP01.md`** ; état de la Wii :
+`docs/wii.md`. Disque converti en RVZ par Dolphin dans `build/discs/RMCP01.rvz` (déjà déchiffré : aucune clé chez nous),
+build `build/cmake-rmc`, code généré dans `build/gen-rmc` avec `--module` (le jeu est surtout dans un `.rel`).
+
 ## Reprendre le travail (mémo de continuité)
 Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de
 l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
@@ -400,7 +406,7 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
 - **Trajets scriptés (à préférer)** : `python3 tools/drive.py tests/routes/<ID>/<trajet>.txt [--out DIR] [--keep]`
   joue un trajet versionné (commandes du tube + `game`, `card`, `capture NOM`) et capture la fenêtre au bon moment
   (commande `mark` du tube, attendue dans le journal). Trajets : `GM4P01/title-menu`, `GM4P01/race-2p`,
-  `GFEP01/prologue-map`, `GOME01/match`. La commande `speed` s'applique dès sa lecture : la placer après une `capture`. Disques et builds : `tools/games.py` (partagé avec les tests). En écrire un nouveau pour
+  `GFEP01/prologue-map`, `GOME01/match`, `RMCP01/licence`, `RMCP01/race`. La commande `speed` s'applique dès sa lecture : la placer après une `capture`. Disques et builds : `tools/games.py` (partagé avec les tests). En écrire un nouveau pour
   chaque parcours qu'on refait.
 - **Jouer soi-même (agent)** : `--render --speed 4 --control /chemin/ctl` puis écrire des commandes dans le tube
   (`printf 'press a\nwait 240\n' > ctl` ; `press left`, `press a+start 10`, `stick X Y N` (décalages −127…127),

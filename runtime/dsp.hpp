@@ -23,12 +23,14 @@ class Dsp {
   // DSP and ARAM interrupt lines towards the processor interface (CSR interrupt bits and their masks).
   bool interrupt_pending() const;
 
+  void set_wii() { ax_.set_wii(); }
+
   uint8_t* aram() { return aram_.get(); }
 
   // Audio DMA towards the AI: length in 32-byte blocks and enable bit at 0x36; each finished block raises AIDINT.
   bool aid_enabled() const { return regs_[0x36 / 2] & 0x8000; }
   uint32_t aid_bytes() const { return (regs_[0x36 / 2] & 0x7FFF) * 32; }
-  uint32_t aid_address() const { return (uint32_t(regs_[0x30 / 2]) << 16 | regs_[0x32 / 2]) & 0x03FFFFE0; }
+  uint32_t aid_address() const { return (uint32_t(regs_[0x30 / 2]) << 16 | regs_[0x32 / 2]) & 0x1FFFFFE0; }
   void aid_block_done();
 
  private:

@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "ppc_state.h"
+
 namespace {
 
 enum : uint32_t {
@@ -77,11 +79,11 @@ void Dsp::write16(uint32_t offset, uint16_t value) {
 }
 
 void Dsp::start_aram_dma() {
-  const uint32_t mm = ((uint32_t(regs_[kArDmaMmHi / 2]) << 16) | regs_[kArDmaMmLo / 2]) & 0x01FFFFE0;
+  const uint32_t mm = ((uint32_t(regs_[kArDmaMmHi / 2]) << 16) | regs_[kArDmaMmLo / 2]) & 0x1FFFFFE0;
   const uint32_t ar = ((uint32_t(regs_[kArDmaAramHi / 2]) << 16) | regs_[kArDmaAramLo / 2]) & (kAramSize - 32);
   const uint32_t cnt = (uint32_t(regs_[kArDmaCntHi / 2]) << 16) | regs_[kArDmaCntLo / 2];
   uint32_t len = cnt & 0x00FFFFE0;
-  if (mm + len > 0x01800000) len = mm < 0x01800000 ? 0x01800000 - mm : 0;
+  if (!ppc_is_ram(mm, len)) len = 0;
   if (ar + len > kAramSize) len = kAramSize - ar;
   if (cnt & 0x80000000) std::memcpy(ram_ + mm, aram_.get() + ar, len);
   else std::memcpy(aram_.get() + ar, ram_ + mm, len);
@@ -103,7 +105,7 @@ void Dsp::send_mail(uint32_t mail, bool interrupt) {
 // The microcode is recognized by its fingerprint; AX otherwise.
 void Dsp::start_microcode() {
   uint32_t hash = 0;
-  for (uint32_t i = 0; i < ucode_size_ && ucode_address_ + i < 0x01800000; ++i) {
+  for (uint32_t i = 0; i < ucode_size_ && ppc_is_ram(ucode_address_ + i, 1); ++i) {
     hash ^= ram_[ucode_address_ + i];
     hash = hash << 3 | hash >> 29;
   }
@@ -118,7 +120,7 @@ void Dsp::receive_mail(uint32_t mail) {
   if (boot_command_) {
     const uint32_t command = boot_command_;
     boot_command_ = 0;
-    if (command == 0x80F3A001) ucode_address_ = mail & 0x01FFFFFF;
+    if (command == 0x80F3A001) ucode_address_ = ppc_physical(mail);
     if (command == 0x80F3A002) ucode_size_ = mail & 0xFFFF;
     if (command == 0x80F3D001) start_microcode();
     return;
@@ -142,9 +144,9 @@ void Dsp::receive_mail(uint32_t mail) {
     ax_list_next_ = false;
     static const bool trace = std::getenv("PPC_TRACE_AX") != nullptr;
     if (trace) {
-      const uint32_t addr = mail & 0x01FFFFFF;
+      const uint32_t addr = ppc_physical(mail);
       std::fprintf(stderr, "ax list %08X:", mail);
-      for (uint32_t i = 0; i < 2 * ax_list_size_ && addr + i + 1 < 0x01800000; i += 2)
+      for (uint32_t i = 0; i < 2 * ax_list_size_ && ppc_is_ram(addr + i, 2); i += 2)
         std::fprintf(stderr, " %04X", ram_[addr + i] << 8 | ram_[addr + i + 1]);
       std::fprintf(stderr, "\n");
     }

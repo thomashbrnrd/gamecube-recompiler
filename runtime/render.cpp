@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "glyphs.hpp"
 #include "gx/fifo.hpp"  // Aurora internal: raw FIFO writes
@@ -156,11 +157,12 @@ class AuroraSink final : public GxSink {
     return false;
   }
 
-  // Physical addresses are 26 bits; MEM1 (24 MiB) is not a power of two, so it is bounded, not masked.
   static uint32_t physical(uint32_t addr) {
-    addr &= 0x03FFFFFF;
-    return addr < PPC_RAM_SIZE ? addr : 0;
+    addr = ppc_physical(addr);
+    return ppc_is_ram(addr, 1) ? addr : 0;
   }
+  // Bytes of memory from a physical address on.
+  static uint32_t room(uint32_t addr) { return (addr < PPC_RAM_SIZE ? PPC_RAM_SIZE : PPC_MEM2 + PPC_MEM2_SIZE) - addr; }
   const void* host(uint32_t addr) const { return ram_ + physical(addr); }
 
   static void aurora(uint16_t sub) {
@@ -272,7 +274,7 @@ class AuroraSink final : public GxSink {
     if (array < 12 && physical(value) == base_[array] && !(stale_ >> array & 1)) return;
     stale_ &= ~(1u << array);
     base_[array] = physical(value);
-    declared_[array] = array < 12 ? 0 : PPC_RAM_SIZE - base_[array];
+    declared_[array] = array < 12 ? 0 : room(base_[array]);
     declare(array);
   }
 
@@ -314,7 +316,7 @@ class AuroraSink final : public GxSink {
       // Stride (0xB0 + array), plus room for the largest element (9 floats: normal, binormal, tangent).
       const uint32_t needed = (draw.highest[a] + 1) * std::max<uint32_t>(cp_[0xB0 + a] & 0xFF, 1) + 36;
       if (needed > declared_[a]) {
-        declared_[a] = std::min(std::max(needed, declared_[a] * 2), PPC_RAM_SIZE - base_[a]);
+        declared_[a] = std::min(std::max(needed, declared_[a] * 2), room(base_[a]));
         declare(a);
       }
       // Aurora copies a declared array into its storage buffer at the first draw that indexes it.
@@ -391,8 +393,9 @@ class AuroraSink final : public GxSink {
   }
 
   // European games may draw up to 528 lines.
-  void set_lines(uint32_t copied) {
-    const uint32_t lines = std::max(copied, 480u);
+  void set_lines() {
+    const uint32_t lines = std::max(copied_lines_, 480u);
+    copied_lines_ = 0;
     if (lines == lines_) return;
     lines_ = lines;
     GXRenderModeObj mode{};
@@ -401,19 +404,31 @@ class AuroraSink final : public GxSink {
     VIConfigure(&mode);
   }
 
+  static uint32_t depth_format(uint32_t format) {
+    if (format == 0xB) return GX_TF_Z16;                          // the SDK's Z16, sent as "red and green"
+    const bool top = format == 1 || format == 3 || format == 6;  // Z8, Z16, Z24X8; the others take lower bits
+    return format | (top ? 0x10 : 0x30);
+  }
+
   void copy(uint32_t v) {
     const uint32_t src = bp_[0x49], size = bp_[0x4A];
     const int32_t x = src & 0x3FF, y = (src >> 10) & 0x3FF, w = (size & 0x3FF) + 1, h = ((size >> 10) & 0x3FF) + 1;
+    copied_lines_ = std::max(copied_lines_, uint32_t(y + h));
     if (v & (1u << 14)) {
-      set_lines(uint32_t(h));
+      set_lines();
       aurora(GX_AURORA_LOAD_DISP_COPY_SRC);
     } else {
       // Texture copy: destination format from the rotated field, colour formats unless intensity is asked.
       const uint32_t field = (v >> 3) & 0xF, format = (field >> 1) | (field & 1) << 3;
       const bool intensity = v & (1u << 15);
-      const uint32_t tex_format = intensity || (format >= 4 && format <= 6) ? format : format | 0x20;
+      const bool depth = (bp_[0x43] & 7) == 3;  // the pixels are 24-bit depths
+      const uint32_t tex_format = depth ? depth_format(format)
+                                  : intensity || (format >= 4 && format <= 6) ? format : format | 0x20;
       const bool half = v & (1u << 9);
       ++copies_;
+      if (trace_)
+        std::fprintf(stderr, "copy %d,%d %dx%d%s to %06X: format %02X, pixels %u, stride %u%s\n", x, y, w, h, half ? " halved" : "",
+                     bp_[0x4B] << 5, tex_format, bp_[0x43] & 7, bp_[0x4D] << 5, v & (1u << 11) ? ", cleared" : "");
       aurora(GX_AURORA_LOAD_COPY_DST);
       fifo::write_u32(uint32_t(half ? w / 2 : w));
       fifo::write_u32(uint32_t(half ? h / 2 : h));
@@ -428,6 +443,7 @@ class AuroraSink final : public GxSink {
     fifo::write_u32(uint32_t(w));
     fifo::write_u32(uint32_t(h));
   }
+
 
   void next_frame() {
     // Uniforms per Aurora draw call, from its statistics (a frame or two late, so the estimate decays slowly).
@@ -475,6 +491,7 @@ class AuroraSink final : public GxSink {
   uint32_t viewport_[6] = {};  // XF 0x101A-0x101F as sent to Aurora
   bool pending_tex_[8] = {};
   uint32_t lines_ = 480;
+  uint32_t copied_lines_ = 0;  // lowest line copied in this frame: some games draw textures below the picture
   Tlut tluts_[1024];  // by TMEM address
   static constexpr size_t kMaxFrameBytes = 3 << 20;       // vertices: 5 MiB
   static constexpr size_t kMaxFrameStorage = 7 << 20;     // indexed arrays: 8 MiB
@@ -505,7 +522,6 @@ namespace aurora::window {
 void set_frame_buffer_aspect_fit(bool fit);  // Aurora internal (lib/window.hpp)
 }
 
-// Aurora's VILockAspectRatio is declared but not implemented; its window layer keeps the game's aspect.
 void set_keep_aspect(bool on) { aurora::window::set_frame_buffer_aspect_fit(on); }
 
 void set_fullscreen(bool on) {
@@ -525,8 +541,8 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& option
   config.allowTextureDumps = std::getenv("PPC_DUMP_TEXTURES") != nullptr;  // <cache>/texture_dumps, by hash
   config.emulateXfb = true;
   config.vsync = true;
-  config.windowWidth = options.width;
-  config.windowHeight = options.height;
+  config.windowWidth = options.width ? options.width : 1280;
+  config.windowHeight = options.height ? options.height : options.widescreen ? 720 : 960;
   config.startFullscreen = options.settings.fullscreen;
   config.logCallback = log_callback;
   config.logLevel = std::getenv("PPC_AURORA_DEBUG") ? LOG_DEBUG : LOG_WARNING;
@@ -536,6 +552,7 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& option
       options.title.empty() ? "ppcrecomp — " + std::string(reinterpret_cast<const char*>(ram), 6) : options.title;
   VISetWindowTitle(title.c_str());
   set_render_scale(options.settings.scale);
+  if (options.widescreen) VILockAspectRatio(16, 9);
   set_keep_aspect(options.settings.keep_aspect);
   PADInit();
   aurora_begin_frame();

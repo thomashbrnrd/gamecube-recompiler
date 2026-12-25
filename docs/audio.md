@@ -65,6 +65,26 @@ Pas fait : ITD, anti-clic, FIR, compresseur, rééchantillonnage polyphase.
 Vérifié hors écoute : `--wav` + spectrogramme (`ffmpeg … showspectrumpic`) montrent un signal musical (notes
 nettes) ; une boucle de 4,5 s se répète à l'identique (musique séquencée rejouée ou défaut de flux : à écouter).
 
+## AX sur Wii (relevé sur RMCP01, 2026-12-25)
+
+Une liste toutes les 3 ms (96 échantillons à 32 kHz). Arguments en octets après le mot de commande :
+
+| Commande | Octets | Effet |
+|---|---|---|
+| 00 | 4 | début : bus à zéro |
+| 01, 02 | 4 | surround précédent ajouté aux deux voies, en phase ou en opposition |
+| 04 | 4 | voix : adresse du premier bloc |
+| 05, 06, 07 | 10 | aux A, B, C : volume, adresse d'écriture, adresse de retour |
+| 08, 09 | 26 | aux avec mixage de haut niveau (pas vu en jeu) |
+| 0A | 8 | compresseur (ignoré) |
+| 0B, 0C | 10 | sortie : volume, surround, stéréo (0C : Pro Logic II) |
+| 0D | 16 | haut-parleurs des Wiimotes (ignoré) |
+| 0E | 0 | fin |
+
+Bloc de voix : comme sur GameCube, avec un contrôle du mixeur sur deux mots (6-7) qui décale la suite : état au mot 8, type
+au 9, mixage de 10 à 33 (12 bus, volume puis pas : L, R, AL, AR, BL, BR, CL, CR, S, AS, BS, CS), enveloppe en 53-54. À
+partir du mot 55, rien ne change. Pas de mises à jour par milliseconde. Les échantillons sont lus en RAM (adresses physiques).
+
 ## Microcode JAudio (« Zelda » chez Dolphin ; Mario Kart: Double Dash!!, relevé le 2026-12-10)
 Reconnu par son empreinte (`0x2FCDF1EC`, octets du microcode en RAM : `crc ^= octet ; crc = rotl(crc, 3)`).
 Référence de comportement : le HLE de Dolphin (lu, pas recopié ; GPL).

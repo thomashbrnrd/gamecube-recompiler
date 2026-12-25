@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from games import ROOT, paths  # noqa: E402
+from games import ROOT, is_wii, keep_display_on, paths  # noqa: E402
 
 DOLPHIN = Path("/Applications/Dolphin.app/Contents/MacOS/Dolphin")
 class Rusage(ctypes.Structure):  # struct rusage_info_v6, <sys/resource.h>
@@ -138,19 +138,33 @@ class Side:
             self.proc.wait()
 
 
+def window_size(game):
+    return (1280, 720 if is_wii(game) else 960)
+
+
+def copy_save(source, target):
+    """A memory card, or the folder of a Wii's storage."""
+    if source.is_dir():
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.copytree(source, target)
+    else:
+        shutil.copy(source, target)
+
+
 class Ours(Side):
     def __init__(self, game, work, card, _):
         iso, dol, runtime, missing = paths(game)
         if missing:
             sys.exit(f"missing: {', '.join(map(str, missing))}")
-        shutil.copy(card, work / "ours.raw")
+        storage = work / ("ours.nand" if is_wii(game) else "ours.raw")
+        copy_save(card, storage)
         pipe = work / "ours.pipe"
         pipe.unlink(missing_ok=True)
         os.mkfifo(pipe)
         self.marks, self.frames, self.next_mark = set(), [], 0
         self.proc = subprocess.Popen(
-            [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--scale", "3", "--window", "1280x960",
-             "--control", pipe, "--memcard", work / "ours.raw"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--scale", "3", "--window",
+             "{}x{}".format(*window_size(game)), "--control", pipe, "--nand" if is_wii(game) else "--memcard", storage], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             text=True)
         threading.Thread(target=self.read_log, daemon=True).start()
         time.sleep(1)
@@ -198,7 +212,11 @@ class Dolphin(Side):
         user = work / ("dolphin-default" if precise else "dolphin")  # kept: its shader cache stays warm
         for d in ("Config", "Pipes", "Logs"):
             (user / d).mkdir(parents=True, exist_ok=True)
-        shutil.copy(card, user / f"card.{'USA' if game[3] == 'E' else 'EUR'}.raw")  # Dolphin adds the disc's region
+        if is_wii(game):
+            shutil.rmtree(user / "Wii", ignore_errors=True)
+            copy_save(card / "title" / "00010004", user / "Wii" / "title" / "00010004")  # it makes its own settings
+        else:
+            copy_save(card, user / f"card.{'USA' if game[3] == 'E' else 'EUR'}.raw")  # Dolphin adds the disc's region
         pipe = user / "Pipes" / "p1"
         pipe.unlink(missing_ok=True)
         os.mkfifo(pipe)
@@ -207,9 +225,10 @@ class Dolphin(Side):
         config = user / "Config"
         (config / "Dolphin.ini").write_text(
             f"[Core]\nGFXBackend = Metal\nPrecisionFrameTiming = {precise}\nSIDevice0 = 6\nSlotA = 1\n"
-            f"MemcardAPath = {user / 'card.raw'}\n[DSP]\nVolume = 0\n[Input]\nBackgroundInput = True\n[Interface]\nConfirmStop = False\n"
+            f"MemcardAPath = {user / 'card.raw'}\n[DSP]\nVolume = 0\n[Input]\nBackgroundInput = True\n[Interface]\nConfirmStop = False\nUsePanicHandlers = False\n"
             "[General]\nHotkeysRequireFocus = False\n[Analytics]\nPermissionAsked = True\nEnabled = False\n"
-            "[Display]\nRenderWindowWidth = 1280\nRenderWindowHeight = 960\n")
+            "[Display]\nRenderWindowWidth = {}\nRenderWindowHeight = {}\n".format(*window_size(game)))
+        (config / "WiimoteNew.ini").write_text("[Wiimote1]\nSource = 0\n")  # the GameCube controller plays
         (config / "GFX.ini").write_text("[Settings]\nInternalResolution = 3\nLogRenderTimeToFile = True\n")
         (config / "GCPadNew.ini").write_text(
             "[GCPad1]\nDevice = Pipe/0/p1\nButtons/A = `Button A`\nButtons/Start = `Button START`\n"
@@ -330,7 +349,7 @@ def main():
     parser.add_argument("--scenario", type=Path, help="instead of the game's bench.txt")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--sides", default="ours,dolphin,dolphin-default")
-    parser.add_argument("--card", type=Path, help="memory card that already holds the game's save")
+    parser.add_argument("--card", type=Path, help="memory card (Wii: storage folder) that already holds the game's save")
     parser.add_argument("--out", type=Path, default=ROOT / "build" / "bench")
     parser.add_argument("--report", type=Path, help="only print the results kept in this directory")
     parser.add_argument("--save", metavar="LABEL", help="also append the results to docs/benchmarks/<ID>.md")
@@ -347,9 +366,7 @@ def main():
     work = args.out / "work"
     work.mkdir(parents=True, exist_ok=True)
     sides = args.sides.split(",")
-    # A sleeping display changes the load, and hides the windows from the captures.
-    subprocess.Popen(["caffeinate", "-d", "-u", "-t", "5", "-w", str(os.getpid())])
-    subprocess.Popen(["caffeinate", "-d", "-w", str(os.getpid())])
+    keep_display_on()
     for i in range(args.repeat):
         for name in sides[i % len(sides):] + sides[:i % len(sides)]:  # rotate the order: heat, background load
             cls, option = SIDES[name]

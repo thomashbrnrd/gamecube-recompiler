@@ -82,6 +82,7 @@ extern "C" void native_print_tail();  // runtime/native.cpp
 [[noreturn]] void finish(PPCState* s, const char* why) {
   uint64_t h = fnv(register_digest(s), s->spr, sizeof s->spr);
   h = fnv(h, s->ram, PPC_RAM_SIZE);
+  if (g_run.hw->ios()) h = fnv(h, s->ram + PPC_MEM2, PPC_MEM2_SIZE);
   std::printf("stop: %s\nstate digest %016llX\n", why, (unsigned long long)h);
   if (g_run.dump_ram)
     if (std::FILE* f = std::fopen(g_run.dump_ram, "wb")) {
@@ -151,6 +152,7 @@ void host_mmio_write(PPCState*, uint32_t addr, uint32_t value, int size) {
   g_run.hw->write(addr, value, size);
 }
 
+
 void host_trap(PPCState* s) {
   char why[64];
   std::snprintf(why, sizeof why, "trap or invalid instruction at %08X", s->pc);
@@ -168,8 +170,8 @@ void locked_cache_dma(PPCState* s) {
   if (!(l & 2)) return;
   uint32_t lines = ((u & 0x1F) << 2) | ((l >> 2) & 3);
   if (!lines) lines = 128;
-  const uint32_t mem = u & 0x01FFFFE0, cache = (l & 0xFFFFFFE0) - PPC_L2C_BASE, size = lines * 32;
-  if (mem + size <= PPC_RAM_SIZE && cache + size <= PPC_L2C_SIZE) {
+  const uint32_t mem = u & 0x1FFFFFE0, cache = (l & 0xFFFFFFE0) - PPC_L2C_BASE, size = lines * 32;
+  if (ppc_is_ram(mem, size) && cache + size <= PPC_L2C_SIZE) {
     if (l & 0x10) std::memcpy(s->l2c + cache, s->ram + mem, size);
     else std::memcpy(s->ram + mem, s->l2c + cache, size);
   }
@@ -179,6 +181,7 @@ void locked_cache_dma(PPCState* s) {
 void host_spr_written(PPCState* s, uint32_t spr) {
   if (spr == PPC_SPR_DEC) g_run.hw->set_decrementer(s->spr[PPC_SPR_DEC]);
   if (spr == PPC_SPR_DMAL) locked_cache_dma(s);
+  if (spr == PPC_SPR_WPAR) g_run.hw->pipe()->len = 0;  // drops the bytes short of a burst
 }
 
 // Interpreter only: takes a pending exception before the instruction at s->pc.
@@ -207,9 +210,30 @@ void boot_globals(uint8_t* ram) {
   put32(ram, 0xFC, 486000000);  // CPU clock
 }
 
+// The same on Wii (wiibrew.org, "Memory map"): sizes and limits of both memories, clocks, the IOS that runs, which has
+// to be the one the game asks for.
+void boot_globals_wii(uint8_t* ram, const Ios& ios, bool pal) {
+  put32(ram, 0x18, 0x5D1C9EA3);  // Wii disc magic
+  put32(ram, 0x1C, 0);
+  put32(ram, 0x2C, 0x23);
+  put32(ram, 0xF8, 243000000);
+  put32(ram, 0xFC, 729000000);
+  constexpr uint32_t kMem2End = 0x933E0000, kIpcEnd = 0x93400000;  // what IOS leaves to the game
+  for (auto [at, value] : std::initializer_list<std::pair<uint32_t, uint32_t>>{
+           {0x3100, PPC_RAM_SIZE}, {0x3104, PPC_RAM_SIZE}, {0x3108, 0x81800000}, {0x3110, 0x81800000},
+           {0x3118, PPC_MEM2_SIZE}, {0x311C, PPC_MEM2_SIZE}, {0x3120, kIpcEnd}, {0x3124, 0x90000800},
+           {0x3128, kMem2End}, {0x3130, kMem2End}, {0x3134, kIpcEnd}, {0x3138, 0x11},
+           {0x3140, ios.version()}, {0x3144, 0x00030110}, {0x3148, 0x93600000}, {0x314C, 0x93620000}, {0x3158, 0xFF16},
+           {0x3180, uint32_t(ram[0]) << 24 | uint32_t(ram[1]) << 16 | uint32_t(ram[2]) << 8 | ram[3]},
+           {0x3184, 0x80000000}, {0x3188, ios.version()}})
+    put32(ram, at, value);
+  const auto region = console_region(pal);
+  std::copy(region.begin(), region.end(), ram + 0x3800);
+}
+
 // What the apploader loads from the disc: its ID (first 32 bytes of the header) at 0x80000000, and the file
 // system table at the top of MEM1, below which the OS arena ends.
-bool boot_disc(Dvd& dvd, uint8_t* ram, std::string* error) {
+bool boot_disc(Dvd& dvd, uint8_t* ram, const char* nand, std::string* error) {
   uint8_t header[0x430];
   if (!dvd.read(0, header, sizeof header)) {
     *error = "disc image too small";
@@ -223,6 +247,12 @@ bool boot_disc(Dvd& dvd, uint8_t* ram, std::string* error) {
   auto be32 = [&](uint32_t off) {
     return uint32_t(header[off]) << 24 | uint32_t(header[off + 1]) << 16 | uint32_t(header[off + 2]) << 8 | header[off + 3];
   };
+  if (dvd.disc().is_wii()) {
+    g_run.hw->set_wii(nand ? nand : std::filesystem::temp_directory_path() / "ppcrecomp-nand");
+    write_system_settings(g_run.hw->ios()->nand(), pal);
+    boot_globals_wii(ram, *g_run.hw->ios(), pal);
+    return true;  // its apploader does the rest
+  }
   const uint32_t fst_offset = be32(0x424), fst_size = be32(0x428), fst_max = be32(0x42C);
   const uint32_t fst = (PPC_RAM_SIZE - fst_max) & ~31u;
   if (fst_size > fst_max || fst_max > PPC_RAM_SIZE / 2 || !dvd.read(fst_offset, ram + fst, fst_size)) {
@@ -268,8 +298,8 @@ bool run_apploader(PPCState* s, Dvd& dvd) {
     // main returns a read request in its three arguments: RAM address, length, disc offset; 0 when done.
     if (!call_guest(s, main_fn, {kInit, kMain, kClose})) return false;
     if (!s->gpr[3]) break;
-    const uint32_t address = ppc_read32(s, kInit) & 0x01FFFFFF, length = ppc_read32(s, kMain);
-    if (address + length > PPC_RAM_SIZE || !dvd.read(ppc_read32(s, kClose), s->ram + address, length)) return false;
+    const uint32_t address = ppc_physical(ppc_read32(s, kInit)), length = ppc_read32(s, kMain);
+    if (!ppc_is_ram(address, length) || !dvd.read(dvd.disc().offset(ppc_read32(s, kClose)), s->ram + address, length)) return false;
   }
   if (!call_guest(s, close, {})) return false;
   std::memset(s->gpr, 0, sizeof s->gpr);
@@ -324,10 +354,14 @@ int usage() {
   std::fprintf(stderr,
                "usage: ppcrun [file.dol] --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n"
                "              [--input FIELD:BUTTONS[:FIELDS],...]   scripted presses on port 0 (SDK button bits)\n"
-               "              [--wav FILE]   record the audio output (16-bit stereo)\n"
+               "              [--wav FILE]   record the audio output (16-bit stereo) instead of playing it\n"
                "              [--dump-ram FILE]   write MEM1 when the run stops (tools/os_threads.py lists its threads)\n"
                "              [--memcard FILE]   memory card in slot A (created blank if missing; with --render the\n"
                "                                 default is ~/Library/Application Support/ppcrecomp/<game id>/)\n"
+               "              [--module PATH@BASE,BSS]   interpreter: a .rel module and where the game loads it, whose\n"
+               "                                         wait loops are then known (ppcrecomp emit takes the same)\n"
+               "              [--nand DIR]   the Wii's internal storage (temporary by default; with --render, kept in\n"
+               "                             ~/Library/Application Support/ppcrecomp/nand)\n"
                "              [--control PIPE]   commands while running: press a+start [fields], stick X Y [fields],\n"
                "                                 wait fields, speed N (see runtime/control.hpp)\n"
                "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen] [--stretch] [--mute] [--glyphs auto|playstation|original]]\n"
@@ -380,6 +414,8 @@ int main(int argc, char** argv) {
   const char* control_path = nullptr;
   [[maybe_unused]] const char* icon_path = nullptr;
   const char* memcard_path = nullptr;
+  const char* nand_path = nullptr;
+  std::vector<const char*> modules;
 #ifdef PPC_RENDER
   double speed = 1;
   RenderOptions render;
@@ -414,6 +450,8 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
     else if (!std::strcmp(argv[i], "--control") && i + 1 < argc) control_path = argv[++i];
     else if (!std::strcmp(argv[i], "--memcard") && i + 1 < argc) memcard_path = argv[++i];
+    else if (!std::strcmp(argv[i], "--module") && i + 1 < argc) modules.push_back(argv[++i]);
+    else if (!std::strcmp(argv[i], "--nand") && i + 1 < argc) nand_path = argv[++i];
     else if (!std::strcmp(argv[i], "--max-mmio") && i + 1 < argc) g_run.max_mmio = std::strtoull(argv[++i], nullptr, 0);
 #ifdef PPC_MENU
     else if (!std::strcmp(argv[i], "--export-icon") && i + 1 < argc) icon_path = argv[++i];
@@ -495,7 +533,13 @@ int main(int argc, char** argv) {
     sources.push_back([](uint32_t port, PadInput& pad) { control.apply(port, pad); });
     presences.push_back([](uint32_t port) { return control.drives(port); });
   }
-  if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram, &error)) return fail(app, error);
+#ifdef PPC_RENDER
+  // Playing: what the game saves is kept in the user's data, unless told otherwise.
+  const std::string user_data = std::string(std::getenv("HOME") ? std::getenv("HOME") : ".") + "/Library/Application Support/ppcrecomp";
+  const std::string default_nand = user_data + "/nand";
+  if (!nand_path && g_run.quiet) nand_path = default_nand.c_str();
+#endif
+  if (!g_run.hw->dvd().open(disc, &error) || !boot_disc(g_run.hw->dvd(), ram, nand_path, &error)) return fail(app, error);
 #ifdef PPC_MENU
   if (icon_path) {  // for tools/make_app.sh: the game's ID and title, and its icon
     Banner banner;
@@ -508,12 +552,11 @@ int main(int argc, char** argv) {
     return 0;
   }
 #endif
-  // Playing without --memcard: slot A holds a card kept in the user's data, one per game.
+  // Without --memcard, slot A holds a card, one per game. Wii games save in the console.
   std::string default_card;
 #ifdef PPC_RENDER
-  if (!memcard_path && g_run.quiet && std::getenv("HOME")) {
-    const std::string dir = std::string(std::getenv("HOME")) + "/Library/Application Support/ppcrecomp/" +
-                            std::string(reinterpret_cast<const char*>(ram), 6);
+  if (!memcard_path && g_run.quiet && !g_run.hw->ios()) {
+    const std::string dir = user_data + "/" + std::string(reinterpret_cast<const char*>(ram), 6);
     std::filesystem::create_directories(dir);
     default_card = dir + "/MemoryCardA.raw";
     memcard_path = default_card.c_str();
@@ -533,6 +576,7 @@ int main(int argc, char** argv) {
     Banner banner;
     const bool has_banner = read_banner(g_run.hw->dvd(), &banner);
     if (has_banner) render.title = banner.title;
+    render.widescreen = g_run.hw->dvd().disc().is_wii();
     renderer = start_renderer(ram, render, argc, argv);
 #ifdef PPC_MENU
     if (has_banner) set_app_icon(banner.rgba.data(), Banner::kWidth, Banner::kHeight);
@@ -542,7 +586,7 @@ int main(int argc, char** argv) {
     presences.push_back(controller_present);
     g_run.hw->set_speed(speed);
     set_playback_speed(speed);
-    g_run.hw->set_audio_sink(play_audio);
+    if (!wav_path) g_run.hw->set_audio_sink(play_audio);
 #ifdef PPC_MENU
     // Choices made in the menu bar are kept for the next session (speed excepted).
     static Settings saved = render.settings;
@@ -604,6 +648,8 @@ int main(int argc, char** argv) {
   s->pc = dol->entry;
 
   if (interp) {
+    for (const char* module : modules)
+      if (!dol->add_module(g_run.hw->dvd().disc(), module, &error)) return fail(app, error);
     g_run.wait_loops = ppc::analyze(*dol).wait_loops;
     bool after_rfi = false;
     uint32_t from = 0;

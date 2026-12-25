@@ -20,11 +20,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench_dolphin import Dolphin, Ours  # noqa: E402
-from games import ROOT, paths  # noqa: E402
+from games import ROOT, is_wii, keep_display_on, paths  # noqa: E402
 
 SRGB = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
-# Without the title bar, nor our window's black bars.
-CROPS = {"ours": "crop=(ih-56)*4/3:ih-56:(iw-ow)/2:56", "dolphin": "crop=iw:ih-56:0:56"}
+# Without the title bar, nor the black bars.
+CROP = "crop='min(iw,(ih-{bar})*{aspect})':'min(ih-{bar},iw/({aspect}))':(iw-ow)/2:{bar}+(ih-{bar}-oh)/2"
+SIDES = {"ours": 64, "dolphin": 56}  # height of the title bar
 
 
 def play(cls, name, args, work, card):
@@ -35,11 +36,11 @@ def play(cls, name, args, work, card):
         side.stop()
 
 
-def compare(name, work, out):
-    shots = [work / f"{side}-{name}.png" for side in CROPS]
+def compare(name, work, out, aspect):
+    shots = [work / f"{side}-{name}.png" for side in SIDES]
     for shot in shots:  # screenshots carry the display's colour profile
         subprocess.run(["sips", "--matchTo", SRGB, shot, "--out", shot], check=True, capture_output=True)
-    crop = "".join(f"[{i}]{c},scale=960:720:flags=area,format=gbrp,split[{s}1][{s}2];" for i, (s, c) in enumerate(CROPS.items()))
+    crop = "".join(f"[{i}]{CROP.format(aspect=aspect, bar=SIDES[s])},scale=960:720:flags=area,format=gbrp,split[{s}1][{s}2];" for i, s in enumerate(SIDES))
     graph = crop + ("[ours1][dolphin1]blend=all_mode=difference,lutrgb=r=val*4:g=val*4:b=val*4[d];"
                     "[ours2][dolphin2][d]hstack=inputs=3")
     ffmpeg = ["ffmpeg", "-loglevel", "error", "-y"]
@@ -58,12 +59,13 @@ def main():
     args = parser.parse_args()
     out = args.out or ROOT / "build" / "compare" / args.game
     out.mkdir(parents=True, exist_ok=True)
+    keep_display_on()
     captures = re.findall(r"^capture (\S+)", args.scenario.read_text(), re.M)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         card = work / "new.raw"
         if args.card:
-            shutil.copy(args.card, card)
+            card = args.card
         else:  # our port formats the cards it creates
             iso, dol, runtime, _ = paths(args.game)
             subprocess.run([runtime / "ppcrun_native", dol, "--disc", iso, "--memcard", card, "--max-mmio", "1"],
@@ -75,7 +77,7 @@ def main():
         for s in sides:
             s.join()
         for name in captures:
-            print(f"{name}: mean difference {compare(name, work, out):.1f}, {out / (name + '.png')}")
+            print(f"{name}: mean difference {compare(name, work, out, '16/9' if is_wii(args.game) else '4/3'):.1f}, {out / (name + '.png')}")
 
 
 if __name__ == "__main__":

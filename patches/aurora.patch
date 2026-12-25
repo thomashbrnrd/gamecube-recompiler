@@ -16,21 +16,58 @@ index 60a64be..d926a3b 100644
  /**
   * Draw pre-merged triangles with a prebuilt index buffer, as written by the display
   * list optimizer (aurora::gx::dl::optimize). Must be followed by a u8 draw opcode
+diff --git a/lib/dolphin/vi/vi.cpp b/lib/dolphin/vi/vi.cpp
+index 2f74fa1..7b2ce6b 100644
+--- a/lib/dolphin/vi/vi.cpp
++++ b/lib/dolphin/vi/vi.cpp
+@@ -49,5 +49,8 @@ bool VIGetWindowFullscreen() { return aurora::window::get_fullscreen(); }
+ void VISetWindowSize(uint32_t width, uint32_t height) { aurora::window::set_window_size(width, height); }
+ void VISetWindowPosition(uint32_t x, uint32_t y) { aurora::window::set_window_position(x, y); }
+ void VICenterWindow() { aurora::window::center_window(); }
++void VILockAspectRatio(int width, int height) {
++  aurora::window::set_screen_aspect(static_cast<double>(width) / height);
++}
+ void VISetFrameBufferScale(float scale) { aurora::window::set_frame_buffer_scale(scale); }
+ }
 diff --git a/lib/gfx/efb.cpp b/lib/gfx/efb.cpp
-index 6764311..db9ee94 100644
+index 6764311..51317e9 100644
 --- a/lib/gfx/efb.cpp
 +++ b/lib/gfx/efb.cpp
-@@ -36,8 +36,9 @@ AuroraWindowSize display_size(uint32_t width, uint32_t height, float scale) {
+@@ -34,10 +34,20 @@ AuroraWindowSize display_size(uint32_t width, uint32_t height, float scale) {
  
+ } // namespace
+ 
++static double g_screenAspect = 4.0 / 3;
++
++void set_screen_aspect(double aspect) { g_screenAspect = aspect; }
++
++double picture_aspect(double windowAspect) {
++  std::lock_guard lock{g_configMutex};
++  return g_aspectFit ? g_screenAspect : windowAspect;
++}
++
  AuroraWindowSize calculate_size(AuroraWindowSize size, uint32_t baseWidth, uint32_t baseHeight,
                                  float frameBufferScale, bool aspectFit) noexcept {
 -  baseWidth = std::max(1u, baseWidth);
    baseHeight = std::max(1u, baseHeight);
-+  // A TV shows any number of lines (PAL: 528) on the same 4:3 screen.
-+  baseWidth = std::max(1u, baseHeight * 4 / 3);
++  // A TV shows any number of lines (PAL: 528) of any width on the same screen.
++  baseWidth = std::max(1u, static_cast<uint32_t>(baseHeight * g_screenAspect));
    if (!std::isfinite(size.scale) || size.scale <= 0.f) {
      size.scale = 1.f;
    }
+diff --git a/lib/gfx/efb.hpp b/lib/gfx/efb.hpp
+index 98f4951..af4e168 100644
+--- a/lib/gfx/efb.hpp
++++ b/lib/gfx/efb.hpp
+@@ -32,5 +32,8 @@ AuroraWindowSize calculate_size(AuroraWindowSize size, uint32_t baseWidth, uint3
+ void set_display_size(uint32_t width, uint32_t height, float scale);
+ bool set_scale(float scale);
+ bool set_aspect_fit(bool fit);
++void set_screen_aspect(double aspect);  // the TV's, 4:3 by default
++// The picture's shape in a window of this shape: the TV's, or the window's when stretched.
++double picture_aspect(double windowAspect);
+ 
+ } // namespace aurora::gfx::efb
 diff --git a/lib/gfx/encoding.cpp b/lib/gfx/encoding.cpp
 index 7f05dc6..dfe9f39 100644
 --- a/lib/gfx/encoding.cpp
@@ -167,7 +204,7 @@ index e846a89..fcfd8f3 100644
      const u32 attrIdx = subCmd - GX_AURORA_LOAD_ARRAYBASE + GX_VA_POS;
      const u64 arrayAddr = reader.read<u64>();
 diff --git a/lib/gx/gx.cpp b/lib/gx/gx.cpp
-index 490de4c..d87c344 100644
+index 490de4c..723a2f8 100644
 --- a/lib/gx/gx.cpp
 +++ b/lib/gx/gx.cpp
 @@ -11,6 +11,7 @@
@@ -195,7 +232,73 @@ index 490de4c..d87c344 100644
  
  std::atomic<int> sPendingViewportPolicy{-1};
  
-@@ -359,7 +366,7 @@ wgpu::RenderPipeline build_pipeline(const PipelineConfig& config, const gfx::Ren
+@@ -104,6 +111,33 @@ wgpu::CompareFunction to_compare_function(GXCompare func) {
+   }
+ }
+ 
++// Bitwise operations as blending: exact where each channel is all zeros or all ones, close elsewhere.
++wgpu::BlendComponent to_logic_blend(GXLogicOp op) {
++  using Factor = wgpu::BlendFactor;
++  const auto add = [](Factor src, Factor dst) {
++    return wgpu::BlendComponent{.operation = wgpu::BlendOperation::Add, .srcFactor = src, .dstFactor = dst};
++  };
++  switch (op) {
++    DEFAULT_FATAL("unsupported logic op {}", underlying(op));
++  case GX_LO_CLEAR:
++    return add(Factor::Zero, Factor::Zero);
++  case GX_LO_AND:
++    return add(Factor::Zero, Factor::Src);
++  case GX_LO_REVAND:
++    return add(Factor::OneMinusDst, Factor::Zero);
++  case GX_LO_COPY:
++    return add(Factor::One, Factor::Zero);
++  case GX_LO_INVAND:
++    return add(Factor::Zero, Factor::OneMinusSrc);
++  case GX_LO_NOOP:
++    return add(Factor::Zero, Factor::One);
++  case GX_LO_XOR:
++    return add(Factor::OneMinusDst, Factor::OneMinusSrc);
++  case GX_LO_OR:
++    return add(Factor::One, Factor::OneMinusSrc);
++  }
++}
++
+ wgpu::BlendState to_blend_state(GXBlendMode mode, GXBlendFactor srcFac, GXBlendFactor dstFac, GXLogicOp op,
+                                 u32 dstAlpha, bool dualSource) {
+   wgpu::BlendComponent colorBlendComponent;
+@@ -131,30 +165,7 @@ wgpu::BlendState to_blend_state(GXBlendMode mode, GXBlendFactor srcFac, GXBlendF
+     };
+     break;
+   case GX_BM_LOGIC:
+-    switch (op) {
+-      DEFAULT_FATAL("unsupported logic op {}", underlying(op));
+-    case GX_LO_CLEAR:
+-      colorBlendComponent = {
+-          .operation = wgpu::BlendOperation::Add,
+-          .srcFactor = wgpu::BlendFactor::Zero,
+-          .dstFactor = wgpu::BlendFactor::Zero,
+-      };
+-      break;
+-    case GX_LO_COPY:
+-      colorBlendComponent = {
+-          .operation = wgpu::BlendOperation::Add,
+-          .srcFactor = wgpu::BlendFactor::One,
+-          .dstFactor = wgpu::BlendFactor::Zero,
+-      };
+-      break;
+-    case GX_LO_NOOP:
+-      colorBlendComponent = {
+-          .operation = wgpu::BlendOperation::Add,
+-          .srcFactor = wgpu::BlendFactor::Zero,
+-          .dstFactor = wgpu::BlendFactor::One,
+-      };
+-      break;
+-    }
++    colorBlendComponent = to_logic_blend(op);
+     break;
+   }
+   if (dualSource) {
+@@ -359,7 +370,7 @@ wgpu::RenderPipeline build_pipeline(const PipelineConfig& config, const gfx::Ren
    };
    const wgpu::RenderPipelineDescriptor descriptor{
        .label = label,
@@ -204,7 +307,7 @@ index 490de4c..d87c344 100644
        .vertex =
            {
                .module = shader,
-@@ -496,14 +503,10 @@ void populate_pipeline_config(PipelineConfig& config, GXPrimitive primitive, GXV
+@@ -496,14 +507,10 @@ void populate_pipeline_config(PipelineConfig& config, GXPrimitive primitive, GXV
  GXBindGroups build_bind_groups(const ShaderInfo& info) noexcept {
    ZoneScoped;
  
@@ -221,7 +324,7 @@ index 490de4c..d87c344 100644
      const auto& tex = g_gxState.textures[i];
      WGPUBindGroupEntry& textureEntry = textureEntries[i * 2];
      WGPUBindGroupEntry& samplerEntry = textureEntries[i * 2 + 1];
-@@ -519,8 +522,8 @@ GXBindGroups build_bind_groups(const ShaderInfo& info) noexcept {
+@@ -519,8 +526,8 @@ GXBindGroups build_bind_groups(const ShaderInfo& info) noexcept {
    }
    const WGPUBindGroupDescriptor textureBindGroupDescriptor{
        .label = {"GX Texture Bind Group", WGPU_STRLEN},
@@ -232,7 +335,7 @@ index 490de4c..d87c344 100644
        .entries = textureEntries.data(),
    };
    return {
-@@ -547,12 +550,14 @@ void initialize() noexcept {
+@@ -547,12 +554,14 @@ void initialize() noexcept {
            .sampler = {.type = wgpu::SamplerBindingType::Filtering},
        };
      }
@@ -253,7 +356,7 @@ index 490de4c..d87c344 100644
    }
    {
      constexpr wgpu::SamplerDescriptor descriptor{.label = "Empty sampler"};
-@@ -582,17 +587,17 @@ void initialize() noexcept {
+@@ -582,17 +591,17 @@ void initialize() noexcept {
      }
      const wgpu::BindGroupDescriptor desc{
          .label = "GX Empty Texture Bind Group",
@@ -274,7 +377,7 @@ index 490de4c..d87c344 100644
      };
      const wgpu::PipelineLayoutDescriptor desc{
          .label = "GX Pipeline Layout",
-@@ -600,13 +605,14 @@ void initialize() noexcept {
+@@ -600,13 +609,14 @@ void initialize() noexcept {
          .bindGroupLayouts = layouts.data(),
          .immediateSize = sizeof(DrawImmediateData),
      };
@@ -358,10 +461,31 @@ index 2d10095..94ae230 100644
    }
    if (attr == GX_VA_POS) {
 diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
-index 97f886f..c45fc11 100644
+index 97f886f..58b63a5 100644
 --- a/lib/webgpu/gpu.cpp
 +++ b/lib/webgpu/gpu.cpp
-@@ -930,7 +930,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+@@ -297,16 +297,14 @@ Viewport calculate_present_viewport(uint32_t surface_width, uint32_t surface_hei
+     return {};
+   }
+ 
++  // The picture fills the TV's screen however many lines it has (Wii games often show 456 of 480).
++  const double aspect = gfx::efb::picture_aspect(static_cast<double>(surface_width) / surface_height);
+   uint32_t viewport_width = surface_width;
+   uint32_t viewport_height = std::min<uint32_t>(
+-      surface_height, std::max<uint32_t>(1u, static_cast<uint32_t>(std::lround(static_cast<double>(viewport_width) *
+-                                                                               static_cast<double>(content_height) /
+-                                                                               static_cast<double>(content_width)))));
++      surface_height, std::max<uint32_t>(1u, static_cast<uint32_t>(std::lround(viewport_width / aspect))));
+   if (viewport_height == surface_height) {
+     viewport_width = std::min<uint32_t>(
+-        surface_width, std::max<uint32_t>(1u, static_cast<uint32_t>(std::lround(static_cast<double>(viewport_height) *
+-                                                                                static_cast<double>(content_width) /
+-                                                                                static_cast<double>(content_height)))));
++        surface_width, std::max<uint32_t>(1u, static_cast<uint32_t>(std::lround(viewport_height * aspect))));
+   }
+ 
+   return {
+@@ -930,7 +928,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
          "skip_validation",
          "disable_robustness",
  #endif
@@ -370,3 +494,32 @@ index 97f886f..c45fc11 100644
          "use_user_defined_labels_in_backend",
  #endif
          "disable_symbol_renaming",
+diff --git a/lib/window.cpp b/lib/window.cpp
+index 8ff7027..33d9a50 100644
+--- a/lib/window.cpp
++++ b/lib/window.cpp
+@@ -800,6 +800,13 @@ void set_frame_buffer_aspect_fit(bool fit) {
+   notify_frame_buffer_change();
+ }
+ 
++void set_screen_aspect(double aspect) {
++#ifdef AURORA_ENABLE_GX
++  gfx::efb::set_screen_aspect(aspect);
++#endif
++  notify_frame_buffer_change();
++}
++
+ void set_background_input(bool value) { SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, value ? "1" : "0"); }
+ 
+ } // namespace aurora::window
+diff --git a/lib/window.hpp b/lib/window.hpp
+index 518610e..937b573 100644
+--- a/lib/window.hpp
++++ b/lib/window.hpp
+@@ -68,5 +68,6 @@ void center_window();
+ void notify_frame_buffer_change();
+ void set_frame_buffer_scale(float scale);
+ void set_frame_buffer_aspect_fit(bool fit);
++void set_screen_aspect(double aspect);
+ void set_background_input(bool value);
+ }; // namespace aurora::window

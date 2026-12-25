@@ -18,10 +18,12 @@ extern "C" uint8_t* ppc_alloc_ram(uint8_t** l2c) {
   const int fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
   if (fd >= 0) shm_unlink(name);
   void* base = mmap(nullptr, kSpan, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
-  bool ok = fd >= 0 && ftruncate(fd, PPC_RAM_SIZE) == 0 && base != MAP_FAILED;
+  bool ok = fd >= 0 && ftruncate(fd, PPC_RAM_SIZE + PPC_MEM2_SIZE) == 0 && base != MAP_FAILED;
+  auto map = [&](size_t at, size_t size, off_t in_file) {
+    return mmap(static_cast<uint8_t*>(base) + at, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, in_file) != MAP_FAILED;
+  };
   for (size_t at : {size_t(0), size_t(0x80000000), size_t(0xC0000000)})
-    ok = ok && mmap(static_cast<uint8_t*>(base) + at, PPC_RAM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd,
-                    0) != MAP_FAILED;
+    ok = ok && map(at, PPC_RAM_SIZE, 0) && map(at + PPC_MEM2, PPC_MEM2_SIZE, PPC_RAM_SIZE);
   if (fd >= 0) close(fd);
   *l2c = static_cast<uint8_t*>(base) + PPC_L2C_BASE;
   if (ok) return static_cast<uint8_t*>(base);

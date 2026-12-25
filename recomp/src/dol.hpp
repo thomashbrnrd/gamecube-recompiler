@@ -30,6 +30,10 @@ struct Dol {
   static std::optional<Dol> load(const Disc& disc, std::string* error);
   static std::optional<Dol> parse(const std::vector<uint8_t>& data, std::string* error);
 
+  // Adds a relocatable module (.rel) of the disc, linked where the game loads it: "path@base,bss", both in hexadecimal.
+  // Games that load at a fixed place get it recompiled with the rest.
+  bool add_module(const Disc& disc, const std::string& where, std::string* error);
+
   const Section* section_at(uint32_t addr) const;
   bool is_text(uint32_t addr) const;
   // Big-endian word at a guest address; nullopt outside any loaded section.

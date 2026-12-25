@@ -12,7 +12,8 @@
 struct RenderOptions {
   Settings settings;  // resolution, fullscreen, glyphs
   std::string title;  // window title, the game ID when empty
-  uint32_t width = 1280, height = 960;
+  bool widescreen = false;  // a 16:9 screen, as Wii games are told they have
+  uint32_t width = 0, height = 0;  // the window: 0 = 1280 wide in the shape of the screen
 };
 std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& options, int argc, char** argv);
 

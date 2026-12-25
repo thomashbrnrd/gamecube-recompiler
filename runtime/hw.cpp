@@ -6,22 +6,21 @@
 
 namespace {
 
-constexpr uint64_t kFieldTicks = Hardware::kTicksPerSecond / 60;
 // The GPU signals draw done and tokens after it has drawn; 0.5 ms stands for that. Without a delay, a game can take
 // the interrupt before it has queued the frame it waits for (Mario Power Tennis never shows its first frame).
-constexpr uint64_t kGpuLatency = Hardware::kTicksPerSecond / 2000;
+constexpr uint64_t kGpuDelaysPerSecond = 2000;
 constexpr uint32_t kHalfLinesPerField = 525;  // 60 Hz modes: 525 lines per frame of two fields
 // Without an instruction count, time advances on timebase reads and on interrupt re-enables (every OS call).
 constexpr uint64_t kTimebaseReadTicks = 100;
 constexpr uint64_t kSafePointTicks = 100;
 
 // PI interrupt cause bits (INTSR / INTMR).
-enum : uint16_t { kPiDi = 1 << 2, kPiSi = 1 << 3, kPiExi = 1 << 4, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10, kPiCp = 1 << 11 };
+enum : uint16_t { kPiDi = 1 << 2, kPiSi = 1 << 3, kPiExi = 1 << 4, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10, kPiCp = 1 << 11, kPiIos = 1 << 14 };
 
 // AI control: playing, 32 kHz stream rate (else 48 kHz), interrupt mask and status, counter reset.
 enum : uint32_t { kAiPlay = 1, kAi32k = 2, kAiIntMask = 4, kAiInt = 8, kAiReset = 0x20 };
 
-// PI CPU FIFO: base, end, write pointer (bit 26 is the wrap flag).
+// PI CPU FIFO: base, end, write pointer (with its wrap flag).
 enum : uint32_t { kPiFifoBase = 0x0C, kPiFifoEnd = 0x10, kPiFifoWrite = 0x14 };
 
 // VI display interrupt registers DI0..DI3, high halves: INT status, ENB enable.
@@ -31,7 +30,12 @@ constexpr uint16_t kDiInt = 0x8000, kDiEnable = 0x1000;
 }  // namespace
 
 // Hardware registers are 16-bit; a 32-bit access covers two of them, high half first.
+// The Wii has its own at 0xCD000000 (and 0xCD800000), and moved some of the GameCube's there, at the same offsets.
 uint32_t Hardware::read(uint32_t addr, int size) {
+  if (addr >> 24 == 0xCD) {
+    if ((addr & 0xFFF000) == 0x006000) return read(addr - 0x01000000, size);
+    return ios_ && size == 4 ? ios_->read32(addr & 0x7FFFFF) : 0;
+  }
   if ((addr & 0xFFFFFF00) == 0xCC006400 && size == 4) return si_.read32(addr & 0xFF);  // 32-bit registers
   if ((addr & 0xFFFFFFC0) == 0xCC006800 && size == 4) return exi_.read32(addr & 0x3F);
   if (size == 4) return (uint32_t(read16(addr)) << 16) | read16(addr + 2);
@@ -40,6 +44,11 @@ uint32_t Hardware::read(uint32_t addr, int size) {
 }
 
 void Hardware::write(uint32_t addr, uint32_t value, int size) {
+  if (addr >> 24 == 0xCD) {
+    if ((addr & 0xFFF000) == 0x006000) return write(addr - 0x01000000, value, size);
+    if (ios_ && size == 4) ios_->write32(addr & 0x7FFFFF, value, now_);
+    return;
+  }
   if ((addr & 0xFFFFF000) == 0xCC008000) {
     ppc_pipe_store(&pipe_, value, size);
   } else if ((addr & 0xFFFFFF00) == 0xCC006400 && size == 4) {
@@ -76,7 +85,7 @@ uint16_t Hardware::read16(uint32_t addr) {
       // of it, as VIGetNextField reads them (a video player starts interlaced movies on a given field).
       if (off == 0x2C || off == 0x2E) {
         const uint64_t half_line = (field_count_ & 1) * kHalfLinesPerField +
-                                   (now_ - field_start_) * kHalfLinesPerField / kFieldTicks;
+                                   (now_ - field_start_) * kHalfLinesPerField / field_ticks_;
         const uint16_t half_width = vi_[0x06 / 2] & 0x1FF;
         return off == 0x2C ? uint16_t(1 + half_line / 2) : uint16_t(1 + (half_line & 1) * half_width);
       }
@@ -151,27 +160,28 @@ uint16_t Hardware::interrupt_cause() const {
   if (gx_.finish_interrupt()) cause |= kPiPeFinish;
   for (uint32_t i = 0; i < 4; ++i)
     if ((vi_[(kViDi0 + 4 * i) / 2] & (kDiInt | kDiEnable)) == (kDiInt | kDiEnable)) cause |= kPiVi;
+  if (ios_ && ios_->interrupt_pending()) cause |= kPiIos;
   return cause;
 }
 
 uint32_t Hardware::ai_samples() const {
   if (!(ai_[0] & kAiPlay)) return ai_base_;
   const uint64_t rate = ai_[0] & kAi32k ? 32000 : 48000;
-  return ai_base_ + uint32_t((now_ - ai_start_) * rate / kTicksPerSecond);
+  return ai_base_ + uint32_t((now_ - ai_start_) * rate / ticks_per_second_);
 }
 
 // Time at which the sample counter reaches the interrupt timing register.
 // Stereo 16-bit samples at the DSP rate: AICR bit 6 selects 32 kHz (AX frames: 160 samples per 5 ms), else 48 kHz.
 uint64_t Hardware::aid_block_ticks() const {
   const uint64_t rate = ai_[0] & 0x40 ? 32000 : 48000;
-  return std::max<uint64_t>(dsp_.aid_bytes(), 32) / 4 * kTicksPerSecond / rate;
+  return std::max<uint64_t>(dsp_.aid_bytes(), 32) / 4 * ticks_per_second_ / rate;
 }
 
 // The block is read from RAM when it starts, as the DMA latches its address then.
 void Hardware::aid_block_start() {
   if (!audio_sink_) return;
   const uint32_t addr = dsp_.aid_address(), bytes = dsp_.aid_bytes();
-  if (!bytes || addr + bytes > PPC_RAM_SIZE) return;
+  if (!bytes || !ppc_is_ram(addr, bytes)) return;
   int16_t frames[2 * 4096];
   const uint32_t count = std::min<uint32_t>(bytes / 2, sizeof frames / 2);
   for (uint32_t i = 0; i < count; ++i) frames[i] = int16_t(ram_[addr + 2 * i] << 8 | ram_[addr + 2 * i + 1]);
@@ -181,7 +191,7 @@ void Hardware::aid_block_start() {
 uint64_t Hardware::ai_event() const {
   if (!(ai_[0] & kAiPlay) || (ai_[0] & kAiInt) || ai_[3] <= ai_samples()) return UINT64_MAX;
   const uint64_t rate = ai_[0] & kAi32k ? 32000 : 48000;
-  return ai_start_ + ((ai_[3] - ai_base_) * kTicksPerSecond + rate - 1) / rate;
+  return ai_start_ + ((ai_[3] - ai_base_) * ticks_per_second_ + rate - 1) / rate;
 }
 
 void Hardware::write_ai(uint32_t reg, uint32_t value) {
@@ -201,21 +211,21 @@ void Hardware::write_ai(uint32_t reg, uint32_t value) {
 
 void Hardware::flush_pipe() {
   auto reg32 = [&](uint32_t off) { return uint32_t(pi_[off / 2]) << 16 | pi_[off / 2 + 1]; };
-  const uint32_t base = reg32(kPiFifoBase) & 0x03FFFFE0, end = reg32(kPiFifoEnd) & 0x03FFFFE0;
+  const uint32_t base = reg32(kPiFifoBase) & 0x1FFFFFE0, end = reg32(kPiFifoEnd) & 0x1FFFFFE0;
   uint32_t write = reg32(kPiFifoWrite);
-  const uint32_t ptr = write & 0x03FFFFE0;
-  if (ptr + kBurst <= 0x01800000) std::memcpy(ram_ + ptr, pipe_.data, kBurst);
-  write = ptr + kBurst >= end ? base | 1u << 26 : (write & (1u << 26)) | (ptr + kBurst);
+  const uint32_t ptr = write & (fifo_wrap_ - 32);
+  if (ppc_is_ram(ptr, kBurst)) std::memcpy(ram_ + ptr, pipe_.data, kBurst);
+  write = ptr == end ? base | fifo_wrap_ : (write & fifo_wrap_) | (ptr + kBurst);
   pi_[kPiFifoWrite / 2] = uint16_t(write >> 16);
   pi_[kPiFifoWrite / 2 + 1] = uint16_t(write);
-  gx_.fifo_written(pipe_.data, kBurst, ptr, now_ + kGpuLatency);
+  gx_.fifo_written(pipe_.data, kBurst, ptr, now_ + ticks_per_second_ / kGpuDelaysPerSecond);
 }
 
 void Hardware::pace() {
   using namespace std::chrono;
   const auto host_now = steady_clock::now();
   const auto due = host_start_ + duration_cast<steady_clock::duration>(duration<double>(
-                                     double(field_start_ - host_start_ticks_) / kTicksPerSecond / speed_));
+                                     double(field_start_ - host_start_ticks_) / ticks_per_second_ / speed_));
   // Too far behind (loading, a slow frame): restart from here rather than rush to catch up.
   if (host_start_ticks_ == 0 || host_now - due > milliseconds(100)) {
     host_start_ = host_now;
@@ -242,12 +252,12 @@ void Hardware::set_decrementer(uint32_t value) {
 uint64_t Hardware::decrementer_event() const { return dec_armed_ ? dec_base_ + dec_value_ + 1 : UINT64_MAX; }
 
 uint64_t Hardware::next_event() const {
-  return std::min({field_start_ + kFieldTicks, gx_.event(), decrementer_event(), dvd_.event(), ai_event(), si_.event(), aid_end_});
+  return std::min({field_start_ + field_ticks_, ios_ ? ios_->event() : UINT64_MAX, gx_.event(), decrementer_event(), dvd_.event(), ai_event(), si_.event(), aid_end_});
 }
 
 void Hardware::run_events() {
-  while (field_start_ + kFieldTicks <= now_) {
-    field_start_ += kFieldTicks;
+  while (field_start_ + field_ticks_ <= now_) {
+    field_start_ += field_ticks_;
     ++field_count_;
     // Both display interrupts the SDK programs fire once per field.
     for (uint32_t i = 0; i < 2; ++i) {
@@ -262,6 +272,7 @@ void Hardware::run_events() {
     aid_end_ = dsp_.aid_enabled() ? aid_end_ + aid_block_ticks() : UINT64_MAX;
     if (aid_end_ != UINT64_MAX) aid_block_start();
   }
+  if (ios_) ios_->run(now_);
   dvd_.run(now_);
   gx_.run(now_);
   si_.run(now_);
@@ -280,7 +291,7 @@ uint32_t Hardware::pending_exception(const PPCState* s, bool idle) {
     // A busy wait on the audio sample counter waits for its next sample, not for the next event.
     if (ai_polled_ && (ai_[0] & kAiPlay)) {
       const uint64_t rate = ai_[0] & kAi32k ? 32000 : 48000;
-      next = std::min(next, ai_start_ + (uint64_t(ai_samples() - ai_base_ + 1) * kTicksPerSecond + rate - 1) / rate);
+      next = std::min(next, ai_start_ + (uint64_t(ai_samples() - ai_base_ + 1) * ticks_per_second_ + rate - 1) / rate);
     }
     now_ = std::max(now_, next);
   } else if (!idle) {

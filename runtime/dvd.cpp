@@ -54,8 +54,8 @@ bool Dvd::interrupt_pending() const {
 
 bool Dvd::execute() {
   const uint32_t cmd = regs_[kCmd0];
-  const uint32_t mar = regs_[kMar] & 0x03FFFFE0, length = regs_[kLength];
-  uint8_t* dst = mar + length <= PPC_RAM_SIZE ? ram_ + mar : nullptr;
+  const uint32_t mar = regs_[kMar] & 0x1FFFFFE0, length = regs_[kLength];
+  uint8_t* dst = ppc_is_ram(mar, length) ? ram_ + mar : nullptr;
   switch (cmd >> 24) {
     case 0xA8:  // read: disc offset / 4, length
       if (!(regs_[kCr] & kDma) || !dst || !read(uint64_t(regs_[kCmd1]) << 2, dst, length)) {

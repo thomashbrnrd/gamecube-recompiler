@@ -6,9 +6,11 @@ and built in build/games/<ID> by tools/try_game.py.
 """
 
 import os
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+WII = ROOT / "build" / "discs"  # Wii discs, converted to RVZ by Dolphin
 ROMS = Path.home() / "roms" / "gamecube"
 CARDS = Path.home() / "Library" / "Application Support" / "ppcrecomp"
 
@@ -25,7 +27,22 @@ GAMES = {
         "iso": Path.home() / "roms" / "wii" / "Mario Power Tennis (USA) (Rev 1).nkit.iso",  # GameCube, NKit
         "build": ROOT / "build" / "cmake-gome",
     },
+    "RMCP01": {  # Mario Kart Wii
+        "iso": WII / "RMCP01.rvz",
+        "build": ROOT / "build" / "cmake-rmc",
+        "modules": ["rel/StaticR.rel@805102E0,809BD6E0"],  # where the game loads it, and its bss
+    },
 }
+
+
+def keep_display_on():
+    """A sleeping display hides the windows from the captures, and changes the load."""
+    subprocess.Popen(["caffeinate", "-d", "-u", "-t", "5", "-w", str(os.getpid())])
+    subprocess.Popen(["caffeinate", "-d", "-w", str(os.getpid())])
+
+
+def is_wii(game_id):
+    return game_id[0] in "RS"
 
 
 def disc_id(disc):
@@ -48,6 +65,8 @@ def paths(game_id):
     iso = Path(os.environ.get(f"PPC_ISO_{game_id}", g["iso"]))
     build = Path(os.environ.get(f"PPC_BUILD_{game_id}", g["build"]))
     dol = ROOT / "build" / f"{game_id}.dol"
+    if not dol.exists():
+        dol = iso  # its main executable is read from it
     runtime = build / "runtime"
     missing = [p for p in (iso, dol, runtime / "ppcrun", runtime / "ppcrun_native") if not p.exists()]
     return iso, dol, runtime, missing

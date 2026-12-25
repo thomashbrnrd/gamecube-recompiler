@@ -1,0 +1,20 @@
+# From a new console to the main menu: creates the save and a licence (guest Mii).
+# Keep it with: tools/drive.py tests/routes/RMCP01/licence.txt --nand DIR
+game RMCP01
+wait 1800
+press a
+wait 300
+capture select-licence
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+capture main-menu

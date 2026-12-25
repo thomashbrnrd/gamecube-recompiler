@@ -13,7 +13,8 @@ namespace {
 
 int usage() {
   std::fprintf(stderr,
-               "usage (a disc image does for file.dol):\n"
+               "usage (a disc image does for file.dol; with one, any command may end with --module PATH@BASE,BSS,\n"
+               "for each .rel module and the addresses where the game loads it):\n"
                "       ppcrecomp opcodes <file.dol>              opcode histogram of the text sections\n"
                "       ppcrecomp disasm <file.dol>               one line per text word: address word op\n"
                "       ppcrecomp functions <file.dol> [out.tsv]  discover functions\n"
@@ -116,7 +117,12 @@ int main(int argc, char** argv) {
   if (!std::strcmp(argv[1], "files")) return cmd_files(argv[2], argc > 4 ? argv[3] : nullptr, argc > 4 ? argv[4] : nullptr);
   std::string error;
   auto dol = ppc::Dol::load(argv[2], &error);
-  if (!dol) {
+  bool linked = dol.has_value();
+  for (; linked && argc > 4 && !std::strcmp(argv[argc - 2], "--module"); argc -= 2) {
+    ppc::Disc disc;
+    linked = disc.open(argv[2], &error) && dol->add_module(disc, argv[argc - 1], &error);
+  }
+  if (!linked) {
     std::fprintf(stderr, "error: %s\n", error.c_str());
     return 1;
   }

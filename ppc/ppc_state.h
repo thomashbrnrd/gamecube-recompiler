@@ -11,6 +11,8 @@ extern "C" {
 enum {
   PPC_RAM_SIZE = 24 * 1024 * 1024,
   PPC_L2C_SIZE = 16 * 1024,
+  PPC_MEM2 = 0x10000000,  /* the Wii's second memory, by physical address */
+  PPC_MEM2_SIZE = 64 * 1024 * 1024,
 };
 #define PPC_L2C_BASE 0xE0000000u
 #define PPC_VM_BASE 0x7E000000u
@@ -66,7 +68,7 @@ struct PPCState {
   uint32_t sr[16];
   uint32_t spr[1024]; /* every SPR not held above: GQRs, SRR0/1, HIDs, BATs, ... */
   uint32_t reserve, reserve_addr;
-  uint8_t* ram;      /* PPC_RAM_SIZE bytes, big-endian guest layout */
+  uint8_t* ram;      /* indexed by physical address, big-endian guest layout */
   uint8_t* l2c;      /* locked cache, PPC_L2C_SIZE bytes */
   const PPCHost* host;
   void* user;
@@ -77,17 +79,29 @@ struct PPCState {
 /* ---- memory ---- */
 
 /* With PPC_MIRRORED_RAM, s->ram heads a 4 GiB range laid out as the guest sees it:
- * MEM1 at 0, 0x80000000 and 0xC0000000, the locked cache at 0xE0000000, blank memory elsewhere. An access then needs
+ * MEM1 at 0, 0x80000000 and 0xC0000000, MEM2 0x10000000 above each, the locked cache at 0xE0000000, blank memory
+ * elsewhere (MEM2 too on GameCube, where nothing uses it). An access then needs
  * one bit test instead of a masked range check, and none at all when it cannot be to hardware registers. Set it to 0
  * where address space cannot be laid out so (WebAssembly). */
 #ifndef PPC_MIRRORED_RAM
 #define PPC_MIRRORED_RAM 1
 #endif
 
-/* Cached (0x8...) and uncached (0xC...) views of MEM1 both map to physical RAM. */
+static inline uint32_t ppc_physical(uint32_t ea) { return ea & 0x1FFFFFFFu; }
+
+/* Whether [physical, physical + size) is in MEM1 or MEM2. */
+static inline int ppc_is_ram(uint32_t physical, uint32_t size) {
+  if (physical < PPC_RAM_SIZE) return size <= PPC_RAM_SIZE - physical;
+#if PPC_MIRRORED_RAM
+  if (physical - PPC_MEM2 < PPC_MEM2_SIZE) return size <= PPC_MEM2_SIZE - (physical - PPC_MEM2);
+#endif
+  return 0;
+}
+
+/* Cached (0x8...) and uncached (0xC...) views both map to physical RAM. */
 static inline uint8_t* ppc_ram_ptr(PPCState* s, uint32_t ea, uint32_t size) {
   uint32_t p = ea & 0x3FFFFFFFu;
-  return p <= PPC_RAM_SIZE - size ? s->ram + p : 0;
+  return ppc_is_ram(p, size) ? s->ram + p : 0;
 }
 
 static inline uint8_t* ppc_l2c_ptr(PPCState* s, uint32_t ea, uint32_t size) {

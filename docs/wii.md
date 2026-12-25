@@ -18,17 +18,18 @@ Dolphin comme référence.
 - Le processeur graphique est le même ; le rendu, l'horloge, les interruptions, les fibres et les outils de comparaison
   avec Dolphin se réutilisent.
 
-## Ce qui manque, dans l'ordre
+## État (2026-12-25)
 
-1. **Lire le disque** : WBFS, puis partition chiffrée (AES-128). La clé commune de la console n'est pas à nous : elle ne va
-   pas dans le dépôt ; d'où elle vient chez l'utilisateur est à décider.
-2. **Recompiler les modules `.rel`** : ils tournent aujourd'hui dans l'interpréteur (Mario Party 6 en a 131). Mario Kart Wii
-   aurait l'essentiel de son code dans un `.rel` (à vérifier dès que le disque se lit) : sans cela, il serait bien trop lent.
-3. **Mémoire** : 64 Mio de plus (MEM2, `0x90000000`), et les registres propres à la Wii (`0xCD000000`).
-4. **IOS** : le second processeur gère le disque, les sauvegardes (NAND), les réglages, l'USB. À remplacer par notre code,
-   au niveau des requêtes (`IOS_Open`, `IOS_Ioctl`…), comme le son AX aujourd'hui.
-5. **Manettes** : la Wiimote passe par le Bluetooth de l'IOS. Mario Kart Wii accepte la manette GameCube, déjà faite : elle
-   suffit pour le premier jeu.
-6. **Son** : la version Wii du microcode AX (champs en plus par rapport à `docs/audio.md`).
+**Mario Kart Wii joue une course** : `docs/RMCP01.md`.
 
-Premier jalon : lire le disque de Mario Kart Wii, en analyser le code (couverture, `.rel`), puis atteindre le premier écran.
+| Besoin | Réponse |
+|---|---|
+| Disque | RVZ (`ppc::Disc`), que Dolphin produit déjà déchiffré. WBFS et ISO chiffrés : pas lus, la clé de la console n'est pas à nous |
+| Modules `.rel` | liés et recompilés quand le jeu les charge à une adresse fixe (`--module CHEMIN@BASE,BSS`) ; sinon interpréteur |
+| Mémoire | MEM2 (64 Mio, physique `0x10000000`) ; registres `0xCD000000`, horloge de 60,75 MHz |
+| IOS | remplacé au niveau des requêtes : `runtime/ios.cpp`, stockage dans un dossier (`runtime/nand.cpp`, `--nand DIR`) |
+| Manettes | manette GameCube. Bluetooth présent, sans Wiimote (`runtime/bluetooth.cpp`) |
+| Son | microcode AX de la Wii (`docs/audio.md`) ; haut-parleurs des Wiimotes et compresseur ignorés |
+
+Reste : la **Wiimote** (la plupart des autres jeux l'exigent), la lecture des disques chiffrés sans passer par Dolphin
+(d'où viendrait la clé est à décider), les modules chargés à une adresse variable, le code téléchargé.

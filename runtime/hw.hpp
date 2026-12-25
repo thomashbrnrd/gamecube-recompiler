@@ -8,6 +8,7 @@
 #include "dvd.hpp"
 #include "exi.hpp"
 #include "gx.hpp"
+#include "ios.hpp"
 #include "si.hpp"
 #include "ppc_state.h"
 
@@ -16,8 +17,6 @@
 // the CPU busy-waits, so runs are reproducible and waiting costs no host CPU.
 class Hardware {
  public:
-  static constexpr uint64_t kTicksPerSecond = 40500000;  // timebase: bus clock / 4
-
   explicit Hardware(uint8_t* ram) : ram_(ram), dsp_(ram), dvd_(ram), exi_(ram), gx_(ram) {
     exi_.attach(0, 1, std::make_unique<IplDevice>());
   }
@@ -45,6 +44,15 @@ class Hardware {
     vi_[0x30 / 2] = 0x1107;
     vi_[0x34 / 2] = 0x1001;
   }
+  // Turns the GameCube into a Wii, whose storage is in the folder `nand`: a faster clock, and IOS.
+  void set_wii(std::filesystem::path nand) {
+    ticks_per_second_ = 60750000;
+    field_ticks_ = ticks_per_second_ / 60;
+    fifo_wrap_ = 1u << 29;
+    dsp_.set_wii();
+    ios_ = std::make_unique<Ios>(ram_, dvd_.disc(), std::move(nand), ticks_per_second_);
+  }
+  Ios* ios() { return ios_.get(); }
   Dvd& dvd() { return dvd_; }
   Si& si() { return si_; }
   Exi& exi() { return exi_; }
@@ -70,11 +78,15 @@ class Hardware {
   void flush_pipe();
 
   uint8_t* ram_;
+  uint64_t ticks_per_second_ = 40500000;  // timebase: bus clock / 4
+  uint64_t field_ticks_ = ticks_per_second_ / 60;
+  uint32_t fifo_wrap_ = 1u << 26;  // flag of the FIFO's write pointer, above its address
   Dsp dsp_;
   Dvd dvd_;
   Exi exi_;
   Si si_;
   Gx gx_;
+  std::unique_ptr<Ios> ios_;  // Wii only
   static constexpr uint32_t kBurst = 32;
   PPCPipe pipe_ = {.data = {}, .len = 0, .burst = [](void* hw) { static_cast<Hardware*>(hw)->flush_pipe(); }, .user = this};
   uint16_t vi_[0x40] = {};  // 0xCC002000, 16-bit registers

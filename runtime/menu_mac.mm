@@ -86,7 +86,7 @@ void install_menus(const Settings& current, double speed, MenuActions actions) {
     full.handler = std::make_shared<std::function<void()>>(
         [a = actions.fullscreen, full] { a(full.state == NSControlStateValueOn); });
     [display addItem:full];
-    PPCMenuItem* aspect = [[PPCMenuItem alloc] initWithTitle:@"Keep 4:3 Aspect Ratio" action:@selector(run:)
+    PPCMenuItem* aspect = [[PPCMenuItem alloc] initWithTitle:@"Keep Aspect Ratio" action:@selector(run:)
                                                keyEquivalent:@""];
     aspect.target = aspect;
     aspect.state = current.keep_aspect ? NSControlStateValueOn : NSControlStateValueOff;

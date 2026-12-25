@@ -14,7 +14,7 @@ import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from games import paths  # noqa: E402
+from games import GAMES, paths  # noqa: E402
 
 # Per game: a run that reaches sound (presses, hardware accesses, first second to check).
 SOUND = {
@@ -25,6 +25,7 @@ SOUND = {
     },
     "GM4P01": {"input": None, "sound_mmio": 5_000_000, "sound_from": 0.0},
     "GOME01": {"input": None, "sound_mmio": 4_000_000, "sound_from": 62.0},  # the logos are silent
+    "RMCP01": {"input": None, "sound_mmio": 3_000_000, "sound_from": 3.0},
 }
 TRACE_MMIO = 300_000
 MIN_RMS = 300  # of 32767: well above silence, well below any real mix
@@ -38,9 +39,9 @@ def game(game_id):
 
 
 def run(binary, dol, iso, *args, tmp):
-    """Runs headless with a fresh memory card; returns stdout (the hardware access log)."""
+    """Runs headless with a fresh memory card and Wii storage; returns stdout (the hardware access log)."""
     card = Path(tmp) / f"{binary.name}.raw"
-    result = subprocess.run([binary, dol, "--disc", iso, "--memcard", card, *args],
+    result = subprocess.run([binary, dol, "--disc", iso, "--memcard", card, "--nand", card.with_suffix(".nand"), *args],
                             capture_output=True, text=True, timeout=600)
     if result.returncode != 0:
         raise AssertionError(f"{binary.name} exited with {result.returncode}:\n{result.stderr[-2000:]}")
@@ -61,7 +62,8 @@ class GameTests:
         """Recompiled code and the reference interpreter make the same hardware accesses, registers and RAM."""
         _, iso, dol, runtime = game(self.game_id)
         with tempfile.TemporaryDirectory() as tmp:
-            interpreted = run(runtime / "ppcrun", dol, iso, "--max-mmio", str(TRACE_MMIO), tmp=tmp)
+            modules = [a for m in GAMES[self.game_id].get("modules", []) for a in ("--module", m)]
+            interpreted = run(runtime / "ppcrun", dol, iso, "--max-mmio", str(TRACE_MMIO), *modules, tmp=tmp)
             native = run(runtime / "ppcrun_native", dol, iso, "--max-mmio", str(TRACE_MMIO), tmp=tmp)
         self.assertIn("state digest", native)
         if interpreted != native:
@@ -91,6 +93,10 @@ class MarioKart(GameTests, unittest.TestCase):
 
 class MarioTennis(GameTests, unittest.TestCase):
     game_id = "GOME01"
+
+
+class MarioKartWii(GameTests, unittest.TestCase):
+    game_id = "RMCP01"
 
 
 if __name__ == "__main__":

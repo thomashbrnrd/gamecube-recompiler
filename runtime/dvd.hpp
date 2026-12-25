@@ -14,6 +14,8 @@ class Dvd {
   bool open(const std::string& path, std::string* error) { return disc_.open(path, error); }
   bool read(uint64_t offset, void* out, uint32_t size) const { return disc_.read(offset, out, size); }
 
+  const ppc::Disc& disc() const { return disc_; }
+
   uint16_t read16(uint32_t off) const;
   void write16(uint32_t off, uint16_t value, uint64_t now);
 

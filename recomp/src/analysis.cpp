@@ -10,7 +10,7 @@ namespace ppc {
 
 namespace {
 
-constexpr uint32_t kSprCtr = 9;
+constexpr uint32_t kSprLr = 8, kSprCtr = 9;
 
 bool is_code(const Dol& dol, uint32_t addr) {
   if (addr & 3 || !dol.is_text(addr)) return false;
@@ -292,41 +292,74 @@ bool may_busy_wait(Op op, uint32_t w) {
   }
 }
 
-// The code from `a` as a busy-wait loop may contain it, up to and including `last`; a call may only lead to a few such
-// instructions and a return (a function that reads a flag).
-bool only_reads(const Dol& dol, uint32_t a, uint32_t last, RegSet* read_first, RegSet* written) {
-  constexpr uint32_t kMaxCallee = 6;
-  for (; a <= last; a += 4) {
-    const auto word = dol.read32(a);
-    if (!word) return false;
-    const uint32_t w = *word;
-    const Op op = decode(w);
-    if (op == Op::b && ppc_lk(w)) {
-      const uint32_t callee = ppc_branch_target(w, a);
-      uint32_t end = callee;
-      while (end < callee + 4 * kMaxCallee && dol.read32(end) != 0x4E800020u) {  // blr
-        const Op inner = decode(dol.read32(end).value_or(0));
-        if (inner == Op::b || inner == Op::bc) return false;
-        end += 4;
-      }
-      if (end == callee || dol.read32(end) != 0x4E800020u) return false;
-      if (!only_reads(dol, callee, end - 4, read_first, written)) return false;
-      continue;
-    }
-    RegSet reads, writes;
-    if (!may_busy_wait(op, w) || !register_effects(op, w, &reads, &writes)) return false;
-    *read_first |= reads & ~*written;
-    *written |= writes;
-  }
-  return true;
-}
+// Whether code changes nothing the game can see: what a busy-wait loop, and the functions it calls, are made of.
+class IdleScan {
+ public:
+  explicit IdleScan(const Dol& dol) : dol_(dol) {}
 
-// An idle loop only re-reads memory: no GPR carries a value from one iteration to the next.
-bool is_idle_loop(const Dol& dol, uint32_t head, uint32_t branch) {
-  if (branch - head >= 48) return false;
-  RegSet written = 0, read_first = 0;
-  return only_reads(dol, head, branch, &read_first, &written) && !(read_first & written & kGprs);
-}
+  // The code from `a` up to and including `last`. A register, or a stack slot, that carries a value from one pass to
+  // the next counts something: not idle.
+  bool loop(uint32_t a, uint32_t last) {
+    return code(a, last, 0) && !(read_first_ & written_ & kGprs & ~reg_bit(1));  // r1 comes back after each call
+  }
+
+ private:
+  static constexpr uint32_t kMaxCallee = 32;
+  static constexpr int kMaxDepth = 3;
+
+  bool code(uint32_t a, uint32_t last, int depth) {
+    for (; a <= last; a += 4) {
+      const auto word = dol_.read32(a);
+      if (!word) return false;
+      const uint32_t w = *word;
+      const Op op = decode(w);
+      if (op == Op::b && ppc_lk(w)) {
+        if (!function(ppc_branch_target(w, a), depth + 1)) return false;
+        continue;
+      }
+      if (op == Op::stw && ppc_rA(w) == 1 && !depth) {
+        if (stack_read_) return false;
+        read_first_ |= reg_bit(int(ppc_rS(w))) & ~written_;
+        continue;
+      }
+      // A function saves registers in its own frame, and its return address: nothing its caller sees.
+      if (depth && (op == Op::stw || op == Op::stwu) && ppc_rA(w) == 1) continue;
+      if (depth && (op == Op::mfspr || op == Op::mtspr) && ppc_spr(w) == kSprLr) {
+        if (op == Op::mfspr) written_ |= reg_bit(int(ppc_rD(w)));
+        continue;
+      }
+      if (depth && op == Op::bclr) continue;
+      RegSet reads, writes;
+      if (!may_busy_wait(op, w) || !register_effects(op, w, &reads, &writes)) return false;
+      if (op == Op::lwz && ppc_rA(w) == 1 && !depth) stack_read_ = true;
+      read_first_ |= reads & ~written_;
+      written_ |= writes;
+    }
+    return true;
+  }
+
+  // A short function without loops. It ends with the first return, or jump to another function, that no branch skips.
+  bool function(uint32_t start, int depth) {
+    if (depth > kMaxDepth) return false;
+    uint32_t furthest = start;
+    for (uint32_t a = start; a < start + 4 * kMaxCallee; a += 4) {
+      const uint32_t w = dol_.read32(a).value_or(0);
+      const Op op = decode(w);
+      if (op == Op::bclr && branch_always(w) && a >= furthest) return a == start || code(start, a, depth);
+      if ((op != Op::b && op != Op::bc) || ppc_lk(w)) continue;
+      const uint32_t target = ppc_branch_target(w, a);
+      if (op == Op::b && a >= furthest && (target < start || target >= start + 4 * kMaxCallee))
+        return (a == start || code(start, a - 4, depth)) && function(target, depth + 1);
+      if (target <= a) return false;
+      furthest = std::max(furthest, target);
+    }
+    return false;
+  }
+
+  const Dol& dol_;
+  RegSet read_first_ = 0, written_ = 0;
+  bool stack_read_ = false;
+};
 
 // while (variable) work(): the variable, at a fixed address, is loaded and compared just before the branch back.
 bool waits_for_variable(const Dol& dol, uint32_t head, uint32_t branch) {
@@ -355,7 +388,7 @@ void find_wait_loops(const Dol& dol, Analysis& an) {
       if ((op != Op::b && op != Op::bc) || ppc_lk(w)) continue;
       const uint32_t t = ppc_branch_target(w, a);
       if (t < f.start || !loops_back(a, t)) continue;
-      if (is_idle_loop(dol, t, a)) an.wait_loops[t] = true;
+      if (IdleScan(dol).loop(t, a)) an.wait_loops[t] = true;
       else if (waits_for_variable(dol, t, a)) an.wait_loops.emplace(t, false);
     }
   }

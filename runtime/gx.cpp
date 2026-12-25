@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "ppc_state.h"
+
 namespace {
 
 // CP registers (16-bit offsets).
@@ -51,7 +53,7 @@ void Gx::write_cp(uint32_t off, uint16_t value) {
   drain();  // reading may have been enabled, or the breakpoint moved
 }
 
-uint32_t Gx::cp32(uint32_t off) const { return (uint32_t(cp_[off / 2 + 1]) << 16 | cp_[off / 2]) & 0x03FFFFE0; }
+uint32_t Gx::cp32(uint32_t off) const { return (uint32_t(cp_[off / 2 + 1]) << 16 | cp_[off / 2]) & 0x1FFFFFE0; }
 
 void Gx::set_cp32(uint32_t off, uint32_t value) {
   cp_[off / 2] = uint16_t(value);
@@ -181,9 +183,9 @@ void Gx::fifo_written(const uint8_t* bytes, size_t count, uint32_t addr, uint64_
   if (!(cp_[kCpControl / 2] & kCpLink)) return;  // the CPU writes to a FIFO the CP does not read
   const uint32_t end = uint32_t(cp_[kCpFifoEnd / 2 + 1]) << 16 | cp_[kCpFifoEnd / 2];
   uint32_t next = addr + uint32_t(count);
-  if (next >= (end & 0x03FFFFE0)) next = cp32(0x20);
+  if (next >= (end & 0x1FFFFFE0)) next = cp32(0x20);
   set_cp32(kCpWrite, next);
-  pending_chunks_.push_back(addr & 0x03FFFFE0);
+  pending_chunks_.push_back(addr & 0x1FFFFFE0);
   if (tail_ + count > pending_.size()) pending_.resize(pending_.size() * 2 + count);
   std::memcpy(pending_.data() + tail_, bytes, count);
   tail_ += count;
@@ -323,8 +325,8 @@ const Gx::CachedList& Gx::analyse(uint32_t addr, uint32_t size) {
 
 void Gx::display_list(uint32_t addr, uint32_t size) {
   ++stats_.display_lists;
-  addr &= 0x01FFFFFF;
-  if (addr + size > 0x01800000) return;
+  addr = ppc_physical(addr);
+  if (!ppc_is_ram(addr, size)) return;
   if (sink_ && !g_trace) {
     const CachedList& c = analyse(addr, size);
     if (c.only_draws) {

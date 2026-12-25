@@ -5,7 +5,7 @@ Usage: tools/drive.py tests/routes/GM4P01/race-2p.txt [--out DIR] [--keep]
 
 A route is a list of control pipe commands (runtime/control.hpp: press, stick, wait, p2 ..., speed), plus:
   game GAMEID          which game (first line)
-  card PATH            memory card to start from (copied first; default: a new one, formatted)
+  card PATH            memory card, or folder of Wii storage, to start from (copied first; default: a new one)
   capture NAME         when the game gets there, save the window as DIR/NAME.png
 The game's messages go to DIR/log.txt.
 Lines starting with # are comments. The game runs 4 times faster unless the route says otherwise; --keep leaves
@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from games import ROOT, paths  # noqa: E402
+from games import ROOT, keep_display_on, paths  # noqa: E402
 
 
 def main():
@@ -30,6 +30,8 @@ def main():
     parser.add_argument("route", type=Path)
     parser.add_argument("--out", type=Path, default=Path("build/captures"))
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--wav", action="store_true", help="also record the sound, as DIR/sound.wav")
+    parser.add_argument("--nand", type=Path, help="Wii storage to play on and leave there, instead of a new one")
     args = parser.parse_args()
 
     lines = [l.strip() for l in args.route.read_text().splitlines()]
@@ -39,18 +41,21 @@ def main():
     if missing:
         sys.exit(f"missing: {', '.join(map(str, missing))}")
     args.out.mkdir(parents=True, exist_ok=True)
+    keep_display_on()
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         card = tmp / "card.raw"
         for l in lines:
             if l.startswith("card "):
-                shutil.copy(Path(os.path.expanduser(l[5:].strip())), card)
+                source = Path(os.path.expanduser(l[5:].strip()))
+                shutil.copytree(source, tmp / "nand") if source.is_dir() else shutil.copy(source, card)
         pipe, log = tmp / "control", args.out / "log.txt"
         os.mkfifo(pipe)
         game_proc = subprocess.Popen(
             [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--speed", "4", "--control", pipe,
-             "--memcard", card], stdout=subprocess.DEVNULL, stderr=open(log, "w"))
+             "--memcard", card, "--nand", args.nand or tmp / "nand",
+             *(["--wav", args.out / "sound.wav"] if args.wav else [])], stdout=subprocess.DEVNULL, stderr=open(log, "w"))
         try:
             with open(os.open(pipe, os.O_RDWR), "w") as control:  # not blocked by a game that never reads it
                 for l in lines:

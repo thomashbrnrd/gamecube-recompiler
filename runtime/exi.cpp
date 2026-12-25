@@ -262,8 +262,8 @@ void Exi::transfer(uint32_t channel) {
   const uint32_t cr = r[kCr], direction = (cr >> 2) & 3;
   ExiDevice* dev = selected(channel);
   if (cr & kDma) {
-    const uint32_t mar = r[kMar] & 0x03FFFFE0, len = r[kLength] & 0x03FFFFE0;
-    if (mar + len <= PPC_RAM_SIZE) {
+    const uint32_t mar = r[kMar] & 0x1FFFFFE0, len = r[kLength] & 0x03FFFFE0;
+    if (ppc_is_ram(mar, len)) {
       if (direction == 1) {
         if (dev) dev->write(ram_ + mar, len);
       } else if (dev) {

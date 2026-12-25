@@ -1,6 +1,7 @@
 #include "dol.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 
@@ -63,6 +64,68 @@ std::optional<Dol> Dol::parse(const std::vector<uint8_t>& data, std::string* err
   dol.bss_size = be32(data, 0xDC);
   dol.entry = be32(data, 0xE0);
   return dol;
+}
+
+// A module: a header, sections whose offsets are from its start (bit 0: code), and for each module it refers to, a list of
+// relocations: distance from the previous one, type, target section and offset. Module 0 is the DOL, by address.
+bool Dol::add_module(const Disc& disc, const std::string& where, std::string* error) {
+  const size_t at = where.rfind('@'), comma = where.rfind(',');
+  *error = "cannot read module " + where;
+  if (at == std::string::npos || comma == std::string::npos || comma < at) return false;
+  const uint32_t base = uint32_t(std::strtoul(where.c_str() + at + 1, nullptr, 16));
+  const uint32_t bss = uint32_t(std::strtoul(where.c_str() + comma + 1, nullptr, 16));
+  std::vector<uint8_t> d;
+  for (const auto& f : disc.files())
+    if (f.path == where.substr(0, at)) {
+      d.resize(f.size);
+      if (!disc.read(f.offset, d.data(), d.size())) return false;
+    }
+  if (d.size() < 0x48) return false;
+  const uint32_t id = be32(d, 0), count = be32(d, 0x0C), table = be32(d, 0x10), imports = be32(d, 0x28), imports_size = be32(d, 0x2C);
+  if (table + 8ull * count > d.size() || imports + uint64_t(imports_size) > d.size()) return false;
+  auto address = [&](uint32_t section) {
+    const uint32_t offset = section < count ? be32(d, table + 8 * section) & ~1u : 0;
+    return offset ? base + offset : bss;
+  };
+  enum : uint8_t { kAddr32 = 1, kAddr24, kAddr16, kLow, kHigh, kHighAdjusted, kAddr14, kRel24 = 10, kRel14, kSection = 202, kEnd = 203 };
+  for (uint32_t i = imports; i < imports + imports_size; i += 8) {
+    const uint32_t module = be32(d, i);
+    if (module != 0 && module != id) continue;  // linked at run time: that code stays in the interpreter's hands
+    uint32_t place = 0;
+    for (uint32_t r = be32(d, i + 4); r + 8 <= d.size(); r += 8) {
+      const uint8_t type = d[r + 2];
+      if (type == kEnd) break;
+      if (type == kSection) {
+        place = be32(d, table + 8 * d[r + 3]) & ~1u;
+        continue;
+      }
+      place += uint32_t(d[r]) << 8 | d[r + 1];
+      const uint32_t target = be32(d, r + 4) + (module ? address(d[r + 3]) : 0);
+      if (place + 4 > d.size()) return false;
+      auto put = [&](uint32_t mask, uint32_t value) {
+        const uint32_t word = (be32(d, place) & ~mask) | (value & mask);
+        for (int b = 0; b < 4; ++b) d[place + b] = uint8_t(word >> (24 - 8 * b));
+      };
+      switch (type) {
+        case kAddr32: put(0xFFFFFFFF, target); break;
+        case kAddr24: put(0x03FFFFFC, target); break;
+        case kAddr16: case kLow: put(0xFFFF0000, target << 16); break;
+        case kHigh: put(0xFFFF0000, target); break;
+        case kHighAdjusted: put(0xFFFF0000, target + 0x8000); break;
+        case kRel24: put(0x03FFFFFC, target - (base + place)); break;
+        case kAddr14: put(0x0000FFFC, target); break;
+        case kRel14: put(0x0000FFFC, target - (base + place)); break;
+        default: break;  // no change (201), or a mark
+      }
+    }
+  }
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t offset = be32(d, table + 8 * i), start = offset & ~1u, size = be32(d, table + 8 * i + 4);
+    if (!start || !size) continue;
+    if (start + uint64_t(size) > d.size()) return false;
+    sections.push_back({(offset & 1) != 0, int(i), base + start, size, {d.begin() + start, d.begin() + start + size}});
+  }
+  return true;
 }
 
 const Section* Dol::section_at(uint32_t addr) const {

@@ -52,6 +52,9 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
 
 ## Limites connues
 
+- **Manette en mode Switch et en filaire, vue mais muette** (2026-12-25) : un navigateur dont une page a lu les manettes (Chrome, ou l'aperçu de l'app
+  Claude) lui renvoie sans fin sa prise de contact (`80 02`, ~14 fois par seconde), et elle n'envoie jamais ses boutons, à aucun programme. Trouvé en
+  comptant ses messages (que des `81 02`, aucun `30`) et avec `sample` (`IOHIDDeviceSetReport` dans « Gamepad polling thread »).
 - Pas encore vérifié avec une vraie manette : navigation, retour au menu, carte qui s'allume dans l'écran des manettes. Le choix des joueurs
   est vérifié avec des manettes virtuelles SDL, jusque dans un jeu natif ; côté Dolphin, seulement les fichiers écrits.
 - Deux manettes du même modèle dans Dolphin : il ne les distingue que par un numéro d'ordre, qui peut être inversé. Le natif utilise le numéro de série.

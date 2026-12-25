@@ -143,6 +143,14 @@ static LRESULT CALLBACK on_event(HWND w, UINT event, WPARAM a, LPARAM b) {
 
 void shell::run(const Page& the_page, bool fullscreen) {
   page = the_page;
+  CreateMutexW(nullptr, FALSE, L"MakoLauncher");  // held until the process ends
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {   // opened twice: show the first one, or both would follow the controller
+    if (const HWND first = FindWindowW(L"Mako", L"Mako")) {
+      if (IsIconic(first)) ShowWindow(first, SW_RESTORE);
+      SetForegroundWindow(first);
+    }
+    return;
+  }
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   WNDCLASSW kind = {};
   kind.lpfnWndProc = on_event;

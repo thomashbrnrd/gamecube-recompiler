@@ -1,0 +1,38 @@
+# A 50cc race driven to its finish by tools/autorace.py: times, points, then the next race of the cup (~6 minutes).
+game RMCP01
+card ~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence
+wait 1800
+press a
+wait 300
+press a
+wait 400
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 400
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 1200
+autorace
+wait 300
+capture times
+wait 600
+capture points
+press a
+wait 600
+capture menu
+press a
+wait 600
+capture next
+press a
+wait 900
+capture next-race

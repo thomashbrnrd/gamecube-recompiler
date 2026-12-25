@@ -514,7 +514,7 @@ int main(int argc, char** argv) {
   if (control_path) {
     static Control control;
     if (!control.open(
-            control_path,
+            control_path, ram,
             [](double factor) {
               g_run.hw->set_speed(factor);
 #ifdef PPC_RENDER

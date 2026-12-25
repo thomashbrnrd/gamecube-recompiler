@@ -28,7 +28,8 @@ le reste est surtout des données au milieu du code.
 | Instructions par image face à Dolphin (`docs/benchmarks/`, 2026-12-24) | carte : 16,1 M contre 43,0 M | titre : 5,0 M contre 7,3 M ; course : 38,8 M contre 43,3 M |
 | Temps CPU à 60 images/s face à Dolphin | carte : 34 % contre 52 % d'un cœur | titre : 21 % contre 23 % ; course : 48 % contre 39 % (Dolphin devant) |
 
-Huit autres jeux démarrent, à des degrés divers : `docs/compatibilite.md`. Premier jeu Wii : **Mario Kart Wii** joue une course (`docs/RMCP01.md`, état de la Wii dans
+Huit autres jeux démarrent, à des degrés divers : `docs/compatibilite.md`. Premier jeu Wii : **Mario Kart Wii** se joue, courses et batailles, avec un peu moins
+d'instructions par image que Dolphin (`docs/RMCP01.md`, état de la Wii dans
 `docs/wii.md`).
 
 Détails et méthode : `docs/comparaison.md` ; pistes d'optimisation : `docs/optimisations.md`.

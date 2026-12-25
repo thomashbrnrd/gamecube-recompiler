@@ -7,7 +7,10 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
+
+#include "ppc_state.h"
 
 namespace {
 
@@ -32,7 +35,8 @@ uint16_t button_bits(const std::string& names) {
 
 }  // namespace
 
-bool Control::open(const std::string& path, Setting speed, Setting scale) {
+bool Control::open(const std::string& path, const uint8_t* ram, Setting speed, Setting scale) {
+  ram_ = ram;
   speed_ = std::move(speed);
   scale_ = std::move(scale);
   if (mkfifo(path.c_str(), 0600) != 0 && errno != EEXIST) return false;
@@ -73,8 +77,10 @@ void Control::parse(const std::string& line) {
   } else if (cmd == "stick") {
     int x = 0, y = 0;
     uint32_t fields = 6;
-    in >> x >> y >> fields;
+    std::string names;
+    in >> x >> y >> fields >> names;
     Step move;
+    move.pad.buttons = button_bits(names);
     move.pad.stick_x = uint8_t(x + 0x80);
     move.pad.stick_y = uint8_t(y + 0x80);
     move.has_stick = true;
@@ -90,6 +96,10 @@ void Control::parse(const std::string& line) {
     Step mark;
     mark.mark = text;
     steps_.push_back(mark);
+  } else if (cmd == "peek") {
+    Step peek;
+    for (uint32_t offset; in >> std::hex >> offset;) peek.peek.push_back(offset);
+    if (!peek.peek.empty()) steps_.push_back(peek);
   } else if (cmd == "speed") {
     double factor = 1;
     in >> factor;
@@ -103,12 +113,25 @@ void Control::parse(const std::string& line) {
   }
 }
 
+void Control::peek(const std::vector<uint32_t>& path) const {
+  auto word = [&](uint32_t ea) {
+    const uint32_t p = ppc_physical(ea);
+    uint32_t v = 0;
+    if (ppc_is_ram(p, 4)) std::memcpy(&v, ram_ + p, 4);
+    return __builtin_bswap32(v);
+  };
+  uint32_t at = path[0];
+  for (size_t i = 1; i < path.size(); ++i) at = word(at) + path[i];
+  std::fprintf(stderr, "control: peek %08X %08X %08X %08X %08X\n", at, word(at), word(at + 4), word(at + 8), word(at + 12));
+}
+
 void Control::apply(uint32_t port, PadInput& pad) {
   if (fd_ < 0 || port >= 4) return;
   read_commands();
   std::deque<Step>& steps_ = this->steps_[port];
   while (!steps_.empty() && steps_.front().fields == 0) {
     if (!steps_.front().mark.empty()) std::fprintf(stderr, "control: mark %s\n", steps_.front().mark.c_str());
+    if (!steps_.front().peek.empty()) peek(steps_.front().peek);
     steps_.pop_front();
   }
   if (steps_.empty()) return;

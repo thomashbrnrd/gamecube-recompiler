@@ -1,8 +1,9 @@
 # Mario Kart Wii (RMCP01, EU) : notes de travail
 
-Premier jeu Wii, commencé le 2026-12-25. **Une course se joue en natif**, avec l'image, le son et la manette GameCube :
-licence, menus, course contre 11 adversaires, course à deux en écran partagé, bataille jusqu'au résultat, démos sur
-plusieurs circuits. Non essayé : une course jusqu'à l'arrivée, trois ou quatre joueurs. Le jeu en ligne n'est pas prévu.
+Premier jeu Wii, commencé le 2026-12-25. **Le jeu se joue en natif**, avec l'image, le son et la manette GameCube :
+licence, menus, courses jusqu'à l'arrivée et aux résultats, course à deux en écran partagé, bataille jusqu'au résultat, démos sur
+plusieurs circuits. Non essayé : trois ou quatre joueurs. Le jeu en ligne n'est pas prévu.
+Face à Dolphin (`docs/benchmarks/RMCP01.md`), instructions par image : menu 37,4 M contre 41,1, course 42,0 contre 43,6.
 
 ## Construire et jouer
 
@@ -20,7 +21,17 @@ python3 tools/drive.py tests/routes/RMCP01/race.txt
 ```
 
 Trajets : `tests/routes/RMCP01/licence.txt` (console neuve → licence ; `--nand DIR` garde le stockage), `race.txt` (licence →
-course sur le Circuit Luigi), `race-2p.txt` (écran partagé), `battle.txt` (bataille entière). Stockage prêt : `~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence`.
+course sur le Circuit Luigi), `race-2p.txt` (écran partagé), `battle.txt` (bataille entière),
+`race-finish.txt` (course menée
+jusqu'à l'arrivée, ~6 min). Stockage prêt : `~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence`.
+
+Dans un trajet, `autorace` conduit jusqu'à l'arrivée (`tools/autorace.py`) : il enregistre le premier tour d'un adversaire et suit
+sa trajectoire, sur n'importe quel circuit. Il lit la mémoire par la commande `peek` du tube :
+
+| Quoi | Chemin de pointeurs (n = 4 × joueur) |
+|---|---|
+| Position du kart (x, y, z) | `809C18F8 20 n 0 8 90 4 68` |
+| Progression (1,0 au départ, +1 par tour) | `809BD730 C n C` |
 
 ## Ce que le jeu a demandé
 

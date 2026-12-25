@@ -6,6 +6,7 @@ Usage: tools/drive.py tests/routes/GM4P01/race-2p.txt [--out DIR] [--keep]
 A route is a list of control pipe commands (runtime/control.hpp: press, stick, wait, p2 ..., speed), plus:
   game GAMEID          which game (first line)
   card PATH            memory card, or folder of Wii storage, to start from (copied first; default: a new one)
+  autorace             drive to the finish of the race about to start (tools/autorace.py)
   capture NAME         when the game gets there, save the window as DIR/NAME.png
 The game's messages go to DIR/log.txt.
 Lines starting with # are comments. The game runs 4 times faster unless the route says otherwise; --keep leaves
@@ -22,6 +23,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from autorace import Race  # noqa: E402
 from games import ROOT, keep_display_on, paths  # noqa: E402
 
 
@@ -70,6 +72,11 @@ def main():
                         out = args.out / f"{name}.png"
                         subprocess.run([ROOT / "tools" / "capture_window.sh", out], check=True)
                         print(out)
+                    elif l == "autorace":
+                        control.write("mark autorace\n")
+                        control.flush()
+                        wait_for(log, "control: mark autorace", game_proc)
+                        Race(game, control, log).run()
                     else:
                         control.write(l + "\n")
                         control.flush()

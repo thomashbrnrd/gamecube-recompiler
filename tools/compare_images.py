@@ -3,8 +3,8 @@
 
 Usage: tools/compare_images.py GM4P01 [--scenario route.txt] [--card CARD] [--out DIR] [--again] [--save]
 
-The route (default: tests/routes/<ID>/images.txt) is a benchmark scenario (tools/bench_dolphin.py: wait, press, stick)
-with `capture NAME` lines; without a card, both start from the same new one. Both sides load at their own pace, so
+The route (default: tests/routes/<ID>/images.txt, or bench.txt without one) is a benchmark scenario
+(tools/bench_dolphin.py: wait, press, stick) with `capture NAME` lines; without a card, both start from the same new one. Both sides load at their own pace, so
 capture screens that wait for the player. What is animated there is never at the same instant on both sides: each side
 takes a few pictures, and pixels that change from one to the next are left out. The score is the share of the others
 that look the same: at most 16 apart, of 255, on every channel, once both are cropped to the game's image, in the same
@@ -110,7 +110,8 @@ def main():
     parser.add_argument("--again", action="store_true", help="score the last screenshots again, without playing")
     parser.add_argument("--save", action="store_true")
     args = parser.parse_args()
-    args.scenario = args.scenario or ROOT / "tests" / "routes" / args.game / "images.txt"
+    routes = ROOT / "tests" / "routes" / args.game
+    args.scenario = args.scenario or next(p for p in (routes / "images.txt", routes / "bench.txt") if p.exists())
     out = args.out or ROOT / "build" / "compare" / args.game
     shots = out / "shots"
     if not args.again:

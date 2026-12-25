@@ -141,9 +141,12 @@ PPC_RARE_CALL void ppc_write_slow32(PPCState* self, uint32_t ea, uint32_t v);
 /* s->ram and s->l2c come from here. */
 uint8_t* ppc_alloc_ram(uint8_t** l2c);
 
+/* Always inlined: a call given the local copy of the registers would keep all of it in memory. */
+#define PPC_SEM static inline __attribute__((always_inline))
+
 /* Whether [ea, ea + size) is in MEM1, at offset *p. The accesses below load s->ram before testing it: the compiler
  * then loads it once per function instead of once per access. */
-static inline int ppc_in_ram(uint32_t ea, uint32_t size, uint32_t* p) {
+PPC_SEM int ppc_in_ram(uint32_t ea, uint32_t size, uint32_t* p) {
 #if PPC_MIRRORED_RAM
   (void)size;
   *p = ea;
@@ -155,7 +158,7 @@ static inline int ppc_in_ram(uint32_t ea, uint32_t size, uint32_t* p) {
 }
 
 /* Eight bytes at once are never read from a hardware register: with mirrored RAM, any address will do. */
-static inline int ppc_in_ram_read8(uint32_t ea, uint32_t* p) {
+PPC_SEM int ppc_in_ram_read8(uint32_t ea, uint32_t* p) {
 #if PPC_MIRRORED_RAM
   *p = ea;
   return 1;
@@ -164,13 +167,13 @@ static inline int ppc_in_ram_read8(uint32_t ea, uint32_t* p) {
 #endif
 }
 
-static inline uint8_t ppc_read8(PPCState* s, uint32_t ea) {
+PPC_SEM uint8_t ppc_read8(PPCState* s, uint32_t ea) {
   uint8_t* ram = s->ram;
   uint32_t p;
   return ppc_in_ram(ea, 1, &p) ? ram[p] : (uint8_t)ppc_read_slow(s->self, ea, 1);
 }
 
-static inline uint16_t ppc_read16(PPCState* s, uint32_t ea) {
+PPC_SEM uint16_t ppc_read16(PPCState* s, uint32_t ea) {
   uint8_t* ram = s->ram;
   uint32_t p;
   uint16_t v;
@@ -179,7 +182,7 @@ static inline uint16_t ppc_read16(PPCState* s, uint32_t ea) {
   return __builtin_bswap16(v);
 }
 
-static inline uint32_t ppc_read32(PPCState* s, uint32_t ea) {
+PPC_SEM uint32_t ppc_read32(PPCState* s, uint32_t ea) {
   uint8_t* ram = s->ram;
   uint32_t p, v;
   if (!ppc_in_ram(ea, 4, &p)) return ppc_read_slow(s->self, ea, 4);
@@ -187,7 +190,7 @@ static inline uint32_t ppc_read32(PPCState* s, uint32_t ea) {
   return __builtin_bswap32(v);
 }
 
-static inline uint64_t ppc_read64(PPCState* s, uint32_t ea) {
+PPC_SEM uint64_t ppc_read64(PPCState* s, uint32_t ea) {
   uint8_t* ram = s->ram;
   uint32_t p;
   uint64_t v;
@@ -196,14 +199,14 @@ static inline uint64_t ppc_read64(PPCState* s, uint32_t ea) {
   return __builtin_bswap64(v);
 }
 
-static inline void ppc_write8(PPCState* s, uint32_t ea, uint8_t v) {
+PPC_SEM void ppc_write8(PPCState* s, uint32_t ea, uint8_t v) {
   uint8_t* ram = s->ram;
   uint32_t p;
   if (ppc_in_ram(ea, 1, &p)) ram[p] = v;
   else ppc_write_slow8(s->self, ea, v);
 }
 
-static inline void ppc_write16(PPCState* s, uint32_t ea, uint16_t v) {
+PPC_SEM void ppc_write16(PPCState* s, uint32_t ea, uint16_t v) {
   uint8_t* ram = s->ram;
   uint32_t p;
   if (!ppc_in_ram(ea, 2, &p)) {
@@ -214,7 +217,7 @@ static inline void ppc_write16(PPCState* s, uint32_t ea, uint16_t v) {
   memcpy(ram + p, &v, 2);
 }
 
-static inline void ppc_write32(PPCState* s, uint32_t ea, uint32_t v) {
+PPC_SEM void ppc_write32(PPCState* s, uint32_t ea, uint32_t v) {
   uint8_t* ram = s->ram;
   uint32_t p;
   if (!ppc_in_ram(ea, 4, &p)) {
@@ -225,7 +228,7 @@ static inline void ppc_write32(PPCState* s, uint32_t ea, uint32_t v) {
   memcpy(ram + p, &v, 4);
 }
 
-static inline void ppc_write64(PPCState* s, uint32_t ea, uint64_t v) {
+PPC_SEM void ppc_write64(PPCState* s, uint32_t ea, uint64_t v) {
   uint8_t* ram = s->ram;
   uint32_t p;
   if (!ppc_in_ram(ea, 8, &p)) {

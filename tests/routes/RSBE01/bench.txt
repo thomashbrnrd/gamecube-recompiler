@@ -41,3 +41,6 @@ capture stage
 press a
 wait 1200
 measure fight 20
+unlimited
+wait 60
+measure unlimited 8

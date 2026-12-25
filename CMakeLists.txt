@@ -14,6 +14,8 @@ if(PPC_PROFILE STREQUAL "RECORD")
 elseif(PPC_PROFILE)
   # Code changed since the recording, or never reached by it, is compiled as without a profile.
   add_compile_options(-fprofile-instr-use=${PPC_PROFILE} -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled)
+  file(SHA256 ${PPC_PROFILE} profile_hash)  # in the commands: a new recording under the same name recompiles everything
+  add_compile_definitions(PPC_PROFILE_HASH=${profile_hash})
 endif()
 
 # Aurora (MIT, github.com/encounter/aurora): renders the GX stream. Checkout kept outside the repository.

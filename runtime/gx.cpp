@@ -239,6 +239,8 @@ void scan_indices(const uint8_t* vertices, uint32_t count, const VertexAttribute
 
 namespace {
 
+bool is_triangle_draw(uint8_t op) { return op >= 0x80 && op < 0xA8; }
+
 // The triangles of a quad list, triangle list, strip or fan, their winding kept.
 void add_triangles(uint8_t primitive, uint32_t first, uint32_t count, std::vector<uint16_t>* out) {
   auto add = [&](uint32_t a, uint32_t b, uint32_t c) {
@@ -262,10 +264,16 @@ void add_triangles(uint8_t primitive, uint32_t first, uint32_t count, std::vecto
 
 }  // namespace
 
-bool Gx::same_format(const CachedList& c) const {
-  const uint32_t now[5] = {cp_regs_[kCpVcdLo], cp_regs_[kCpVcdHi], cp_regs_[kCpVatA + c.draws.vat], cp_regs_[kCpVatB + c.draws.vat],
-                           cp_regs_[kCpVatC + c.draws.vat]};
-  return !std::memcmp(now, c.format, sizeof now);
+void Gx::read_format(uint32_t vat, uint32_t (&format)[5]) const {
+  const uint32_t now[5] = {cp_regs_[kCpVcdLo], cp_regs_[kCpVcdHi], cp_regs_[kCpVatA + vat], cp_regs_[kCpVatB + vat],
+                           cp_regs_[kCpVatC + vat]};
+  std::memcpy(format, now, sizeof now);
+}
+
+bool Gx::same_format(const Run& run) const {
+  uint32_t now[5];
+  read_format(run.draws.vat, now);
+  return !std::memcmp(now, run.format, sizeof now);
 }
 
 // Appends the vertices a draw shows to `out` and returns their number: the console skips one whose position index is
@@ -285,62 +293,65 @@ uint32_t Gx::copy_shown(const uint8_t* vertices, uint32_t count, uint32_t vertex
   return shown;
 }
 
-const Gx::CachedList& Gx::analyse(uint32_t addr, uint32_t size) {
-  const uint8_t* p = ram_ + addr;
-  const uint64_t hash = hash_bytes(p, size);
-  CachedList& c = lists_[addr];
-  if (c.size == size && c.hash == hash && (!c.draws.draws || same_format(c))) return c;
-  c = {};
-  c.hash = hash;
-  c.size = size;
+// The draws from `start` to the next change of state.
+Gx::Run Gx::read_run(const uint8_t* list, uint32_t start, uint32_t size) const {
+  Run run;
+  run.start = start;
+  run.draws.vat = list[start] & 7;
+  read_format(run.draws.vat, run.format);
   VertexAttribute attrs[kMaxVertexAttributes];
-  uint32_t attr_count = 0, vertex = 0;
-  for (size_t done = 0; done < size;) {
-    const uint8_t op = p[done];
+  uint32_t attr_count = 0;
+  const uint32_t vertex = vertex_layout(cp_regs_, run.draws.vat, attrs, &attr_count);
+  for (uint32_t at = start; at < size;) {
+    const uint8_t op = list[at];
     if (op == 0x00) {
-      ++done;
+      ++at;
       continue;
     }
-    if (op < 0x80 || op >= 0xA8 || size - done < 3) return c;  // not a triangle draw
-    if (!c.draws.draws) {
-      c.draws.vat = op & 7;
-      for (uint32_t i = 0; i < 2; ++i) c.format[i] = cp_regs_[kCpVcdLo + 0x10 * i];
-      for (uint32_t i = 0; i < 3; ++i) c.format[2 + i] = cp_regs_[kCpVatA + 0x10 * i + c.draws.vat];
-      vertex = vertex_layout(cp_regs_, c.draws.vat, attrs, &attr_count);
-    }
-    const uint32_t count = uint32_t(p[done + 1]) << 8 | p[done + 2];
-    if ((op & 7) != c.draws.vat || size - done < 3 + size_t(count) * vertex) return c;
-    if (c.draws.vertices + count > 0xFFFF) return c;  // 16-bit indices
-    const size_t first = c.draws.vertex_data.size();
-    const uint32_t shown = copy_shown(p + done + 3, count, vertex, &c.draws.vertex_data);
-    scan_indices(c.draws.vertex_data.data() + first, shown, attrs, attr_count, vertex, &c.draws);
-    add_triangles(op & 0xF8, c.draws.vertices, shown, &c.draws.triangles);
-    ++c.draws.draws;
-    c.draws.vertices += shown;
-    done += 3 + size_t(count) * vertex;
+    if (!is_triangle_draw(op) || (op & 7) != run.draws.vat || size - at < 3) break;
+    const uint32_t count = uint32_t(list[at + 1]) << 8 | list[at + 2];
+    if (size - at < 3 + size_t(count) * vertex || run.draws.vertices + count > 0xFFFF) break;  // 16-bit indices
+    const size_t first = run.draws.vertex_data.size();
+    const uint32_t shown = copy_shown(list + at + 3, count, vertex, &run.draws.vertex_data);
+    scan_indices(run.draws.vertex_data.data() + first, shown, attrs, attr_count, vertex, &run.draws);
+    add_triangles(op & 0xF8, run.draws.vertices, shown, &run.draws.triangles);
+    ++run.draws.draws;
+    run.draws.vertices += shown;
+    at += 3 + count * vertex;
+    run.bytes = at - start;
   }
-  c.only_draws = c.draws.draws != 0;
-  return c;
+  return run;
 }
 
 void Gx::display_list(uint32_t addr, uint32_t size) {
   ++stats_.display_lists;
   addr = ppc_physical(addr);
   if (!ppc_is_ram(addr, size)) return;
+  const uint8_t* list = ram_ + addr;
+  CachedList* cached = nullptr;
   if (sink_ && !g_trace) {
-    const CachedList& c = analyse(addr, size);
-    if (c.only_draws) {
-      stats_.commands += c.draws.draws;
-      stats_.draws += c.draws.draws;
-      stats_.vertices += c.draws.vertices;
-      sink_->draw_list(c.draws);
-      return;
-    }
+    const uint64_t hash = hash_bytes(list, size);
+    cached = &lists_[addr];
+    if (cached->size != size || cached->hash != hash) *cached = {hash, size, {}};
   }
-  for (size_t done = 0; done < size;) {
-    const size_t n = command(ram_ + addr + done, size - done);
+  size_t next = 0;  // run
+  for (uint32_t done = 0; done < size;) {
+    if (cached && is_triangle_draw(list[done])) {
+      if (next == cached->runs.size()) cached->runs.push_back(read_run(list, done, size));
+      Run& run = cached->runs[next++];
+      if (run.start != done || !same_format(run)) run = read_run(list, done, size);
+      if (run.bytes) {
+        stats_.commands += run.draws.draws;
+        stats_.draws += run.draws.draws;
+        stats_.vertices += run.draws.vertices;
+        sink_->draw_list(run.draws);
+        done += run.bytes;
+        continue;
+      }
+    }
+    const size_t n = command(list + done, size - done);
     if (!n) break;
-    done += n;
+    done += uint32_t(n);
   }
   need_ = 0;  // a truncated list says nothing of the FIFO's next command
 }

@@ -593,8 +593,10 @@ int main(int argc, char** argv) {
     if (!banner.rgba.empty()) set_app_icon(banner.rgba.data(), Banner::kWidth, Banner::kHeight);
 #endif
     g_run.hw->gx().set_sink(renderer.get());
-    sources.insert(sources.begin(), read_controller);
-    presences.push_back(controller_present);
+    if (!control_path) {  // a script plays alone: a controller switched on nearby would join the game
+      sources.insert(sources.begin(), read_controller);
+      presences.push_back(controller_present);
+    }
     g_run.hw->set_speed(speed);
     set_playback_speed(speed);
     if (!wav_path) g_run.hw->set_audio_sink(play_audio);

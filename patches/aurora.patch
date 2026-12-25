@@ -546,6 +546,81 @@ index aaf7c60..ef78699 100644
      }
    };
    if (pipeline.prepass) {
+diff --git a/lib/gx/regs.cpp b/lib/gx/regs.cpp
+index 8c53e79..5db9462 100644
+--- a/lib/gx/regs.cpp
++++ b/lib/gx/regs.cpp
+@@ -998,6 +998,17 @@ void handle_cp(u8 addr, u32 value) noexcept {
+   }
+ }
+ 
++// Stores consecutive floats, without a branch per word: skinned models load thousands of matrices per frame.
++static bool store_xf_f32s(f32* out, const u8* data, u32 len, std::endian e) noexcept {
++  u32 difference = 0;
++  for (u32 i = 0; i < len; i++) {
++    const u32 bits = read_bits<u32>(data + i * 4, e);
++    difference |= bits ^ std::bit_cast<u32>(out[i]);
++    out[i] = std::bit_cast<f32>(bits);
++  }
++  return difference != 0;
++}
++
+ bool copy_xf_data(u32 addr, const u8* data, u32 len, std::endian e) noexcept {
+   if (addr < 0x78) {
+     // Position matrices (0x0000-0x0077)
+@@ -1006,11 +1017,7 @@ bool copy_xf_data(u32 addr, const u8* data, u32 len, std::endian e) noexcept {
+     CHECK(mtxIdx < MaxPnMtx, "XF: PosMtx copy oob? Should never happen; mtxIdx={}", mtxIdx);
+     CHECK(startOffset == 0 && len == 12, "XF: PosMtx sub-copy unsupported: offs={}, len={}", startOffset, len);
+     f32* flat = reinterpret_cast<f32*>(&g_gxState.pnMtx[mtxIdx].pos);
+-    bool changed = false;
+-    for (u32 i = 0; i < len; i++) {
+-      changed |= store_xf_f32(flat[i], read_bits<u32>(data + i * 4, e));
+-    }
+-    if (changed) {
++    if (store_xf_f32s(flat, data, len, e)) {
+       g_gxState.dirty |= DirtyUniform;
+     }
+     return true;
+@@ -1025,11 +1032,7 @@ bool copy_xf_data(u32 addr, const u8* data, u32 len, std::endian e) noexcept {
+           len);
+ 
+     f32* flat = reinterpret_cast<f32*>(&g_gxState.texMtxs[mtxIdx]);
+-    bool changed = false;
+-    for (u32 i = 0; i < len; i++) {
+-      changed |= store_xf_f32(flat[i], read_bits<u32>(data + i * 4, e));
+-    }
+-    if (changed) {
++    if (store_xf_f32s(flat, data, len, e)) {
+       g_gxState.dirty |= DirtyUniform;
+     }
+     return true;
+@@ -1053,11 +1056,8 @@ bool copy_xf_data(u32 addr, const u8* data, u32 len, std::endian e) noexcept {
+     CHECK(startOffset == 0 && len == 9, "XF: NrmMtx sub-copy unsupported: offs={}, len={}", startOffset, len);
+     f32* flat = reinterpret_cast<f32*>(&g_gxState.pnMtx[mtxIdx].nrm);
+     bool changed = false;
+-    for (u32 i = 0; i < len; i++) {
+-      // 3x3 source packed into 3x4 storage
+-      u32 row = i / 3;
+-      u32 col = i % 3;
+-      changed |= store_xf_f32(flat[row * 4 + col], read_bits<u32>(data + i * 4, e));
++    for (u32 row = 0; row < 3; row++) { // 3x3 source packed into 3x4 storage
++      changed |= store_xf_f32s(flat + row * 4, data + row * 12, 3, e);
+     }
+     if (changed) {
+       g_gxState.dirty |= DirtyUniform;
+@@ -1072,11 +1072,7 @@ bool copy_xf_data(u32 addr, const u8* data, u32 len, std::endian e) noexcept {
+     CHECK(mtxIdx < MaxPTTexMtx, "XF: PTTexMtx copy oob? Should never happen; mtxIdx={}", mtxIdx);
+     CHECK(startOffset == 0 && len == 12, "XF: PTTexMtx sub-copy unsupported: offs={}, len={}", startOffset, len);
+     f32* flat = reinterpret_cast<f32*>(&g_gxState.ptTexMtxs[mtxIdx]);
+-    bool changed = false;
+-    for (u32 i = 0; i < len; i++) {
+-      changed |= store_xf_f32(flat[i], read_bits<u32>(data + i * 4, e));
+-    }
+-    if (changed) {
++    if (store_xf_f32s(flat, data, len, e)) {
+       g_gxState.dirty |= DirtyUniform;
+     }
+     return true;
 diff --git a/lib/gx/shader.cpp b/lib/gx/shader.cpp
 index 2d10095..94ae230 100644
 --- a/lib/gx/shader.cpp

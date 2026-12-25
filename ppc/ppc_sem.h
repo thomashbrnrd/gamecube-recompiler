@@ -14,8 +14,6 @@
 extern "C" {
 #endif
 
-#define PPC_SEM static inline __attribute__((always_inline))
-
 /* ---- helpers ---- */
 
 PPC_SEM uint32_t ppc_ra0(PPCState* s, uint32_t w) { return ppc_rA(w) ? s->gpr[ppc_rA(w)] : 0; }

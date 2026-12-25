@@ -58,6 +58,9 @@ def main():
             before, threads = bench.counters(side.proc.pid), thread_counts(side.proc.pid)
             time.sleep(args.seconds)
             after, threads_after = bench.counters(side.proc.pid), thread_counts(side.proc.pid)
+            shots = bench.ROOT / "build" / "profile"  # look at them: a missed press measures a menu
+            shots.mkdir(parents=True, exist_ok=True)
+            side.capture(args.scene, shots / args.game)
             tree = args.out or Path(tmp) / "sample.txt"
             if not args.no_sample:
                 subprocess.run(["sample", str(side.proc.pid), str(args.seconds), "1", "-file", str(tree)],

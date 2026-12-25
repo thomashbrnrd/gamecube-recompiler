@@ -21,7 +21,7 @@ uint32_t vertex_layout(const uint32_t* cp_regs, uint32_t vat, VertexAttribute* a
 // Whether a CP register takes part in it.
 constexpr bool is_vertex_format(uint32_t cp_reg) { return cp_reg >= 0x50 && cp_reg < 0xA0; }
 
-// What a display list made only of triangle draws of one vertex format holds.
+// Consecutive triangle draws of one vertex format in a display list.
 struct DrawList {
   uint32_t draws = 0, vertices = 0;
   uint32_t arrays = 0;        // bit n: array n is indexed
@@ -105,18 +105,22 @@ class Gx {
   bool cp_break_ = false;  // FIFO breakpoint reached
   uint64_t fifo_done_ = 0;
   uint32_t cp_regs_[0x100] = {};  // LOAD_CP_REG state: vertex descriptor and attribute formats
-  // Display lists already analysed. Games rebuild some at the same address: the contents' hash tells.
+  struct Run {
+    uint32_t start = 0, bytes = 0;  // in the list; no bytes: not a draw this can hold
+    uint32_t format[5] = {};        // CP registers the vertex layout comes from
+    DrawList draws;
+  };
+  // Display lists already seen. Games rebuild some at the same address: the contents' hash tells.
   struct CachedList {
     uint64_t hash = 0;
     uint32_t size = 0;
-    uint32_t format[5] = {};  // CP registers the vertex layout comes from
-    bool only_draws = false;
-    DrawList draws;
+    std::vector<Run> runs;  // in order
   };
   uint32_t copy_shown(const uint8_t* vertices, uint32_t count, uint32_t vertex_size, std::vector<uint8_t>* out) const;
   std::vector<uint8_t> shown_;  // the draw being sent, without the vertices the console skips
-  const CachedList& analyse(uint32_t addr, uint32_t size);
-  bool same_format(const CachedList& c) const;
+  void read_format(uint32_t vat, uint32_t (&format)[5]) const;
+  bool same_format(const Run& run) const;
+  Run read_run(const uint8_t* list, uint32_t start, uint32_t size) const;
   std::unordered_map<uint32_t, CachedList> lists_;
   bool cp_known_[0x100] = {};  // written at least once: only then can a write be redundant
   uint32_t bp_sent_[0x100] = {~0u};  // last value of each BP state register, with its number

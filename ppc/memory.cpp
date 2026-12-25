@@ -168,10 +168,17 @@ extern "C" PPC_RARE_CALL void ppc_psq_store_slow(PPCState* s, uint32_t ea, ppc_v
     return;
   }
   const ppc_v2f f = __builtin_convertvector(v, ppc_v2f);
-  if (!wbit && type < 4 && s->pipe && (ea & 0xFFFFF000) == PPC_PIPE_BASE && f[0] == v[0] && f[1] == v[1]) {
-    for (int i = 0; i < 2; ++i)  // matrices sent to the GPU
-      if (ppc_pipe_append(s->pipe, ppc_f32_bits(f[i]), 4)) ppc_rare_pipe_burst(s->pipe);
-    return;
+  if (!wbit && type < 4 && f[0] == v[0] && f[1] == v[1]) {  // matrices
+    if (is_direct(ea)) {  // in the locked cache
+      const ppc_v8b b = ppc_bswap2((ppc_v8b)f);
+      std::memcpy(s->ram + ea, &b, 8);
+      return;
+    }
+    if (s->pipe && (ea & 0xFFFFF000) == PPC_PIPE_BASE) {  // sent to the GPU
+      for (int i = 0; i < 2; ++i)
+        if (ppc_pipe_append(s->pipe, ppc_f32_bits(f[i]), 4)) ppc_rare_pipe_burst(s->pipe);
+      return;
+    }
   }
   ppc_psq_store_elsewhere(s, ea, v, wbit, gqr);
 }

@@ -12,7 +12,7 @@ constexpr uint64_t kGpuDelaysPerSecond = 2000;
 constexpr uint32_t kHalfLinesPerField = 525;  // 60 Hz modes: 525 lines per frame of two fields
 // Without an instruction count, time advances on timebase reads and on interrupt re-enables (every OS call).
 constexpr uint64_t kTimebaseReadTicks = 100;
-constexpr uint64_t kSafePointTicks = 100;
+constexpr uint64_t kSafePointTicks = 20;  // dearer, the sound of a busy Wii game takes all the time there is
 
 // PI interrupt cause bits (INTSR / INTMR).
 enum : uint16_t { kPiDi = 1 << 2, kPiSi = 1 << 3, kPiExi = 1 << 4, kPiAi = 1 << 5, kPiDsp = 1 << 6, kPiVi = 1 << 8, kPiPeToken = 1 << 9, kPiPeFinish = 1 << 10, kPiCp = 1 << 11, kPiIos = 1 << 14 };

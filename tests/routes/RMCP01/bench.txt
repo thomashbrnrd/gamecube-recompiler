@@ -1,0 +1,29 @@
+# Benchmark (tools/bench_dolphin.py): main menu, then a 50cc race on Luigi Circuit, kart left on the grid.
+# The storage must hold a licence (tests/routes/RMCP01/licence.txt).
+wait 1800
+press a
+wait 300
+press a
+wait 400
+measure menu 8
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 400
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 1800
+measure race 20
+# Without the limit both reach twice the screen's refresh rate, the most macOS shows: compare the load, not the speed.
+unlimited
+wait 60
+measure unlimited 8

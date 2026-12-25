@@ -209,7 +209,7 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
     démarre un nouveau thread ;
   - points sûrs : têtes des boucles d'attente active (81, détectées : chargements et comparaisons, aucun
     registre porté d'un tour à l'autre) et après chaque `mtmsr`. Pas de point sûr juste après un `rfi` ;
-  - `runtime/hw.cpp` : horloge déterministe (+100 ticks par lecture du timebase et par point sûr `mtmsr`,
+  - `runtime/hw.cpp` : horloge déterministe (+100 ticks par lecture du timebase, +20 par point sûr `mtmsr`,
     saut au prochain événement dans une boucle d'attente, sauf si une interruption attend déjà), PI,
     décrémenteur, interruptions VI par trame.
 - GX (`runtime/gx.cpp`) : canal d'écriture (0xCC008000) vers le FIFO en RAM par rafales de 32 octets, processeur

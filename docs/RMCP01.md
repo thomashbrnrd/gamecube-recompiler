@@ -1,8 +1,8 @@
 # Mario Kart Wii (RMCP01, EU) : notes de travail
 
 Premier jeu Wii, commencé le 2026-12-25. **Une course se joue en natif**, avec l'image, le son et la manette GameCube :
-licence, menus, choix du pilote et du véhicule, course contre 11 adversaires. Non essayé : une course jusqu'à l'arrivée,
-les autres circuits, l'écran partagé, le jeu en ligne.
+licence, menus, course contre 11 adversaires, course à deux en écran partagé, bataille jusqu'au résultat, démos sur
+plusieurs circuits. Non essayé : une course jusqu'à l'arrivée, trois ou quatre joueurs. Le jeu en ligne n'est pas prévu.
 
 ## Construire et jouer
 
@@ -20,7 +20,7 @@ python3 tools/drive.py tests/routes/RMCP01/race.txt
 ```
 
 Trajets : `tests/routes/RMCP01/licence.txt` (console neuve → licence ; `--nand DIR` garde le stockage), `race.txt` (licence →
-course sur le Circuit Luigi). Stockage prêt : `~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence`.
+course sur le Circuit Luigi), `race-2p.txt` (écran partagé), `battle.txt` (bataille entière). Stockage prêt : `~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence`.
 
 ## Ce que le jeu a demandé
 
@@ -33,6 +33,9 @@ course sur le Circuit Luigi). Stockage prêt : `~/Library/Application Support/pp
 - **Rebouclage du FIFO** : après la dernière ligne du tampon, pas avant.
 - **Copies de profondeur** : le format matériel 0xB est le Z16 du SDK. Le contour de la carte en vient (la profondeur du
   circuit passe par un filtre de contours).
+- **Horloge** : chaque verrou de l'OS avançait l'horloge de 100 unités (1 200 cycles). Le son en prend une centaine par bloc
+  de 3 ms : dans une bataille, tout le temps simulé y passait et le jeu n'affichait plus que 15 images en 500 trames.
+  Ramené à 20.
 - **Opérations logiques** du mélange, exprimées en mélange ordinaire dans Aurora.
 - **Lignes** : l'image en a 456, étirées sur tout l'écran. Le jeu dessine ses éclairages juste dessous (lignes 456 à
   487) : la surface de rendu doit les contenir.

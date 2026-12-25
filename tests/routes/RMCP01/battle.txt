@@ -1,0 +1,44 @@
+# A balloon battle against the computer, player idle, to its end and the menu after it (about 3 minutes).
+# Crowded with sounds: it showed the emulated clock running faster than the game.
+game RMCP01
+card ~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence
+wait 1800
+press a
+wait 300
+press a
+wait 400
+# Single Player, Battle (last of four), Balloon Battle.
+press a
+wait 300
+stick 0 -100 8
+wait 40
+stick 0 -100 8
+wait 40
+stick 0 -100 8
+wait 40
+press a
+wait 300
+press a
+wait 300
+# Character, teams, vehicle, drift, stages, stage, OK.
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 600
+press a
+wait 300
+press a
+wait 6000
+capture middle
+wait 7000
+capture end
+wait 400
+press a
+wait 400
+capture after

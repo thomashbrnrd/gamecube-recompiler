@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: ~/AppData/Local/vcpkg/archives
           key: vcpkg-${{ hashFiles('launcher/vcpkg.json') }}
@@ -22,6 +22,11 @@ jobs:
           cmake -S launcher -B build -A x64 -T ClangCL -DVCPKG_TARGET_TRIPLET=x64-windows-static \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           cmake --build build --config Release --parallel
+      - uses: actions/cache/save@v4  # even when the build fails: the libraries take the longest
+        if: always()
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-${{ hashFiles('launcher/vcpkg.json') }}
       - name: Put together
         shell: bash
         run: |

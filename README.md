@@ -30,6 +30,16 @@ plus gros jeux. Quand la version native d'un jeu n'est pas prête, Mako le lance
 **En développement** : pas encore d'app à télécharger, il faut la construire (ci-dessous). Ce dépôt ne contient et ne contiendra **aucun contenu du
 jeu** : il faut fournir son propre dump, et la traduction se fait sur sa machine.
 
+## Un projet personnel, et un grand merci à Dolphin
+
+Mako est un projet **expérimental**, que je fais d'abord pour moi : retrouver mes jeux d'enfance, et apprendre en chemin.
+
+J'ai toujours été un grand fan de [Dolphin](https://dolphin-emu.org) et du travail de ses contributeurs. Depuis plus de vingt ans, ils font vivre les jeux
+GameCube et Wii avec un soin et une exigence remarquables. Mako leur doit beaucoup : Dolphin est la référence à laquelle je compare chaque image et
+chaque mesure, et c'est lui qui lance les jeux que Mako ne sait pas encore traduire. Si je me mesure à lui, c'est par admiration.
+
+**Merci à toutes celles et ceux qui y ont contribué.** Pour jouer dès aujourd'hui à toute sa ludothèque, c'est Dolphin qu'il faut installer.
+
 ## Lancer Mako
 
 Il faut un Mac Apple Silicon, les outils en ligne de commande de Xcode et Homebrew. Les jeux sont cherchés dans `~/roms`, ou dans les dossiers ajoutés

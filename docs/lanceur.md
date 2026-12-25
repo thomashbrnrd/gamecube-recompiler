@@ -54,8 +54,9 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
 - **Retour au menu** : les deux petits boutons du milieu (Create + Options) tenus une seconde, ou L1 + R1 + Start sur une manette qui n'en a
   qu'un ; ⌘Q au clavier. Le jeu reçoit SIGTERM : les deux moteurs se ferment proprement.
 
-## Bêta (préparée le 2026-12-25, pas encore publiée)
+## Bêta 0.1 (publiée le 2026-12-25)
 
+- Préversion GitHub `mako-0.1-beta`, liée depuis `docs/README.md` : à chaque version, `gh release create … --prerelease` et le lien à changer.
 - Version dans `build.sh` (affichée dans les Réglages), guide du joueur dans `launcher/release.md` (copié dans l'image disque).
 - Contenu : Mako, SDL3 et zstd avec leurs licences. **Aucun jeu en natif** : la traduction demande encore des outils de développement, tout passe
   donc par Dolphin, que le joueur installe lui-même.

@@ -24,6 +24,7 @@ Le reste de la console (image, son, disque, manettes) est refait autour, pour to
 | 25 déc., 14 h 36 | Super Smash Bros. Brawl : un combat | `11db150` |
 | 25 déc., 15 h 50 | le menu Mako, à la manette | `2ab3cee` |
 | 25 déc., 17 h 19 | Radiant Dawn : première carte et combats | `9157a01` |
+| 25 déc., 21 h 23 | Mako sur Windows, chez un ami, manette Xbox reconnue | `launcher/shell_win.cpp` |
 
 ## Les performances en une courbe
 Instructions par image (en millions), même scène des deux côtés ; Dolphin entre parenthèses. Toutes les mesures : `docs/benchmarks/`.

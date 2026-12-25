@@ -57,8 +57,8 @@ class FunctionEmitter {
       if (b.label) put(out_, "L_%08X:;\n", start);
       if (b.safepoint) {
         sync();
-        put(out_, "  if (waiting) {\n  waiting = 0;\n  ppc_safepoint(g, 0x%08Xu, %s);\n  }\n", start,
-            an_.wait_loops.at(start) ? "PPC_WAIT_IDLE" : "PPC_WAIT_WORKING");
+        put(out_, "  if (waiting) {\n  waiting = 0;\n  ppc_safepoint(g, 0x%08Xu, %d);\n  }\n", start,
+            an_.wait_loops.at(start));
       }
       bool falls_through = true;
       for (uint32_t a = start; a < b.end; a += 4) {
@@ -338,7 +338,7 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
   if (!flush()) return false;
   put(table, "};\nconst size_t ppc_gen_function_count = %zu;\n\nconst PPCWaitLoop ppc_gen_wait_loops[] = {\n",
       an.functions.size());
-  for (const auto& [head, idle] : an.wait_loops) put(table, "  {0x%08Xu, %d},\n", head, idle);
+  for (const auto& [head, wait] : an.wait_loops) put(table, "  {0x%08Xu, %d},\n", head, wait);
   put(table, "};\nconst size_t ppc_gen_wait_loop_count = %zu;\n", an.wait_loops.size());
   put(table, "const PPCContextFunctions ppc_gen_contexts = {0x%08Xu, 0x%08Xu, 0x%08Xu, 0x%08Xu};\n", an.os.save_context,
       an.os.load_context, an.os.save_jump, an.os.load_jump);

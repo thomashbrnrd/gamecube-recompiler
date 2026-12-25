@@ -51,11 +51,12 @@ static inline void ppc_call_indirect(PPCState* s, uint32_t target, uint32_t retu
 // A loop that waits for an interrupt; idle when it does nothing else.
 typedef struct {
   uint32_t head;
-  int idle;
+  int wait;
 } PPCWaitLoop;
 
-/* Whether the instruction is the head of a loop that waits for an interrupt, busy waiting or working. */
-enum { PPC_WAIT_NO, PPC_WAIT_WORKING, PPC_WAIT_IDLE };
+/* Whether the instruction is the head of a loop that waits for an interrupt: one that works until a variable changes,
+   one without end (an idle thread) or a busy wait. */
+enum { PPC_WAIT_NO, PPC_WAIT_WORKING, PPC_WAIT_ENDLESS, PPC_WAIT_IDLE };
 
 /* Takes a pending interrupt before the instruction at `pc`. */
 void ppc_safepoint(PPC_NOESCAPE PPCState* s, uint32_t pc, int wait);

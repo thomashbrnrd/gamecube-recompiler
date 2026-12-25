@@ -15,7 +15,7 @@
 
 // Safe points: heads of the loops that wait for an interrupt (ppc::WaitLoops), where pending ones are taken and, when
 // the loop is idle, the clock may jump ahead.
-enum class Wait { kNo = PPC_WAIT_NO, kWorking = PPC_WAIT_WORKING, kIdle = PPC_WAIT_IDLE };
+enum class Wait { kNo = PPC_WAIT_NO, kWorking = PPC_WAIT_WORKING, kEndless = PPC_WAIT_ENDLESS, kIdle = PPC_WAIT_IDLE };
 
 // Hardware registers, interrupts and the clock (registers after YAGCD).
 // The clock is deterministic: it advances a little on every timebase read and jumps to the next event when
@@ -103,7 +103,7 @@ class Hardware {
   uint32_t ai_base_ = 0;  // sample counter when ai_start_ was taken
   uint64_t ai_start_ = 0;
   bool ai_polled_ = false;
-  bool found_no_work_ = false;  // the last safe point was the head of a working loop
+  bool found_no_work_ = false;  // the last safe point was the head of an endless loop
   uint64_t aid_end_ = UINT64_MAX;  // end of the audio DMA block being played
   AudioSink audio_sink_;
   void aid_block_start();  // the sample counter was read since the last safe point

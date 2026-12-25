@@ -388,7 +388,7 @@ void log_exception(const PPCState* s, uint32_t vector, uint32_t pc) {
 Wait wait_loop(uint32_t from, uint32_t pc) {
   if (!ppc::loops_back(from, pc)) return Wait::kNo;
   const auto it = g_run.wait_loops.find(pc);
-  return it == g_run.wait_loops.end() ? Wait::kNo : it->second ? Wait::kIdle : Wait::kWorking;
+  return it == g_run.wait_loops.end() ? Wait::kNo : Wait(it->second);
 }
 
 // Errors go to the terminal, or to an alert when the app was opened from the Finder.
@@ -694,7 +694,7 @@ int main(int argc, char** argv) {
   }
 #ifdef PPC_NATIVE
   for (size_t i = 0; i < ppc_gen_wait_loop_count; ++i)
-    g_run.wait_loops[ppc_gen_wait_loops[i].head] = ppc_gen_wait_loops[i].idle;
+    g_run.wait_loops[ppc_gen_wait_loops[i].head] = ppc_gen_wait_loops[i].wait;
   ppc_register_functions(ppc_gen_functions, ppc_gen_function_count);
   ppc_enable_direct_calls(&ppc_gen_contexts);
   ppc_call(s.get(), dol->entry, 0);

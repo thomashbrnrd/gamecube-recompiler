@@ -129,7 +129,8 @@ int main(int argc, char** argv) {
   if (!std::strcmp(argv[1], "opcodes")) return cmd_opcodes(*dol);
   if (!std::strcmp(argv[1], "disasm")) return cmd_disasm(*dol);
   if (!std::strcmp(argv[1], "waitloops")) {
-    for (const auto& [head, idle] : ppc::analyze(*dol).wait_loops) std::printf("%08X%s\n", head, idle ? " idle" : "");
+    for (const auto& [head, wait] : ppc::analyze(*dol).wait_loops)
+      std::printf("%08X%s\n", head, wait == PPC_WAIT_IDLE ? " idle" : wait == PPC_WAIT_ENDLESS ? " endless" : "");
     return 0;
   }
   if (!std::strcmp(argv[1], "emit") && argc > 3) return cmd_emit(*dol, argv[3]);

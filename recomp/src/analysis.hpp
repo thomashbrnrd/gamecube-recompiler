@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "dol.hpp"
+#include "ppc_runtime.h"
 
 namespace ppc {
 
@@ -48,10 +49,9 @@ struct OsFunctions {
 // Whether a jump from `from` to `to` can be the end of a wait loop headed by `to`: such loops are short.
 inline bool loops_back(uint32_t from, uint32_t to) { return from - to < 128; }
 
-// The heads of the loops that wait for an interrupt, which must be delivered there, and whether they are idle: only
-// loads, compares and arithmetic, so that the clock may jump to the next hardware event. The others do some work until
-// a variable changes.
-using WaitLoops = std::map<uint32_t, bool>;
+// The heads of the loops that wait for an interrupt, which must be delivered there, and their kind (PPC_WAIT_*).
+// Idle: only loads, compares and arithmetic, so that the clock may jump to the next hardware event.
+using WaitLoops = std::map<uint32_t, int>;
 
 struct Analysis {
   std::map<uint32_t, Function> functions;

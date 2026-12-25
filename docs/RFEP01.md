@@ -6,6 +6,8 @@ par Dolphin dans `build/discs/`, build `build/games/RFEP01/cmake` (`python3 tool
 - **Sauvegarde de test** (hors dépôt) : `~/Library/Application Support/ppcrecomp/RFEP01/test-cards/battle`, une sauvegarde
   en combat au premier tour du prologue. Trajet : `tests/routes/RFEP01/fight.txt` (Edward attaque le bandit, en 3D).
 - **Démarrage** : le thread de repos (`80006E00`) est une boucle sans sortie ; sans interruption livrée là, le jeu restait figé.
+- **Fausses attentes** : `802B30BC`, `802B32FC`, `802B526C` et leurs voisines testent une variable à chaque tour, mais déplacent des
+  éléments d'une liste à l'autre. Faire sauter l'horloge là mettait le combat à 30 images/s (`docs/optimisations.md`).
 - **Menus** : dans « Battle Save? », « No » est choisi d'office ; Start puis « Quit » passe les vidéos et le tutoriel.
 
 ## Face à Dolphin

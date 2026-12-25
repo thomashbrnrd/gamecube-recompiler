@@ -416,8 +416,9 @@ void find_wait_loops(const Dol& dol, Analysis& an) {
       if ((op != Op::b && op != Op::bc) || ppc_lk(w)) continue;
       const uint32_t t = ppc_branch_target(w, a);
       if (t < f.start || !loops_back(a, t)) continue;
-      if (IdleScan(dol).loop(t, a)) an.wait_loops[t] = true;
-      else if (waits_for_variable(dol, t, a) || never_ends(dol, t, a)) an.wait_loops.emplace(t, false);
+      if (IdleScan(dol).loop(t, a)) an.wait_loops[t] = PPC_WAIT_IDLE;
+      else if (never_ends(dol, t, a)) an.wait_loops.emplace(t, PPC_WAIT_ENDLESS);
+      else if (waits_for_variable(dol, t, a)) an.wait_loops.emplace(t, PPC_WAIT_WORKING);
     }
   }
 }

@@ -142,6 +142,19 @@ de Mario Kart Wii se figeaient ; avec 20 seulement, deux fils de Fire Emblem qui
 40 M). Après tout changement de ces prix, mesurer `GFEP01 map` et `RMCP01 race` avec `tools/profile_scene.py`, et jouer
 `tests/routes/RMCP01/battle.txt`.
 
+### Radiant Dawn : l'horloge des threads de repos et les tables de saut (2026-12-25)
+- **Trois sortes de boucles d'attente** (`PPC_WAIT_*`, `ppc/ppc_runtime.h`) : attente active (l'horloge saute au prochain événement) ;
+  boucle sans fin d'un thread de repos (elle saute seulement si le tour précédent n'a croisé aucun autre point sûr, donc rien fait) ;
+  boucle qui travaille jusqu'à ce qu'une variable change (jamais de saut).
+- **Erreur commise puis corrigée** : la première version sautait aussi dans la troisième sorte. Plus de 400 ms perdues par seconde
+  émulée, combat à 30 images/s au lieu de 60. Les traces ne pouvaient pas le voir (natif et interpréteur partagent la règle) :
+  après un changement de l'horloge, **lire les images/s du banc**, pas seulement les instructions par image.
+- **Tables de saut** dont la base passe par un registre gardé (`constant`, `recomp/src/analysis.cpp`) : 6 de plus ici, 8 dans Mario
+  Kart Wii, 14 dans Brawl ; ces `switch` partaient dans l'interpréteur.
+- Résultat : carte de 40,8 à 25,2 M d'instructions par image, combat de 40,1 à 25,3 M (profil de jeu compris).
+- **Essayé et retiré** : revérifier les textures seulement à la fin des tracés plutôt qu'à chaque invalidation : 1,6 % de gain sur la carte,
+  pour un risque d'image fausse dans d'autres jeux.
+
 ## Pistes, par gain attendu
 
 | # | Piste | Gain attendu | Coût | Quand |

@@ -11,6 +11,7 @@
 
 #include "disc.h"
 #include "players.h"
+#include "saves.h"
 #include "shell.hpp"
 #include "text.h"
 
@@ -155,14 +156,18 @@ static bool is_native(const std::string& id, const Game& game) {
   return fs::exists(native / "game") && (fs::exists(native / "disc") || game.native_readable);
 }
 
+static Saves saves() { return {shell::dolphin_data(), data.parent_path().parent_path() / "ppcrecomp", data / "Old Saves"}; }
+
 static void send_games() {
   std::string list;
   for (const auto& [id, game] : games) {
     const std::string part = read_file(art(id + "-cover.txt"));
     list += "{id:" + json(id) + ",title:" + json(game.info.title) + ",header:" + json(game.info.header) +
             ",file:" + json(game.disc.stem().string()) + ",wii:" + (game.info.wii ? "true" : "false") +
-            ",native:" + (is_native(id, game) ? "true" : "false") + ",banner:" + json(base64(game.info.banner)) +
-            ",cover:" + (part.empty() ? "null" : part) + ",logo:" + (fs::exists(art(id + "-logo.png")) ? "true" : "false") + "},";
+            ",native:" + (is_native(id, game) ? "true" : "false") +
+            ",dolphinSave:" + (is_native(id, game) && saves().in_dolphin(id, game.info.wii) ? "true" : "false") +
+            ",banner:" + json(base64(game.info.banner)) + ",cover:" + (part.empty() ? "null" : part) +
+            ",logo:" + (fs::exists(art(id + "-logo.png")) ? "true" : "false") + "},";
   }
   send("games:[" + list + "]");
 }
@@ -315,6 +320,13 @@ static void play(const std::string& id) {
   shell::bring_to_front(SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0));
 }
 
+static void bring_save(const std::string& id) {
+  const auto game = games.find(id);
+  if (process || game == games.end() || !is_native(id, game->second)) return;
+  const std::string error = saves().bring(id, game->second.info.wii);
+  send("problem:" + json(error.empty() ? "Your Dolphin save is ready. Have fun!" : error));
+}
+
 // Asks the game to quit, as closing its window does, so that it finishes writing its save.
 static void stop() {
   if (!process || stop_asked) return;
@@ -409,6 +421,8 @@ static void on_message(const std::string& message) {
     if (first == "fullscreen") shell::set_fullscreen(last == "On");
   } else if (word == "play")
     play(rest);
+  else if (word == "bring-save")
+    bring_save(rest);
   else if (word == "stop")
     stop();
   else if (word == "quit")

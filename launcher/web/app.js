@@ -243,10 +243,21 @@ function open(game) {
       'div',
       { className: 'choices' },
       choice('Back to Menu', closeGame),
+      ...(game.dolphinSave ? [choice('Get Dolphin Save', () => askForSave(game))] : []),
       choice('Play', () => launch(game), true),
     ),
   );
   zoom(false);
+}
+
+function askForSave(game) {
+  play('open');
+  show(
+    '#problem',
+    element('h1', { textContent: 'Play with your Dolphin save? The one you have here will be kept aside.' }),
+    choice('Cancel', () => hide('#problem'), true),
+    choice('Continue', () => host('bring-save', game.id)),
+  );
 }
 
 async function closeGame() {

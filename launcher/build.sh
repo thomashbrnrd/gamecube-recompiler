@@ -10,7 +10,7 @@ sdl=$(brew --prefix sdl3)
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 jobs=
-for source in main.cpp players.cpp shell_mac.mm disc.cpp ../recomp/src/disc.cpp ../runtime/banner.cpp; do
+for source in main.cpp players.cpp saves.cpp shell_mac.mm disc.cpp ../recomp/src/disc.cpp ../runtime/banner.cpp ../runtime/exi.cpp; do
   object=$out/$(echo "$source" | tr '/.' '__').o
   clang++ -std=c++20 -fobjc-arc -O2 -Wall -mmacosx-version-min=15.0 -I. -I../recomp/src -I../runtime -I../ppc -I"$zstd/include" -I"$sdl/include" \
     -c "$source" -o "$object" &

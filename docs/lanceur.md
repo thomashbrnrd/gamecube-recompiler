@@ -28,6 +28,9 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
     Le fichier créé par Aurora n'active que le port 1 : sans ce passage, une deuxième manette est ignorée.
   - Dolphin : dossier utilisateur `Mako/Dolphin` (`-u`), fait de liens vers celui du joueur (sauvegardes, cache), sauf `Config`, recopié à chaque
     lancement et où seules les manettes changent. Les touches réglées par le joueur pour ce modèle sont gardées, sinon une disposition par défaut.
+- **Sauvegardes Dolphin** (`saves.cpp`, 2026-12-25) : « Get Dolphin Save », sur la page d'un jeu natif quand Dolphin en a une. GameCube : les `.gci` du
+  jeu vont dans une carte neuve ; Wii : le dossier `data` est copié tel quel. L'ancienne sauvegarde va dans `Mako/Old Saves/<ID> <date>`, celle
+  de Dolphin n'est jamais modifiée. Vérifié en jeu : Fire Emblem (chapitre 10), Mario Kart Wii (licence), Double Dash et Brawl (acceptées).
 - **Son** (`web/sound.js`) : musique et bruitages originaux, calculés sur place ; rien de Nintendo. Se coupe pendant un jeu ; réglage « Sound ».
 - **Fluidité** : un effet coûteux (fond rayé, flou, ombres) sur un grand élément qui bouge fait perdre des images dans WebKit : calque à part, ou s'en
   passer.
@@ -59,7 +62,8 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
   est vérifié avec des manettes virtuelles SDL, jusque dans un jeu natif ; côté Dolphin, seulement les fichiers écrits.
 - Deux manettes du même modèle dans Dolphin : il ne les distingue que par un numéro d'ordre, qui peut être inversé. Le natif utilise le numéro de série.
 - Jeux Wii à la télécommande dans Dolphin : les touches sont celles que le joueur a réglées ; pas de disposition par défaut.
-- Les sauvegardes du natif et de Dolphin sont séparées : un jeu qui passe de l'un à l'autre repart sans les siennes.
+- Les sauvegardes du natif et de Dolphin restent séparées après un import : ce qu'on joue ensuite d'un côté n'arrive pas de l'autre. Import
+  seulement depuis le dossier de fichiers `.gci` (réglage normal de Dolphin), pas depuis une image de carte `.raw`.
 - La batterie des manettes n'est pas donnée par SDL sur macOS : rien ne s'affiche.
 
 ## Ensuite

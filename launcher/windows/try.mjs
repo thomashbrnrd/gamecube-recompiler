@@ -32,7 +32,8 @@ const front = () =>
 const picture = name =>
   powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
-    [System.Drawing.Graphics]::FromImage($b).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size); $b.Save('${join(pictures, name)}.png')`);
+    [System.Drawing.Graphics]::FromImage($b).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size); $b.Save('${join(pictures, name)}.png')
+    $lit = 0; for ($x = 0; $x -lt $r.Width; $x += 8) { for ($y = 0; $y -lt $r.Height; $y += 8) { if ($b.GetPixel($x, $y).GetBrightness() -gt 0.5) { $lit++ } } }; $lit`);
 
 function makeDisc(file) {
   const disc = Buffer.alloc(4 << 20);
@@ -157,7 +158,8 @@ const works = async () => {
 await hold(1300, 'SHARE', 'OPTIONS');
 await until('held, the two middle buttons bring the menu to the front', 5, () => front() === 'Mako');
 await wait(1000);
-picture('5-home');
+const lit = Number(picture('5-home'));
+check('and it can be seen', lit > 20, `${lit} bright points`);
 let done = await works();
 check('the game is frozen', done === 0, `${done} ms of work`);
 await hold(150, 'CIRCLE');

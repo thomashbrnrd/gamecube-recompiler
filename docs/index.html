@@ -13,9 +13,9 @@
   <header class="wrap"><b>Mako</b><button id="theme" type="button" aria-label="Light or dark" title="Light or dark"></button></header>
   <div class="wrap">
     <h1>Your childhood games, back on the TV</h1>
-    <p class="lead">Plug your Mac into the TV, pick up a PS5 controller, choose a GameCube or Wii game. That is all there is to it.</p>
+    <p class="lead">Plug your Mac into the TV, pick up a PS5 controller, choose a GameCube or Wii game.</p>
     <a class="cta icon" href="https://github.com/thomashbrnrd/gamecube-recompiler" aria-label="See the code on GitHub" title="See the code on GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
-    <span class="soft">In development: no download yet.</span>
+    <span class="soft">A personal experiment, in development: no download yet.</span>
   </div>
   <svg class="sea" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <path class="fin" d="M-6 140C8 72 44 26 104 12 82 46 80 94 101 140z"/>
@@ -44,37 +44,25 @@
 </div></section>
 
 <section class="deep"><div class="wrap">
-  <h2>Translated once, instead of emulated every time</h2>
-  <p class="soft">An emulator decodes the console's code while you play. Mako does that work ahead of time.</p>
+  <h2>How it works</h2>
+  <p class="soft">Dolphin translates the console's code while you play, and does it very well. Mako explores another way: translating it beforehand.</p>
   <div class="steps">
     <div><h3>1. Read your disc</h3><p>You provide a copy of a game you own. Mako finds the program inside, along with its functions.</p></div>
-    <div><h3>2. Translate it</h3><p>Every function becomes native Apple silicon code, on your own machine. The result stays there. Until a game is ready, Mako plays it with Dolphin, if you have it.</p></div>
+    <div><h3>2. Translate it</h3><p>The game's functions become native Apple silicon code, on your own machine. The result stays there. Until a game is ready, Mako plays it with Dolphin, if you have it.</p></div>
     <div><h3>3. Play</h3><p>Graphics go to Metal, at the resolution you choose. Sound, saves and controllers are handled by Mako.</p></div>
   </div>
 </div></section>
 
 <section><div class="wrap">
-  <h2>Less work for each frame</h2>
-  <p class="soft">Millions of processor instructions per frame, against the Dolphin emulator, on an Apple M4. Lower is better.</p>
-  <div class="scene"><h3>Fire Emblem: Path of Radiance, on a map</h3>
-    <div class="row mako"><span>Mako</span><div class="fill" style="width:37%">16.1</div></div>
-    <div class="row"><span>Dolphin</span><div class="fill" style="width:99%">43.0</div></div></div>
-  <div class="scene"><h3>Mario Kart: Double Dash!!, in a race</h3>
-    <div class="row mako"><span>Mako</span><div class="fill" style="width:90%">38.8</div></div>
-    <div class="row"><span>Dolphin</span><div class="fill" style="width:100%">43.3</div></div></div>
-  <p class="soft" style="margin-top:24px">Measured on 24 December 2026: same scene, three times the original resolution. It is not a win everywhere: in the Mario Kart race, Dolphin still used less processor time. <a href="https://github.com/thomashbrnrd/gamecube-recompiler/tree/main/docs/benchmarks">All the measurements</a></p>
+  <h2>What runs today</h2>
+  <p>Sixteen games tried so far as native programs, on GameCube and Wii. Four are playable, eight more get into the game, and there are still flaws to fix. Next to Dolphin, the measurements are mixed: Mako is lighter in some scenes, Dolphin in others.</p>
+  <a class="cta" href="games.html">Game by game: what works, and what does not yet</a>
 </div></section>
 
 <section class="deep"><div class="wrap">
-  <h2>What runs today</h2>
-  <p>Sixteen games tried so far as native programs, on GameCube and Wii. Four are playable, and eight more get into the game.</p>
-  <a class="cta" href="games.html">Game by game: how playable, how faithful, how fast</a>
-</div></section>
-
-<section><div class="wrap">
   <h2>A personal project, and a big thank you to Dolphin</h2>
   <p>Mako is an experiment, made first of all for myself. It is built largely with AI, under supervision: I set the direction, make the decisions and try the games; the AI writes most of the code.</p>
-  <p>I have always been a big fan of <a href="https://dolphin-emu.org">Dolphin</a> and the work of its contributors. Mako checks its pictures and its speed against it, and relies on it for the games it cannot translate yet. Thank you to everyone who has contributed to it. To play the whole library today, Dolphin is the one to install.</p>
+  <p>I have always been a big fan of <a href="https://dolphin-emu.org">Dolphin</a> and the work of its contributors. Mako checks its pictures and its speed against it, and relies on it for the games it cannot translate yet; it does not aim to replace it. Thank you to everyone who has contributed to it. To play the whole library today, Dolphin is the one to install.</p>
 </div></section>
 
 <footer class="wrap">

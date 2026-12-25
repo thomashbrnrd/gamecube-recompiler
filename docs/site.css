@@ -33,14 +33,10 @@ section{padding:72px 0}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:36px;margin-top:30px}
 .steps p{color:var(--soft)}
 .screen{display:block;width:100%;height:auto;margin:28px 0 12px;border:1px solid var(--line);border-radius:22px}
-.row{display:grid;grid-template-columns:90px 1fr;gap:6px 14px;align-items:center;margin:6px 0;font-variant-numeric:tabular-nums;font-size:16px}
-.fill{background:var(--wave);border-radius:6px;padding:5px 12px;white-space:nowrap}
-.mako .fill{background:var(--accent);color:var(--on);font-weight:600}
-.scene{margin:26px 0 0;max-width:760px}
 .table{overflow-x:auto}
 table{border-collapse:collapse;width:100%;margin-top:18px}
 td,th{text-align:left;padding:11px 16px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
-footer{padding:36px 0 60px;color:var(--soft);font-size:15px}
+footer.wrap{padding:36px 24px 60px;color:var(--soft);font-size:15px}
 nav a{margin-right:18px}
 .games{font-size:15px;line-height:1.35;margin:6px 0 12px}
 .games th{font-size:13px;font-weight:600;color:var(--soft);vertical-align:bottom;white-space:nowrap}
@@ -49,7 +45,6 @@ nav a{margin-right:18px}
 .games small{display:block;font-size:13px;color:var(--soft)}
 .games .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .games .num b{font-size:17px}
-.games .ahead{color:var(--accent)}
 .title{display:flex;align-items:center;gap:13px}
 .state{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 11px;font-size:13px;white-space:nowrap}
 .state.playable{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mako, game by game: playable, faithful, fast</title>
+<title>Mako, game by game</title>
 <meta name="description" content="Every game tried with Mako: how far it plays, how closely its picture matches, and its performance against the Dolphin emulator.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b2a3c'/><path d='M7 24C10 13 16 7 25 6c-4 5-4 11-1 18z' fill='%235fe0d0'/></svg>">
 <link rel="stylesheet" href="site.css">
@@ -17,7 +17,7 @@
     <thead><tr><th><button type="button" data-sort="name">Game</button></th><th><button type="button" data-sort="console">Console</button></th><th><button type="button" data-sort="state">State</button></th><th>Written for<br>this game</th><th>Picture match</th><th>Instructions<br>per frame</th><th>Processor<br>use</th><th>Frame time,<br>99th percentile</th></tr></thead>
     <tbody id="games"></tbody>
   </table></div>
-  <p class="soft small">Large figures: Mako, coloured where it does better than Dolphin in the same scene. Lower is better, except for the picture match. A dash: not measured yet.</p>
+  <p class="soft small">Large figures: Mako; below them, Dolphin in the same scene. Lower is better, except for the picture match. A dash: not measured yet.</p>
   <section>
     <h2>How to read this</h2>
     <h3>Picture match</h3>
@@ -58,7 +58,7 @@ function cover(id) {  // linked, not copied; a plain tile when it cannot be load
 function versus(speed, key, unit) {
   if (!speed) return el('td', {className: 'num soft', textContent: '–'});
   const ours = speed.ours[key], theirs = speed.dolphin[key];
-  return el('td', {className: 'num'}, el('b', {className: ours < theirs ? 'ahead' : '', textContent: num(ours) + unit}), el('small', {textContent: 'Dolphin ' + num(theirs)}));
+  return el('td', {className: 'num'}, el('b', {textContent: num(ours) + unit}), el('small', {textContent: 'Dolphin ' + num(theirs)}));
 }
 
 function match(image) {

@@ -3,6 +3,8 @@
 **Branchez le Mac à la télé, prenez une manette, choisissez un jeu.** Mako réunit vos jeux GameCube et Wii dans un menu fait pour le canapé :
 tout se fait à la manette, sans fenêtre de réglages ni fichier à modifier.
 
+C'est un projet personnel et expérimental, qui doit beaucoup à [Dolphin](https://dolphin-emu.org) ([en savoir plus](#un-projet-personnel-et-un-grand-merci-à-dolphin)).
+
 ![Le menu de Mako, ici avec des jeux inventés](docs/images/mako-menu.png)
 
 - **Vos jeux apparaissent tout seuls** : Mako parcourt votre dossier de jeux, puis télécharge jaquettes et logos.
@@ -10,7 +12,7 @@ tout se fait à la manette, sans fenêtre de réglages ni fichier à modifier.
 - **Un geste pour revenir au menu** : les deux petits boutons du milieu de la manette, tenus une seconde.
 - **Une ambiance de console** : musique et bruitages originaux, mode clair ou sombre.
 
-## Une manette PS5, et c'est parti
+## Avec une manette PS5
 
 La **DualSense de la PS5** marche en Bluetooth, sans rien configurer. Dans Path of Radiance, les icônes du jeu deviennent ✕ ○ □ △ dès qu'elle est branchée.
 Les autres manettes courantes (PS4, 8BitDo…) sont reconnues aussi, sans avoir toutes été essayées.
@@ -21,10 +23,10 @@ Les autres manettes courantes (PS4, 8BitDo…) sont reconnues aussi, sans avoir 
 
 ## Ce qu'il y a derrière
 
-Mako **traduit** les jeux en programmes natifs pour Mac (Apple Silicon), au lieu de les émuler à chaque partie. Le but : faire mieux que Dolphin sur les
-plus gros jeux. Quand la version native d'un jeu n'est pas prête, Mako le lance avec Dolphin, s'il est installé.
+Mako **traduit** les jeux en programmes natifs pour Mac (Apple Silicon), avant de les lancer : une autre approche que l'émulation, que j'avais
+envie d'explorer. Elle ne marche encore qu'avec quelques jeux, et pas sans défauts. Quand la version native d'un jeu n'est pas prête, Mako le lance avec Dolphin, s'il est installé.
 
-**[Jeu par jeu](https://thomashbrnrd.github.io/gamecube-recompiler/games.html)** : état, conformité de l'image, performances face à Dolphin.
+**[Jeu par jeu](https://thomashbrnrd.github.io/gamecube-recompiler/games.html)** : état, conformité de l'image, mesures à côté de celles de Dolphin.
 [Page de présentation](https://thomashbrnrd.github.io/gamecube-recompiler/).
 
 **En développement** : pas encore d'app à télécharger, il faut la construire (ci-dessous). Ce dépôt ne contient et ne contiendra **aucun contenu du
@@ -39,7 +41,7 @@ Des tests automatiques et la comparaison avec Dolphin servent de garde-fous.
 
 J'ai toujours été un grand fan de [Dolphin](https://dolphin-emu.org) et du travail de ses contributeurs. Depuis plus de vingt ans, ils font vivre les jeux
 GameCube et Wii avec un soin et une exigence remarquables. Mako leur doit beaucoup : Dolphin est la référence à laquelle je compare chaque image et
-chaque mesure, et c'est lui qui lance les jeux que Mako ne sait pas encore traduire. Si je me mesure à lui, c'est par admiration.
+chaque mesure, et c'est lui qui lance les jeux que Mako ne sait pas encore traduire. Mako ne cherche pas à le remplacer.
 
 **Merci à toutes celles et ceux qui y ont contribué.** Pour jouer dès aujourd'hui à toute sa ludothèque, c'est Dolphin qu'il faut installer.
 

@@ -14,7 +14,7 @@ for source in disc.cpp ../recomp/src/disc.cpp ../runtime/banner.cpp; do
   set -- "$@" "$object"
 done
 swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macosx15.0 -import-objc-header disc.h \
-  App.swift MenuView.swift Library.swift Player.swift Gamepad.swift "$@" "$zstd/lib/libzstd.a" -lc++ -Xlinker -w -o "$app/Contents/MacOS/Mako"
+  App.swift MenuView.swift Library.swift Artwork.swift Player.swift Gamepad.swift "$@" "$zstd/lib/libzstd.a" -lc++ -Xlinker -w -o "$app/Contents/MacOS/Mako"
 
 if [ ! -f "$app/Contents/Resources/Mako.icns" ]; then
   set="$out/Mako.iconset"

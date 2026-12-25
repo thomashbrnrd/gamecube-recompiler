@@ -3,10 +3,13 @@ import AppKit
 struct Game: Identifiable {
     let id: String
     let title: String
+    let names: [String]  // all those known for it, to look its logo up
+    let wii: Bool
     let disc: URL
     let nativeReadable: Bool
     let banner: NSImage?
     let tint: NSColor
+    var art: Artwork
 }
 
 /// The discs found in the player's folders, one entry per game.
@@ -17,7 +20,7 @@ final class Library: ObservableObject {
 
     nonisolated static let folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Mako")
 
-    private var folders: [String] {
+    private(set) var folders: [String] {
         get { UserDefaults.standard.stringArray(forKey: "folders") ?? [NSHomeDirectory() + "/roms"] }
         set { UserDefaults.standard.set(newValue, forKey: "folders") }
     }
@@ -28,6 +31,10 @@ final class Library: ObservableObject {
         Task {
             games = await Task.detached { Self.scan(folders) }.value
             loading = false
+            await Artwork.fetchMissing(games) { id, art in
+                guard let index = self.games.firstIndex(where: { $0.id == id }) else { return }
+                self.games[index].art = art
+            }
         }
     }
 
@@ -63,13 +70,13 @@ final class Library: ObservableObject {
             let path = folder.appending(path: "Native/\(id)/disc").path
             if pixels.withUnsafeMutableBytes({ read_disc_info(path, &other, $0.bindMemory(to: UInt8.self).baseAddress) }) { info = other }
         }
+        let name = url.deletingPathExtension().lastPathComponent, header = text(info.header_title)
         var title = text(info.title).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if title.isEmpty {  // the file's name, without "(Europe)" and the like, unless it is only an ID
-            let name = url.deletingPathExtension().lastPathComponent
-            title = name.hasPrefix(id) ? text(info.header_title) : name.replacing(#/\s*[(\[].*/#, with: "").replacing(" - ", with: ": ")
+            title = name.hasPrefix(id) ? header : name.replacing(#/\s*[(\[].*/#, with: "").replacing(" - ", with: ": ")
         }
-        return Game(id: id, title: title, disc: url, nativeReadable: readable,
-                    banner: info.has_banner ? image(pixels) : nil, tint: info.has_banner ? average(pixels) : color(for: id))
+        return Game(id: id, title: title, names: [name, title, header], wii: info.wii, disc: url, nativeReadable: readable,
+                    banner: info.has_banner ? image(pixels) : nil, tint: info.has_banner ? average(pixels) : color(for: id), art: .kept(id))
     }
 
     nonisolated private static func text<T>(_ field: T) -> String {

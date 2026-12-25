@@ -20,11 +20,17 @@ struct MakoApp: App {
 
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.applyAppearance()
         if UserDefaults.standard.bool(forKey: "windowed") { return }  // "Mako -windowed YES", to work on it
         DispatchQueue.main.async {
             guard let window = NSApp.windows.first(where: \.canBecomeMain), !window.styleMask.contains(.fullScreen) else { return }
             window.toggleFullScreen(nil)
         }
+    }
+
+    static func applyAppearance() {
+        let name = UserDefaults.standard.string(forKey: "appearance")
+        NSApp.appearance = name == "Automatic" ? nil : NSAppearance(named: name == "Dark" ? .darkAqua : .aqua)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

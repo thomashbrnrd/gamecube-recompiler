@@ -1,0 +1,89 @@
+# A whole 50cc Grand Prix (Mushroom Cup, four tracks), driven to each finish by tools/autorace.py, then the ceremony.
+# About 20 minutes.
+game RMCP01
+card ~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence
+wait 1800
+press a
+wait 300
+press a
+wait 400
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 400
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 1200
+# Race 1: finish, times, points, Next Race, flyover skipped.
+autorace
+wait 300
+capture finish-1
+wait 600
+press a
+wait 600
+capture menu-1
+press a
+wait 600
+capture next-1
+press a
+wait 900
+# Race 2: finish, times, points, Next Race, flyover skipped.
+autorace
+wait 300
+capture finish-2
+wait 600
+press a
+wait 600
+capture menu-2
+press a
+wait 600
+capture next-2
+press a
+wait 900
+# Race 3: finish, times, points, Next Race, flyover skipped.
+autorace
+wait 300
+capture finish-3
+wait 600
+press a
+wait 600
+capture menu-3
+press a
+wait 600
+capture next-3
+press a
+wait 900
+# Race 4: finish, times, points, Next Race, flyover skipped.
+autorace
+wait 300
+capture finish-4
+wait 600
+press a
+wait 600
+capture menu-4
+press a
+wait 600
+capture next-4
+press a
+wait 900
+capture ceremony-1
+wait 1200
+capture ceremony-2
+press a
+wait 900
+capture ceremony-3
+press a
+wait 900
+capture ceremony-4
+press a
+wait 900
+capture end

@@ -1,4 +1,4 @@
-# Compatibilité des jeux GameCube
+# Compatibilité des jeux
 
 Établie avec `python3 tools/try_game.py <ID>` (construit le jeu puis le joue à l'aveugle : Start, puis A toutes les 5 s) et
 relue image par image. « Jusqu'où » dit ce qui a été vu, pas ce qui est garanti au-delà.
@@ -7,6 +7,7 @@ relue image par image. « Jusqu'où » dit ce qui a été vu, pas ce qui est gar
 |---|---|---|---|---|
 | Fire Emblem: Path of Radiance | `GFEP01` | jouable (prologue, combats, sauvegardes) | validé à l'écoute | — |
 | Mario Kart: Double Dash!! | `GM4P01` | jouable (course complète, 2 joueurs) | validé à l'écoute | — |
+| Mario Kart Wii (Wii) | `RMCP01` | jouable à la manette GameCube (Grand Prix complet, bataille, 2 joueurs) | mesuré | traînées sur la carte ; `docs/RMCP01.md` |
 | Mario Power Tennis | `GOME01` | un match se joue | mesuré | ombre mouchetée, à comparer avec Dolphin |
 | Astérix & Obélix XXL | `GAGP70` | en jeu : premier niveau, personnage à l'écran | mesuré | compresseur audio non fait |
 | Gauntlet: Dark Legacy | `GUNP5D` | en jeu : la tour, premier dialogue ; menus identiques à Dolphin | non vérifié | — |

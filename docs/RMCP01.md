@@ -23,7 +23,7 @@ python3 tools/drive.py tests/routes/RMCP01/race.txt
 Trajets : `tests/routes/RMCP01/licence.txt` (console neuve → licence ; `--nand DIR` garde le stockage), `race.txt` (licence →
 course sur le Circuit Luigi), `race-2p.txt` (écran partagé), `battle.txt` (bataille entière),
 `race-finish.txt` (course menée
-jusqu'à l'arrivée, ~6 min). Stockage prêt : `~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence`.
+jusqu'à l'arrivée, ~6 min), `grand-prix.txt` (quatre circuits, classement final et sauvegarde, ~20 min). Stockage prêt : `~/Library/Application Support/ppcrecomp/RMCP01/test-cards/licence`.
 
 Dans un trajet, `autorace` conduit jusqu'à l'arrivée (`tools/autorace.py`) : il enregistre le premier tour d'un adversaire et suit
 sa trajectoire, sur n'importe quel circuit. Il lit la mémoire par la commande `peek` du tube :

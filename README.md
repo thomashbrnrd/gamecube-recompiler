@@ -1,36 +1,49 @@
-# Recompilation statique GameCube → macOS
+# Recompilation statique GameCube et Wii → macOS
 
-Projet personnel : un recompilateur statique général, qui prend un jeu GameCube (PowerPC Gekko) et en fait un jeu
-natif jouable sur Mac (Apple Silicon), avec un runtime qui remplace la console (rendu moderne via Aurora, son
-recalculé, manettes via SDL3). But : faire mieux que Dolphin sur les plus gros jeux. Deux jeux de référence, chacun
-avec son benchmark (`docs/benchmarks/`) : *Fire Emblem: Path of Radiance* (`GFEP01`, jouable), *Mario Kart: Double
-Dash!!* (`GM4P01`, jouable). Hors benchmark : *Mario Power Tennis* (`GOME01`,
-un match se joue).
+Projet personnel : un recompilateur statique général, qui prend un jeu GameCube ou Wii (PowerPC Gekko / Broadway) et en fait
+un jeu natif jouable sur Mac (Apple Silicon), avec un runtime qui remplace la console (rendu moderne via Aurora, son
+recalculé, manettes via SDL3). But : faire mieux que Dolphin sur les plus gros jeux.
+Page de présentation : <https://thomashbrnrd.github.io/gamecube-recompiler/>.
 
 Ce dépôt ne contient et ne contiendra **aucun contenu du jeu**. Il faut fournir son propre dump ; la
 traduction du code se fait sur sa machine.
+
+## Jeux testés
+
+| Jeu | Console | État |
+|---|---|---|
+| Fire Emblem: Path of Radiance | GameCube | **jouable** : prologue, combats, sauvegardes |
+| Mario Kart: Double Dash!! | GameCube | **jouable** : course complète, deux joueurs |
+| Mario Kart Wii | Wii | **jouable** à la manette GameCube : Grand Prix complet, bataille, course à deux |
+| Mario Power Tennis | GameCube | un match se joue ; une ombre à corriger |
+| Astérix & Obélix XXL | GameCube | en jeu : premier niveau |
+| Gauntlet: Dark Legacy | GameCube | en jeu : première zone |
+| Super Smash Bros. Melee | GameCube | menus, choix du personnage |
+| Mario Party 6 | GameCube | menus, choix des personnages |
+| Super Mario Strikers | GameCube | menus, choix des équipes |
+| Zelda: Four Swords Adventures | GameCube | menus, création de sauvegarde |
+| Harry Potter et la Coupe de Feu | GameCube | menu principal |
+
+« Menus » : le jeu n'a pas été essayé plus loin. Détails : `docs/compatibilite.md`, et `docs/wii.md` pour la Wii. La Wiimote n'est
+pas encore prise en charge : la plupart des autres jeux Wii l'exigent.
 
 ## Indicateurs
 
 Mesurés sur un MacBook M4. « Couverture » : part des mots de code attribués à une fonction découverte ;
 le reste est surtout des données au milieu du code.
 
-| | Fire Emblem: Path of Radiance (GFEP01) | Mario Kart: Double Dash!! (GM4P01) |
-|---|---|---|
-| Fonctions découvertes | 9 422 | 13 496 |
-| Couverture du code | 99,74 % | 99,77 % |
-| Tables de `switch` résolues | 162 | 301 |
-| Sauts indirects non résolus | 2 | 3 |
-| Fonctions qui atteignent un mot invalide (données probables) | 14 | 15 |
-| Natif identique à l'interpréteur de référence | oui, sur 1,5 M d'accès matériels | oui, sur 300 000 accès matériels |
-| Fidélité instruction par instruction face à Dolphin | 139 instructions, 3 552 cas, aucun écart inexpliqué (`tests/test_dolphin.cpp` liste les écarts connus) | idem (sémantique commune) |
-| État | jouable : image, son, manette, sauvegardes | jouable : course complète à la manette, image et son |
-| Instructions par image face à Dolphin (`docs/benchmarks/`, 2026-12-24) | carte : 16,1 M contre 43,0 M | titre : 5,0 M contre 7,3 M ; course : 38,8 M contre 43,3 M |
-| Temps CPU à 60 images/s face à Dolphin | carte : 34 % contre 52 % d'un cœur | titre : 21 % contre 23 % ; course : 48 % contre 39 % (Dolphin devant) |
+| | Fire Emblem (GFEP01) | Double Dash (GM4P01) | Mario Kart Wii (RMCP01) |
+|---|---|---|---|
+| Fonctions découvertes | 9 422 | 13 496 | 26 529 |
+| Couverture du code | 99,74 % | 99,77 % | 99,55 % |
+| Tables de `switch` résolues | 162 | 301 | 251 |
+| Sauts indirects non résolus | 2 | 3 | 479 |
+| Natif identique à l'interpréteur de référence | 1,5 M d'accès matériels | 300 000 | 300 000 |
+| Instructions par image, nous contre Dolphin | carte : 16,1 M contre 43,0 | titre : 5,0 M contre 7,3 ; course : 38,8 contre 43,3 | menu : 37,4 M contre 41,1 ; course : 42,0 contre 43,6 |
+| Temps CPU à 60 images/s (% d'un cœur) | carte : 34 contre 52 | titre : 21 contre 23 ; course : 48 contre 39 (Dolphin devant) | menu : 37 contre 39 ; course : 46 contre 41 (Dolphin devant) |
 
-Huit autres jeux démarrent, à des degrés divers : `docs/compatibilite.md`. Premier jeu Wii : **Mario Kart Wii** se joue, courses et batailles, avec un peu moins
-d'instructions par image que Dolphin (`docs/RMCP01.md`, état de la Wii dans
-`docs/wii.md`).
+Mesures du 24 (GameCube) et du 25 décembre 2026 (Wii), dans `docs/benchmarks/`. La sémantique, commune aux trois jeux, est comparée
+à Dolphin instruction par instruction : 139 instructions, 3 552 cas, aucun écart inexpliqué (`tests/test_dolphin.cpp`).
 
 Détails et méthode : `docs/comparaison.md` ; pistes d'optimisation : `docs/optimisations.md`.
 
@@ -38,10 +51,10 @@ Détails et méthode : `docs/comparaison.md` ; pistes d'optimisation : `docs/opt
 ```
 python3 tools/extract_dol.py "/chemin/vers/Fire Emblem - Path of Radiance (Europe) (En,Fr,De,Es,It).iso" --out build
 ```
-Produit `build/GFEP01.dol` et `build/dol_report.json` (ignorés par git). Seuls les ISO GameCube bruts
-sont gérés ; convertir d'abord les RVZ / NKit / CISO.
+Produit `build/GFEP01.dol` et `build/dol_report.json` (ignorés par git). Ce script ne lit que les
+ISO bruts ; `ppcrecomp` et `ppcrun` lisent aussi NKit et RVZ. Un disque Wii doit être converti en RVZ par Dolphin (`docs/RMCP01.md`).
 
-Recompilateur (en cours) :
+Recompilateur :
 ```
 cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/cmake
 build/cmake/recomp/ppcrecomp functions build/GFEP01.dol build/functions.tsv
@@ -54,7 +67,7 @@ python3 tools/record_profile.py GFEP01                    # optional: optimise t
 # Rendering with Aurora (MIT, checkout outside the repository):
 cmake -S . -B build/cmake -DAURORA_DIR=<aurora checkout> && cmake --build build/cmake --target ppcrun_native
 build/cmake/runtime/ppcrun_native --disc <game.iso> --render
-cmake --build build/cmake --target install-app   # ~/Applications/ppcrecomp.app: double-click, choose the disc, play
+cmake --build build/cmake --target install-app   # needs -DPPC_DISC=<game.iso>: an app named after the game
 ```
 
 Voir `CLAUDE.md` pour les constats, l'architecture visée et le jalon 1, et `docs/references.md` pour les

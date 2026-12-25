@@ -332,6 +332,7 @@ l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est 
   change de cœurs et de fréquence (Dolphin en course : 30,9 à 39,5 % pour 43 M d'instructions par image). **Indicateur
   principal : les instructions par image** (décidé avec l'utilisateur le 2026-12-24 ; 1 % d'écart entre passages, contre
   4 à 8 % pour le temps CPU et 13 à 27 % pour l'énergie). Contre-épreuve : les cycles par image, sur plusieurs passages.
+- **Cœurs rapides** : ne comparer cycles et % de CPU qu'à parts égales (colonne du banc) ; macOS nous met souvent sur les cœurs économes.
 - Le banc donne aussi la **régularité** (durée d'image p50, p99, pire), depuis le même journal des deux côtés (`--frame-times`,
   `LogRenderTimeToFile` chez Dolphin).
 - Profil d'une scène (~45 s) : `python3 tools/profile_scene.py <ID> <mesure> --card CARTE`. Les instructions par image
@@ -402,7 +403,7 @@ pour Melee et Brawl sur manette PlayStation. Jeu en ligne, voies
 étudiées : `docs/wii.md`. Dépôts dont s'inspirer, et ce que leurs licences permettent : `docs/references.md`.
 
 ## Fire Emblem: Radiant Dawn (RFEP01), commencé le 2026-12-25
-**Priorité de l'utilisateur jusqu'à ce qu'il tourne mieux que dans Dolphin.** Carte du prologue et combats 3D à la manette GameCube, 60 images/s ;
+**Devant Dolphin en jeu** (instructions par image, énergie ; égalité sans limite de vitesse), demande de l'utilisateur atteinte le 2026-12-25. Carte du prologue et combats 3D à la manette GameCube, 60 images/s ;
 trajet `RFEP01/fight`, sauvegarde de test et pièges : **`docs/RFEP01.md`** ; mesures : `docs/benchmarks/RFEP01.md`.
 
 ## Lanceur (commencé le 2026-12-25)

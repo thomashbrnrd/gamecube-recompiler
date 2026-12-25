@@ -290,6 +290,7 @@ SIDES = {"ours": (Ours, None), "dolphin": (Dolphin, False), "dolphin-default": (
 
 
 COLUMNS = (("instructions_per_frame", "instructions (M/image)", 1e-6), ("cycles_per_frame", "cycles (M/image)", 1e-6),
+           ("p_core_share", "cœurs rapides (% du temps)", 100),  # cycles only compare at equal shares
            ("fps", "images/s", 1), ("p50_ms", "durée d'image p50 (ms)", 1), ("p99_ms", "p99 (ms)", 1),
            ("worst_ms", "pire (ms)", 1), ("cpu_percent", "CPU (% d'un cœur)", 1), ("cpu_ms_per_frame", "CPU (ms/image)", 1),
            ("cpu_mj_per_frame", "énergie CPU (mJ/image)", 1),

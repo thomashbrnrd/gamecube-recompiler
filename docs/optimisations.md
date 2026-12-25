@@ -152,8 +152,10 @@ de Mario Kart Wii se figeaient ; avec 20 seulement, deux fils de Fire Emblem qui
 - **Tables de saut** dont la base passe par un registre gardé (`constant`, `recomp/src/analysis.cpp`) : 6 de plus ici, 8 dans Mario
   Kart Wii, 14 dans Brawl ; ces `switch` partaient dans l'interpréteur.
 - Résultat : carte de 40,8 à 25,2 M d'instructions par image, combat de 40,1 à 25,3 M (profil de jeu compris).
-- **Essayé et retiré** : revérifier les textures seulement à la fin des tracés plutôt qu'à chaque invalidation : 1,6 % de gain sur la carte,
-  pour un risque d'image fausse dans d'autres jeux.
+- **Essayé deux fois et retiré** : revérifier les textures seulement quand le GPU a fini (jeton, fin de tracé, fin d'image) plutôt qu'à chaque
+  invalidation. 1,6 % d'instructions en moins, aucun gain en cycles sur trois passages : chacune reste relue une fois par image. Pour gagner, il
+  faudrait savoir quelle mémoire a changé.
+- **Cœurs rapides ou économes** : le banc affiche désormais la part du temps passée sur les cœurs rapides. Sans elle, les cycles trompent.
 
 ## Pistes, par gain attendu
 

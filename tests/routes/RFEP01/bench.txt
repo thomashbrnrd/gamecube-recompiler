@@ -28,3 +28,8 @@ wait 150
 press a
 wait 120
 measure fight 2
+# The enemy plays, then the map waits for the player again.
+wait 1500
+unlimited
+wait 60
+measure unlimited 8

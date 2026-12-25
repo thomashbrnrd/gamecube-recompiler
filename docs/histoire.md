@@ -34,7 +34,8 @@ Instructions par image (en millions), même scène des deux côtés ; Dolphin en
 | Double Dash, course | 52,7 → 42,3 → 38,8 → 37,8 (43,2) |
 | Mario Kart Wii, menu | 65 → 37,4 (41,1) |
 | Brawl, combat | 66,9 → 38,3 → 37,3 (30,1) : Dolphin encore devant |
-| Radiant Dawn, carte | 40,8 → 25,2 (29,6), à confirmer par un banc complet |
+| Radiant Dawn, carte | 40,8 → 25,2 (29,4) |
+| Radiant Dawn, combat | 40,1 → 25,2 (30,8) |
 
 ## Ce qui s'est mal passé, et ce qu'on en a appris
 - **Le premier essai réutilisait des outils existants** (DolRecomp, ModernGekko) : le jeu démarrait, mais coûtait plus de CPU que Dolphin (62 s
@@ -43,6 +44,7 @@ Instructions par image (en millions), même scène des deux côtés ; Dolphin en
 - **Le pourcentage de CPU trompe** : macOS change de cœurs et de fréquence. On compte les instructions par image, stables à 1 %.
 - **Le faux défaut magenta** du curseur de Fire Emblem : une vidéo de la vraie console a montré que c'est l'effet d'origine.
 - **Écrans noirs à la première visite d'une scène** : les objets dont le shader n'était pas prêt étaient sautés.
+- **Plus de cycles, deux fois moins d'énergie** : macOS nous plaçait sur les cœurs économes. Un chiffre seul ne dit pas qui gagne.
 - **Le gain trop beau** (Radiant Dawn, 25 déc.) : une règle d'horloge divisait le travail, mais mettait les combats à 30 images/s au lieu de 60. Corrigée
   le jour même : l'essentiel du gain était réel, une partie du code était prise à tort pour de l'attente. `docs/optimisations.md`
 

@@ -44,9 +44,9 @@ That is what I want to find out. Dolphin's just-in-time compiler (JIT) is excell
 | Mario Kart: Double Dash!! (race) | **37.8** / 43.2 | 42.5 / **37.9** |
 | Mario Kart Wii (race) | **42.7** / 44.8 | 43.9 / **42.5** |
 | Super Smash Bros. Brawl (fight) | 37.3 / **30.1** | 37.7 / **33.7** |
-| Fire Emblem: Radiant Dawn (fight) | 40.1 / **30.3** | 34.1 / **31.3** |
+| Fire Emblem: Radiant Dawn (fight) | **25.2** / 30.8 | 37.2 / **28.7** |
 
-Last measured on 25 December 2026. Mako needs fewer instructions in 3 of these 5 games, and less processor time in 1.
+Last measured on 25 December 2026. Mako needs fewer instructions in 4 of these 5 games, and less processor time in 1.
 
 <!-- /measures -->
 

@@ -339,8 +339,7 @@ class AuroraSink final : public GxSink {
       return;
     }
     if (reg == 0x65) {
-      const uint32_t slot = tlut_slot(v & 0x3FF);
-      tluts_[slot] = {bp_[0x64] << 5, std::max<uint32_t>((v >> 10) & 0x7FF, 1) * 16};
+      tluts_[v & 0x3FF] = {bp_[0x64] << 5, std::max<uint32_t>((v >> 10) & 0x7FF, 1) * 16};
       return;
     }
     // Texture registers: 0x80 + kind * 4 + map for maps 0-3, the same from 0xA0 for maps 4-7.
@@ -359,13 +358,13 @@ class AuroraSink final : public GxSink {
       const uint32_t mode0 = bp_[base], image0 = bp_[base + 0x08], image3 = bp_[base + 0x14],
                      tlut = bp_[base + 0x18];
       const uint32_t format = (image0 >> 20) & 0xF;
-      const uint32_t slot = tlut_slot(tlut & 0x3FF);
+      const Tlut& palette = tluts_[tlut & 0x3FF];
       if (format >= 8 && format <= 10) {  // C4, C8, C14X2
         aurora(GX_AURORA_LOAD_TLUT);
-        fifo::write_u8(uint8_t(slot));
-        fifo::write_u64(reinterpret_cast<uint64_t>(host(tluts_[slot].addr)));
+        fifo::write_u8(uint8_t(map));  // Aurora has 20 slots, games up to 1024 addresses: one slot per map
+        fifo::write_u64(reinterpret_cast<uint64_t>(host(palette.addr)));
         fifo::write_u32((tlut >> 10) & 3);
-        fifo::write_u16(uint16_t(tluts_[slot].entries));
+        fifo::write_u16(uint16_t(palette.entries));
         fifo::write_u32(0);  // no object id: Aurora hashes the contents
         fifo::write_u32(0);
       }
@@ -381,29 +380,32 @@ class AuroraSink final : public GxSink {
       fifo::write_u32((image0 & 0x3FF) + 1);
       fifo::write_u32(((image0 >> 10) & 0x3FF) + 1);
       fifo::write_u32(format);
-      fifo::write_u32(slot);
+      fifo::write_u32(map);
       fifo::write_u8(min_filter == 1 || min_filter == 2 || min_filter == 5 || min_filter == 6);
       fifo::write_u32(0);
       fifo::write_u32(0);
       glyphs_.texture_bound(static_cast<const uint8_t*>(host(image3 << 5)), (image0 & 0x3FF) + 1,
-                            ((image0 >> 10) & 0x3FF) + 1, format, static_cast<const uint8_t*>(host(tluts_[slot].addr)),
+                            ((image0 >> 10) & 0x3FF) + 1, format, static_cast<const uint8_t*>(host(palette.addr)),
                             (tlut >> 10) & 3);
     }
   }
 
-  // TMEM palette offsets are mapped to Aurora's few TLUT slots.
-  uint32_t tlut_slot(uint32_t tmem) {
-    for (uint32_t i = 0; i < tlut_count_; ++i)
-      if (tlut_tmem_[i] == tmem) return i;
-    const uint32_t i = tlut_count_ < kSlots ? tlut_count_++ : tmem % kSlots;
-    tlut_tmem_[i] = tmem;
-    return i;
+  // European games may draw up to 528 lines.
+  void set_lines(uint32_t copied) {
+    const uint32_t lines = std::max(copied, 480u);
+    if (lines == lines_) return;
+    lines_ = lines;
+    GXRenderModeObj mode{};
+    mode.fbWidth = 640;
+    mode.efbHeight = uint16_t(lines);
+    VIConfigure(&mode);
   }
 
   void copy(uint32_t v) {
     const uint32_t src = bp_[0x49], size = bp_[0x4A];
     const int32_t x = src & 0x3FF, y = (src >> 10) & 0x3FF, w = (size & 0x3FF) + 1, h = ((size >> 10) & 0x3FF) + 1;
     if (v & (1u << 14)) {
+      set_lines(uint32_t(h));
       aurora(GX_AURORA_LOAD_DISP_COPY_SRC);
     } else {
       // Texture copy: destination format from the rotated field, colour formats unless intensity is asked.
@@ -457,7 +459,6 @@ class AuroraSink final : public GxSink {
     aurora_begin_frame();
   }
 
-  static constexpr uint32_t kSlots = 20;
   struct Tlut {
     uint32_t addr = 0, entries = 16;
   };
@@ -473,9 +474,8 @@ class AuroraSink final : public GxSink {
   bool xf_known_[kXfWords] = {};
   uint32_t viewport_[6] = {};  // XF 0x101A-0x101F as sent to Aurora
   bool pending_tex_[8] = {};
-  Tlut tluts_[kSlots];
-  uint32_t tlut_tmem_[kSlots] = {};
-  uint32_t tlut_count_ = 0;
+  uint32_t lines_ = 480;
+  Tlut tluts_[1024];  // by TMEM address
   static constexpr size_t kMaxFrameBytes = 3 << 20;       // vertices: 5 MiB
   static constexpr size_t kMaxFrameStorage = 7 << 20;     // indexed arrays: 8 MiB
   static constexpr uint64_t kMaxFrameUniforms = 20 << 20;  // uniforms: 24 MiB

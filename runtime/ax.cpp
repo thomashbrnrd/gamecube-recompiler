@@ -61,7 +61,9 @@ void AxMixer::run_list(uint32_t addr, uint32_t words) {
     const uint16_t cmd = be16(p);
     p += 2;
     // Arguments past the list's end would send the mixer's output anywhere in RAM.
-    const size_t args = cmd == 0x04 || cmd == 0x05 || cmd == 0x10 || cmd == 0x0E || cmd == 0x12 ? 8 : cmd == 0x03 || cmd == 0x0F ? 0 : 4;
+    const size_t args = cmd == 0x13 ? 24
+                        : cmd == 0x04 || cmd == 0x05 || cmd == 0x10 || cmd == 0x0E || cmd == 0x12 ? 8
+                        : cmd == 0x03 || cmd == 0x0F ? 0 : 4;
     if (p + args > end) return;
     switch (cmd) {
       case 0x00:  // setup: buses start silent (the game's initial values seen so far are all zero)
@@ -77,14 +79,14 @@ void AxMixer::run_list(uint32_t addr, uint32_t words) {
       case 0x04: {  // aux A: send to the CPU's effect callback, return its previous output into the main mix
         const uint32_t write = arg32(), read = arg32();
         write_buses(write, kAuxAL, 3);
-        mix_into_main(read);
+        mix_into(kMainL, read, 3);
         break;
       }
       case 0x05:
       case 0x10: {  // aux B, the same
         const uint32_t write = arg32(), read = arg32();
         write_buses(write, kAuxBL, 3);
-        mix_into_main(read);
+        mix_into(kMainL, read, 3);
         break;
       }
       case 0x06:  // main mix to RAM for the CPU
@@ -97,10 +99,15 @@ void AxMixer::run_list(uint32_t addr, uint32_t words) {
         load_surround(arg32(), -1);
         break;
       case 0x09:  // main mix back from RAM (where 0x06 put it)
-        mix_into_main(arg32());
+        mix_into(kMainL, arg32(), 3);
         break;
       case 0x12:  // compressor (threshold, frames, table): not done, only peaks would tell
         p += 8;
+        break;
+      case 0x13:  // Pro Logic II: aux A and the surround of aux B to the CPU; what comes back goes left and right
+        write_buses(arg32(), kAuxAL, 3);
+        write_buses(arg32(), kAuxBS, 1);
+        for (Bus bus : {kMainL, kMainR, kAuxBL, kAuxBR}) mix_into(bus, arg32(), 1);
         break;
       case 0x0E: {  // output: surround buffer, for the next list, then the 16-bit stereo block the audio DMA plays
         write_buses(arg32(), kMainS, 1);
@@ -227,11 +234,11 @@ void AxMixer::write_buses(uint32_t addr, Bus first, int count) {
 }
 
 // Effect returns (left, right, surround) are added to the main mix.
-void AxMixer::mix_into_main(uint32_t addr) {
+void AxMixer::mix_into(Bus first, uint32_t addr, int count) {
   const uint8_t* p = ram_ + phys(addr);
-  if (phys(addr) + 3 * kSamples * 4 > PPC_RAM_SIZE) return;
-  for (int b = 0; b < 3; ++b)
-    for (int i = 0; i < kSamples; ++i, p += 4) buses_[kMainL + b][i] += int32_t(be32(p));
+  if (phys(addr) + uint32_t(count) * kSamples * 4 > PPC_RAM_SIZE) return;
+  for (int b = 0; b < count; ++b)
+    for (int i = 0; i < kSamples; ++i, p += 4) buses_[first + b][i] += int32_t(be32(p));
 }
 
 void AxMixer::load_surround(uint32_t addr, int left_sign) {

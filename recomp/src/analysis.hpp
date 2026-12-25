@@ -45,16 +45,19 @@ struct OsFunctions {
   uint32_t load_jump = 0;     // longjmp
 };
 
-// Whether a jump from `from` to `to` can be the end of a busy-wait loop headed by `to`: such loops are short.
-inline bool loops_back(uint32_t from, uint32_t to) { return from - to < 48; }
+// Whether a jump from `from` to `to` can be the end of a wait loop headed by `to`: such loops are short.
+inline bool loops_back(uint32_t from, uint32_t to) { return from - to < 128; }
+
+// The heads of the loops that wait for an interrupt, which must be delivered there, and whether they are idle: only
+// loads, compares and arithmetic, so that the clock may jump to the next hardware event. The others do some work until
+// a variable changes.
+using WaitLoops = std::map<uint32_t, bool>;
 
 struct Analysis {
   std::map<uint32_t, Function> functions;
   size_t text_words = 0;
   size_t covered_words = 0;
-  // Heads of busy-wait loops (only loads, compares and arithmetic): where pending interrupts are delivered
-  // and where the clock may jump to the next hardware event.
-  std::vector<uint32_t> spin_loops;
+  WaitLoops wait_loops;
   OsFunctions os;
 };
 

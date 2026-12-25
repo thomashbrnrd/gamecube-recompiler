@@ -82,15 +82,17 @@ def main():
                     game_proc.kill()
 
 
-def wait_for(log, text, proc, timeout=30):
-    end = time.time() + timeout
-    while time.time() < end:
-        if text in log.read_text(errors="replace"):
-            return
+def wait_for(log, text, proc, stall=30):
+    """Waits for `text` in the log, as long as the game keeps writing to it (it reports every 60 frames)."""
+    size, since = 0, time.monotonic()
+    while text not in (content := log.read_text(errors="replace")):
         if proc.poll() is not None:
-            sys.exit(f"the game stopped before '{text}':\n{log.read_text(errors='replace')[-2000:]}")
-        time.sleep(0.2)
-    sys.exit(f"timed out waiting for '{text}'")
+            sys.exit("the game stopped; see " + str(log))
+        if len(content) != size:
+            size, since = len(content), time.monotonic()
+        elif time.monotonic() - since > stall:
+            sys.exit(f"timed out waiting for '{text}'")
+        time.sleep(0.1)
 
 
 if __name__ == "__main__":

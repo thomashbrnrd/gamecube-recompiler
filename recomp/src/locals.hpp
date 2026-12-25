@@ -39,7 +39,7 @@ struct Block {
 };
 
 // The blocks of a function by address. With `locals` off, their register sets are empty.
-std::map<uint32_t, Block> analyse_blocks(const Dol& dol, const Function& f, const std::set<uint32_t>& spin_loops,
+std::map<uint32_t, Block> analyse_blocks(const Dol& dol, const Function& f, const WaitLoops& wait_loops,
                                          bool locals);
 
 }  // namespace ppc

@@ -26,7 +26,7 @@ bool ends_block(uint32_t w) {
   return op == Op::rfi || (!ppc_lk(w) && (op == Op::b || op == Op::bc || op == Op::bclr || op == Op::bcctr));
 }
 
-Nodes split(const Dol& dol, const Function& f, const std::set<uint32_t>& spin_loops) {
+Nodes split(const Dol& dol, const Function& f, const WaitLoops& wait_loops) {
   auto inside = [&](uint32_t t) { return t >= f.start && t < f.end; };
   Nodes nodes;
   nodes[f.start];
@@ -40,8 +40,8 @@ Nodes split(const Dol& dol, const Function& f, const std::set<uint32_t>& spin_lo
   for (const JumpTable& jt : f.jump_tables)
     for (uint32_t t : jt.targets)
       if (inside(t)) nodes[t].block.label = true;
-  for (auto it = spin_loops.lower_bound(f.start); it != spin_loops.end() && *it < f.end; ++it)
-    nodes[*it].block.safepoint = true;
+  for (auto it = wait_loops.lower_bound(f.start); it != wait_loops.end() && it->first < f.end; ++it)
+    nodes[it->first].block.safepoint = true;
 
   for (auto it = nodes.begin(); it != nodes.end(); ++it) {
     Node& n = it->second;
@@ -163,9 +163,9 @@ RegSet singles_after(uint32_t addr, uint32_t w, RegSet singles) {
   }
 }
 
-std::map<uint32_t, Block> analyse_blocks(const Dol& dol, const Function& f, const std::set<uint32_t>& spin_loops,
+std::map<uint32_t, Block> analyse_blocks(const Dol& dol, const Function& f, const WaitLoops& wait_loops,
                                          bool locals) {
-  Nodes nodes = split(dol, f, spin_loops);
+  Nodes nodes = split(dol, f, wait_loops);
   if (locals) {
     settle(nodes, [](uint32_t, Node& n) {
       bool changed = false;

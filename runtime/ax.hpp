@@ -19,7 +19,7 @@ class AxMixer {
   void process_voice(uint32_t pb);
   int16_t next_sample(uint16_t* pb);
   void write_buses(uint32_t addr, Bus first, int count);
-  void mix_into_main(uint32_t addr);
+  void mix_into(Bus first, uint32_t addr, int count);
   void load_surround(uint32_t addr, int left_sign);
   void output(uint32_t addr);
 

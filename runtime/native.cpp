@@ -262,8 +262,8 @@ extern "C" void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t ret
       after_rfi = true;
       continue;
     }
-    if (!after_rfi && spins(from, s->pc)) {
-      if (const uint32_t vector = pending_vector(s, true)) {
+    if (const Wait wait = wait_loop(from, s->pc); wait != Wait::kNo && !after_rfi) {
+      if (const uint32_t vector = pending_vector(s, wait == Wait::kIdle)) {
         if (_setjmp(bind(current_os_context(s), s->pc)->buf)) {
           after_rfi = true;
           continue;

@@ -5,7 +5,12 @@ Contexte pour Claude Code. Échanges en français, code / identifiants / comment
 ## Objectif
 **Cap fixé par l'utilisateur le 2026-12-24** : un recompilateur **général**, qui prend un jeu GameCube et en fait un jeu
 jouable sur macOS (et non plus un portage du seul Path of Radiance), **plus performant que Dolphin sur les plus gros
-jeux**. Deux jeux de référence, chacun avec son benchmark à maintenir (`tests/routes/<ID>/bench.txt`,
+jeux**. **Nom et produit visé (2026-12-25)** : l'utilisateur aime beaucoup le nom **Mako** (renommage du dépôt et de l'app pas encore
+fait) ; installation par Homebrew, voire App Store ; un lanceur très simple, piloté à la manette comme une console (manettes en
+direct, ajout d'un disque, jaquettes, clair/sombre). Page de présentation : `docs/index.html` (GitHub Pages). Ensuite la **Wii,
+en commençant par Mario Kart Wii** : `docs/wii.md`. Autres jeux essayés : `docs/compatibilite.md` (`tools/try_game.py`), images
+comparées à Dolphin par `tools/compare_images.py`.
+Deux jeux de référence, chacun avec son benchmark à maintenir (`tests/routes/<ID>/bench.txt`,
 `tools/bench_dolphin.py <ID>`, résultats versionnés) : Fire Emblem: Path of Radiance (`GFEP01`), Mario Kart: Double
 Dash!! (`GM4P01`). Mario Power Tennis (`GOME01`), retiré du banc le 2026-12-24, joue un match depuis le 2026-12-25 : à remettre. Tant que Dolphin est devant, l'optimisation continue, sauf gros
 obstacle.
@@ -104,7 +109,7 @@ Direction proposée par Claude, **à confirmer** :
 - **Portabilité** : adresses 32 bits, accès mémoire via des macros / fonctions dédiées, pas d'astuces
   d'allocation virtuelle propres au natif → garde la porte ouverte à une cible WebAssembly plus tard.
 - Formats de disque à gérer à terme : ISO brut (fait), **RVZ** (format de Dolphin, déjà présent chez
-  l'utilisateur), NKit, CISO. Aujourd'hui, seul l'ISO brut est supporté par `tools/extract_dol.py`.
+  l'utilisateur), NKit, CISO. Lus par `ppc::Disc` (2026-12-25) : ISO brut, NKit, RVZ (zstd).
 - Distribution macOS grand public : prévoir signature et notarisation.
 - Rappel : face à Dolphin, le différenciateur est le confort (zéro réglage) et les améliorations par jeu
   (prompts selon la manette, résolution, modding), pas la performance brute.
@@ -289,7 +294,7 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
 - `ppcrun` : `--max-mmio`, `--max-instr` (interpréteur, affiche la pile guest), `--dump-at N` (tous les
   registres), `--input TRAME:BOUTONS[:DURÉE],…` (appuis programmés, reproductibles : `0x100` = A, `0x1000` =
   Start), `--wav fichier` (enregistre le son) ; le journal contient l'horloge et les exceptions prises ; `PPC_TRACE_CONTEXTS=1` trace les
-  reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX, `PPC_TRACE_TEX=1` les textures liées, `PPC_TRACE_AX=1` les listes AX. `ppcrecomp spinloops` liste les boucles d'attente.
+  reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX, `PPC_TRACE_TEX=1` les textures liées, `PPC_TRACE_AX=1` les listes AX. `ppcrecomp waitloops` liste les boucles d’attente.
 - **Fidélité face à Dolphin, instruction par instruction** (2026-12-25) : `tools/dolphin_semantics.py` fabrique un petit
   programme GameCube à nous, le fait tourner dans l'interpréteur de Dolphin et relit ses réponses par le port de débogage
   (GDB, 4 s) → `tests/data/semantics.bin` (versionné) ; `tests/test_dolphin.cpp` (`ctest`) y compare notre sémantique, sans

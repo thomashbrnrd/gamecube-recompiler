@@ -8,10 +8,10 @@
 
 Hardware& hardware();
 
-// Safe points: heads of busy-wait loops, where pending interrupts are taken and the clock may jump ahead.
-void set_spin_loops(const uint32_t* heads, size_t count);
-// Whether the jump from `from` to `pc` starts another pass of a busy-wait loop.
-bool spins(uint32_t from, uint32_t pc);
+// Safe points: heads of the loops that wait for an interrupt (ppc::WaitLoops), where pending ones are taken and, when
+// the loop is idle, the clock may jump ahead. Which kind of loop the jump from `from` to `pc` starts another pass of.
+enum class Wait { kNo, kWorking, kIdle };
+Wait wait_loop(uint32_t from, uint32_t pc);
 
 // Returning from an exception does not stop at the safe point it lands on: the interrupted code first runs
 // again, as recompiled code does when it resumes after its safe point.

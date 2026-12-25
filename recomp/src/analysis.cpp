@@ -321,14 +321,33 @@ bool only_reads(const Dol& dol, uint32_t a, uint32_t last, RegSet* read_first, R
   return true;
 }
 
-// A busy-wait loop only re-reads memory: no GPR carries a value from one iteration to the next.
-bool is_spin_loop(const Dol& dol, uint32_t head, uint32_t branch) {
+// An idle loop only re-reads memory: no GPR carries a value from one iteration to the next.
+bool is_idle_loop(const Dol& dol, uint32_t head, uint32_t branch) {
+  if (branch - head >= 48) return false;
   RegSet written = 0, read_first = 0;
   return only_reads(dol, head, branch, &read_first, &written) && !(read_first & written & kGprs);
 }
 
-void find_spin_loops(const Dol& dol, Analysis& an) {
-  std::set<uint32_t> heads;
+// while (variable) work(): the variable, at a fixed address, is loaded and compared just before the branch back.
+bool waits_for_variable(const Dol& dol, uint32_t head, uint32_t branch) {
+  if (branch - head < 12 || decode(*dol.read32(branch)) != Op::bc) return false;
+  const uint32_t compare = *dol.read32(branch - 4), load = *dol.read32(branch - 8);
+  const Op compare_op = decode(compare), load_op = decode(load);
+  if ((compare_op != Op::cmpi && compare_op != Op::cmpli) || ppc_rA(compare) != ppc_rD(load)) return false;
+  if (load_op != Op::lbz && load_op != Op::lhz && load_op != Op::lha && load_op != Op::lwz) return false;
+  const uint32_t base = ppc_rA(load), before = *dol.read32(branch - 12);
+  bool fixed = base == 2 || base == 13 || base >= 14 || (decode(before) == Op::addis && ppc_rD(before) == base && !ppc_rA(before));
+  bool calls = false;
+  for (uint32_t a = head; a < branch; a += 4) {
+    const uint32_t w = *dol.read32(a);
+    RegSet reads, writes;
+    if (ppc_lk(w) && decode(w) == Op::b) calls = true;
+    else if (base >= 14 && register_effects(decode(w), w, &reads, &writes) && (writes >> base & 1)) fixed = false;
+  }
+  return fixed && calls;
+}
+
+void find_wait_loops(const Dol& dol, Analysis& an) {
   for (const auto& [start, f] : an.functions) {
     for (uint32_t a = f.start; a < f.end; a += 4) {
       const uint32_t w = *dol.read32(a);
@@ -336,10 +355,10 @@ void find_spin_loops(const Dol& dol, Analysis& an) {
       if ((op != Op::b && op != Op::bc) || ppc_lk(w)) continue;
       const uint32_t t = ppc_branch_target(w, a);
       if (t < f.start || !loops_back(a, t)) continue;
-      if (is_spin_loop(dol, t, a)) heads.insert(t);
+      if (is_idle_loop(dol, t, a)) an.wait_loops[t] = true;
+      else if (waits_for_variable(dol, t, a)) an.wait_loops.emplace(t, false);
     }
   }
-  an.spin_loops.assign(heads.begin(), heads.end());
 }
 
 bool has_words(const Dol& dol, const Function& f, std::initializer_list<uint32_t> words) {
@@ -368,7 +387,7 @@ void find_os_functions(const Dol& dol, Analysis& an) {
 
 Analysis analyze(const Dol& dol) {
   Analysis an = Analyzer(dol).run();
-  find_spin_loops(dol, an);
+  find_wait_loops(dol, an);
   find_os_functions(dol, an);
   return an;
 }

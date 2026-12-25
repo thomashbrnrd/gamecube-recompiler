@@ -29,8 +29,8 @@
 #ifdef PPC_NATIVE
 extern "C" const PPCFuncEntry ppc_gen_functions[];
 extern "C" const size_t ppc_gen_function_count;
-extern "C" const uint32_t ppc_gen_spin_loops[];
-extern "C" const size_t ppc_gen_spin_loop_count;
+extern "C" const PPCWaitLoop ppc_gen_wait_loops[];
+extern "C" const size_t ppc_gen_wait_loop_count;
 extern "C" const uint32_t ppc_gen_entry;
 #endif
 
@@ -45,7 +45,7 @@ struct Run {
   bool quiet = false;               // no hardware access log, no limit (playing)
   const char* dump_ram = nullptr;   // file that receives MEM1 when the run stops (tools/os_threads.py reads it)
   std::unique_ptr<Hardware> hw;
-  std::vector<uint8_t> spin_bitmap;  // one bit per word of MEM1
+  ppc::WaitLoops wait_loops;
   struct Step {
     uint32_t pc, r1, lr;
   };
@@ -346,18 +346,10 @@ void log_exception(const PPCState* s, uint32_t vector, uint32_t pc) {
     std::printf("       exception %03X at %08X  regs %016llX\n", vector, pc, (unsigned long long)register_digest(s));
 }
 
-void set_spin_loops(const uint32_t* heads, size_t count) {
-  g_run.spin_bitmap.assign(PPC_RAM_SIZE / 32, 0);
-  for (size_t i = 0; i < count; ++i) {
-    const uint32_t w = (heads[i] & 0x01FFFFFF) >> 2;
-    g_run.spin_bitmap[w >> 3] |= uint8_t(1 << (w & 7));
-  }
-}
-
-bool spins(uint32_t from, uint32_t pc) {
-  if (!ppc::loops_back(from, pc)) return false;
-  const uint32_t w = (pc - 0x80000000u) >> 2;
-  return w < g_run.spin_bitmap.size() * 8 && (g_run.spin_bitmap[w >> 3] >> (w & 7)) & 1;
+Wait wait_loop(uint32_t from, uint32_t pc) {
+  if (!ppc::loops_back(from, pc)) return Wait::kNo;
+  const auto it = g_run.wait_loops.find(pc);
+  return it == g_run.wait_loops.end() ? Wait::kNo : it->second ? Wait::kIdle : Wait::kWorking;
 }
 
 // Errors go to the terminal, or to an alert when the app was opened from the Finder.
@@ -612,8 +604,7 @@ int main(int argc, char** argv) {
   s->pc = dol->entry;
 
   if (interp) {
-    const auto spin_loops = ppc::analyze(*dol).spin_loops;
-    set_spin_loops(spin_loops.data(), spin_loops.size());
+    g_run.wait_loops = ppc::analyze(*dol).wait_loops;
     bool after_rfi = false;
     uint32_t from = 0;
     // PPC_WATCH=address: report every instruction that changes that word (finding what overwrites memory).
@@ -632,7 +623,8 @@ int main(int argc, char** argv) {
       }
       last_pc = s->pc;
       if (!g_run.tail.empty()) g_run.tail[g_run.interpreted % g_run.tail.size()] = {s->pc, s->gpr[1], s->lr};
-      if (!after_rfi && spins(from, s->pc)) take_exception(s.get(), true);
+      if (const Wait wait = wait_loop(from, s->pc); wait != Wait::kNo && !after_rfi)
+        take_exception(s.get(), wait == Wait::kIdle);
       from = s->pc;
       const uint32_t w = ppc_read32(s.get(), s->pc);
       ppc::execute(s.get(), w);
@@ -642,7 +634,8 @@ int main(int argc, char** argv) {
     finish(s.get(), "instruction limit");
   }
 #ifdef PPC_NATIVE
-  set_spin_loops(ppc_gen_spin_loops, ppc_gen_spin_loop_count);
+  for (size_t i = 0; i < ppc_gen_wait_loop_count; ++i)
+    g_run.wait_loops[ppc_gen_wait_loops[i].head] = ppc_gen_wait_loops[i].idle;
   ppc_register_functions(ppc_gen_functions, ppc_gen_function_count);
   ppc_enable_direct_calls(&ppc_gen_contexts);
   ppc_call(s.get(), dol->entry, 0);

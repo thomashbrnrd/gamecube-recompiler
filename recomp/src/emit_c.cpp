@@ -32,10 +32,9 @@ void put(std::string& out, const char* fmt, ...) {
 // changed behind the compiler's back: `s` is then `g` itself.
 class FunctionEmitter {
  public:
-  FunctionEmitter(const Dol& dol, const Analysis& an, const std::set<uint32_t>& spin_loops, const Function& f,
-                  EmitStats& stats, std::string& out)
+  FunctionEmitter(const Dol& dol, const Analysis& an, const Function& f, EmitStats& stats, std::string& out)
       : dol_(dol), an_(an), f_(f), stats_(stats), out_(out), local_(!saves_context()),
-        blocks_(analyse_blocks(dol, f, spin_loops, local_)) {}
+        blocks_(analyse_blocks(dol, f, an.wait_loops, local_)) {}
 
   void run() {
     put(out_, "void f_%08X(PPCState*%s g) {\n", f_.start, local_ ? " restrict" : "");
@@ -58,7 +57,8 @@ class FunctionEmitter {
       if (b.label) put(out_, "L_%08X:;\n", start);
       if (b.safepoint) {
         sync();
-        put(out_, "  if (waiting) {\n  waiting = 0;\n  ppc_safepoint(g, 0x%08Xu, 1);\n  }\n", start);
+        put(out_, "  if (waiting) {\n  waiting = 0;\n  ppc_safepoint(g, 0x%08Xu, %d);\n  }\n", start,
+            an_.wait_loops.at(start));
       }
       bool falls_through = true;
       for (uint32_t a = start; a < b.end; a += 4) {
@@ -324,20 +324,19 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
     return ok;
   };
 
-  const std::set<uint32_t> spin_loops(an.spin_loops.begin(), an.spin_loops.end());
   for (const auto& [start, f] : an.functions) {
     put(funcs, "void f_%08X(PPC_NOESCAPE PPCState* s);\n", start);
     put(table, "  {0x%08Xu, f_%08X},\n", start, start);
-    FunctionEmitter(dol, an, spin_loops, f, *stats, chunk).run();
+    FunctionEmitter(dol, an, f, *stats, chunk).run();
     ++stats->functions;
     in_chunk += (f.end - f.start) / 4;
     if (in_chunk >= kInstructionsPerFile && !flush()) return false;
   }
   if (!flush()) return false;
-  put(table, "};\nconst size_t ppc_gen_function_count = %zu;\n\nconst uint32_t ppc_gen_spin_loops[] = {\n",
+  put(table, "};\nconst size_t ppc_gen_function_count = %zu;\n\nconst PPCWaitLoop ppc_gen_wait_loops[] = {\n",
       an.functions.size());
-  for (uint32_t a : an.spin_loops) put(table, "  0x%08Xu,\n", a);
-  put(table, "};\nconst size_t ppc_gen_spin_loop_count = %zu;\n", an.spin_loops.size());
+  for (const auto& [head, idle] : an.wait_loops) put(table, "  {0x%08Xu, %d},\n", head, idle);
+  put(table, "};\nconst size_t ppc_gen_wait_loop_count = %zu;\n", an.wait_loops.size());
   put(table, "const PPCContextFunctions ppc_gen_contexts = {0x%08Xu, 0x%08Xu, 0x%08Xu, 0x%08Xu};\n", an.os.save_context,
       an.os.load_context, an.os.save_jump, an.os.load_jump);
   put(table, "const uint32_t ppc_gen_entry = 0x%08Xu;\n", dol.entry);

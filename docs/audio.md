@@ -27,6 +27,7 @@ d'un autre émulateur. Les points incertains sont marqués « à valider ».
 | `0007` | adresse | part du surround de la trame précédente (écrit par `000E`), le même à gauche et à droite |
 | `0011` | adresse | idem, en opposition de phase (−S à gauche, +S à droite) |
 | `0009` | adresse | ajoute au mix principal le tampon de `0006`, relu en RAM |
+| `0013` | 6 adresses | Pro Logic II (Harry Potter) : écrit le bus aux A, puis le surround du bus aux B ; relit quatre voies vers main G, main D, aux B G, aux B D |
 | `0012` | seuil, trames, table | compresseur (Astérix) : non fait |
 | `000E` | surround, sortie | sortie : G/D en 16 bits vers le tampon joué par le DMA audio |
 | `000F` | — | fin de liste |

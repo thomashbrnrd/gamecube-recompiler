@@ -85,6 +85,19 @@
      }
     }
    }
+  },
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.08,
+    "specific_lines": 9,
+    "total_lines": 10724,
+    "adaptations": [
+     "button icons"
+    ],
+    "interpreted_modules": 0,
+    "speed_profile": true
+   }
   }
  },
  "GM4P01": {
@@ -228,6 +241,17 @@
       "load": 1.5
      }
     }
+   }
+  },
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": true
    }
   }
  },
@@ -377,6 +401,19 @@
      }
     }
    }
+  },
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.01,
+    "specific_lines": 1,
+    "total_lines": 10724,
+    "adaptations": [
+     "module address"
+    ],
+    "interpreted_modules": 0,
+    "speed_profile": true
+   }
   }
  },
  "RSBE01": {
@@ -452,61 +489,176 @@
      }
     }
    }
+  },
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.02,
+    "specific_lines": 2,
+    "total_lines": 10724,
+    "adaptations": [
+     "button layout",
+     "module address"
+    ],
+    "interpreted_modules": 125,
+    "speed_profile": true
+   }
   }
  },
  "GOME01": {
   "name": "Mario Power Tennis",
   "console": "GameCube",
   "state": "In game",
-  "note": "A match can be played; one shadow is drawn wrong."
+  "note": "A match can be played; one shadow is drawn wrong.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": false
+   }
+  }
  },
  "GAGP70": {
   "name": "Asterix & Obelix XXL",
   "console": "GameCube",
   "state": "In game",
-  "note": "Reaches the first level."
+  "note": "Reaches the first level.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": false
+   }
+  }
  },
  "GUNP5D": {
   "name": "Gauntlet: Dark Legacy",
   "console": "GameCube",
   "state": "In game",
-  "note": "Reaches the first area."
+  "note": "Reaches the first area.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": false
+   }
+  }
  },
  "GALP01": {
   "name": "Super Smash Bros. Melee",
   "console": "GameCube",
   "state": "In game",
-  "note": "A Classic mode fight can be played."
+  "note": "A Classic mode fight can be played.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.01,
+    "specific_lines": 1,
+    "total_lines": 10724,
+    "adaptations": [
+     "button layout"
+    ],
+    "interpreted_modules": 0,
+    "speed_profile": false
+   }
+  }
  },
  "GP6P01": {
   "name": "Mario Party 6",
   "console": "GameCube",
   "state": "In game",
-  "note": "A party starts and reaches the board."
+  "note": "A party starts and reaches the board.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 131,
+    "speed_profile": false
+   }
+  }
  },
  "G4QE01": {
   "name": "Super Mario Strikers",
   "console": "GameCube",
   "state": "In game",
-  "note": "A match can be played; the field stays black for its first seconds."
+  "note": "A match can be played; the field stays black for its first seconds.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": false
+   }
+  }
  },
  "G4SP01": {
   "name": "Zelda: Four Swords Adventures",
   "console": "GameCube",
   "state": "Menus",
-  "note": "Up to the creation of a save."
+  "note": "Up to the creation of a save.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": false
+   }
+  }
  },
  "GH4P69": {
   "name": "Harry Potter and the Goblet of Fire",
   "console": "GameCube",
   "state": "Menus",
-  "note": "Main menu."
+  "note": "Main menu.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": false
+   }
+  }
  },
  "GZ2P01": {
   "name": "Zelda: Twilight Princess",
   "console": "GameCube",
   "state": "In game",
-  "note": "Save creation and the opening scenes."
+  "note": "Save creation and the opening scenes.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 623,
+    "speed_profile": false
+   }
+  }
  },
  "RFEP01": {
   "name": "Fire Emblem: Radiant Dawn",
@@ -581,18 +733,51 @@
      }
     }
    }
+  },
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": true
+   }
   }
  },
  "SMNE01": {
   "name": "New Super Mario Bros. Wii",
   "console": "Wii",
   "state": "Menus",
-  "note": "First screens; needs a Wii Remote, not emulated yet."
+  "note": "First screens; needs a Wii Remote, not emulated yet.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": false
+   }
+  }
  },
  "RMHP08": {
   "name": "Monster Hunter Tri",
   "console": "Wii",
   "state": "Menus",
-  "note": "Opening video and title screen."
+  "note": "Opening video and title screen.",
+  "generic": {
+   "date": "2026-12-25",
+   "values": {
+    "specific_percent": 0.0,
+    "specific_lines": 0,
+    "total_lines": 10724,
+    "adaptations": [],
+    "interpreted_modules": 0,
+    "speed_profile": false
+   }
+  }
  }
 }

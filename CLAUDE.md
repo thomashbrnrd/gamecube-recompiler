@@ -10,7 +10,7 @@ fait) ; installation par Homebrew, voire App Store ; un lanceur très simple, pi
 direct, ajout d'un disque, jaquettes, clair/sombre). Page de présentation : `docs/index.html` (GitHub Pages). Ensuite la **Wii,
 en commençant par Mario Kart Wii** : `docs/wii.md`. Autres jeux essayés : `docs/compatibilite.md` (`tools/try_game.py`), images
 comparées et notées face à Dolphin par `tools/compare_images.py <ID> --save`. Page « jeu par jeu » (`docs/games.html`) : ses chiffres viennent de
-`docs/games.json`, écrit par `--save` de cet outil et du banc ; l'état de chaque jeu s'y change à la main ; tableau triable ; jaquettes affichées par lien depuis GameTDB (demande de l'utilisateur, 2026-12-25), jamais copiées dans le dépôt.
+`docs/games.json`, écrit par `--save` de cet outil et du banc ; l'état de chaque jeu s'y change à la main ; « propre au jeu » vient de `tools/genericity.py --save` (à relancer après tout ajout propre à un jeu) ; tableau triable ; jaquettes affichées par lien depuis GameTDB (demande de l'utilisateur, 2026-12-25), jamais copiées dans le dépôt.
 Deux jeux de référence, chacun avec son benchmark à maintenir (`tests/routes/<ID>/bench.txt`,
 `tools/bench_dolphin.py <ID>`, résultats versionnés) : Fire Emblem: Path of Radiance (`GFEP01`), Mario Kart: Double
 Dash!! (`GM4P01`). Mario Power Tennis (`GOME01`), retiré du banc le 2026-12-24, joue un match depuis le 2026-12-25 : à remettre. Tant que Dolphin est devant, l'optimisation continue, sauf gros
@@ -401,18 +401,25 @@ build `build/cmake-rmc`, code généré dans `build/gen-rmc` avec `--module` (le
 pour Melee et Brawl sur manette PlayStation. Jeu en ligne, voies
 étudiées : `docs/wii.md`. Dépôts dont s'inspirer, et ce que leurs licences permettent : `docs/references.md`.
 
+## Fire Emblem: Radiant Dawn (RFEP01), commencé le 2026-12-25
+**Priorité de l'utilisateur jusqu'à ce qu'il tourne mieux que dans Dolphin.** Carte du prologue et combats 3D à la manette GameCube, 60 images/s ;
+trajet `RFEP01/fight`, sauvegarde de test et pièges : **`docs/RFEP01.md`** ; mesures : `docs/benchmarks/RFEP01.md`.
+
 ## Lanceur (commencé le 2026-12-25)
 `launcher/` : grille de jeux à la manette, natif quand un build est prêt, sinon le Dolphin de l'utilisateur. Suivi dans une discussion à part :
-**`docs/lanceur.md`**.
+**`docs/lanceur.md`** : ne pas y toucher ailleurs que dans cette discussion (demande de l'utilisateur).
 
 ## Reprendre le travail (mémo de continuité)
 Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de
 l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
+**`docs/histoire.md`** garde la progression pour une future vidéo (demande de l'utilisateur, 2026-12-25) : y ajouter chaque étape marquante, impasse ou
+erreur instructive, et ranger ses captures hors dépôt (dossier indiqué là).
 - Extraire le DOL : `python3 tools/extract_dol.py "<iso>" --out build` → `build/GFEP01.dol`.
 - Générer le C puis compiler le natif avec le rendu :
   `build/cmake/recomp/ppcrecomp emit build/GFEP01.dol build/gen`, puis
   `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DPPC_GEN_DIR=$PWD/build/gen -DAURORA_DIR=$HOME/dev/_ext/aurora`
   et `cmake --build build/cmake` (Aurora `f77492f`, cloné hors du dépôt).
+- Après un changement du recompilateur : `python3 tools/rebuild.py [ID …]` retraduit et reconstruit les jeux.
 - Jouer : `build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc "<iso>" --render` (DualSense : ✕ = A).
 - **Sessions de jeu enregistrées** : `python3 tools/play_session.py <ID>` ouvre le jeu pour l'utilisateur et garde tout ce qu'il
   faut pour rejouer sa partie à l'identique (`~/Library/Application Support/ppcrecomp/<ID>/sessions/<date>/`, hors dépôt), avec

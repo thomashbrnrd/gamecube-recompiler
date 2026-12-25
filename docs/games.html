@@ -14,7 +14,7 @@
   <h1 style="font-size:clamp(36px,6vw,60px);max-width:16ch;margin:34px 0 12px">Game by game</h1>
   <p class="lead">How far each game plays, how closely it matches, and how it compares with the Dolphin emulator.</p>
   <div class="table"><table class="games">
-    <thead><tr><th><button type="button" data-sort="name">Game</button></th><th><button type="button" data-sort="console">Console</button></th><th><button type="button" data-sort="state">State</button></th><th>Picture match</th><th>Instructions<br>per frame</th><th>Processor<br>use</th><th>Frame time,<br>99th percentile</th></tr></thead>
+    <thead><tr><th><button type="button" data-sort="name">Game</button></th><th><button type="button" data-sort="console">Console</button></th><th><button type="button" data-sort="state">State</button></th><th>Written for<br>this game</th><th>Picture match</th><th>Instructions<br>per frame</th><th>Processor<br>use</th><th>Frame time,<br>99th percentile</th></tr></thead>
     <tbody id="games"></tbody>
   </table></div>
   <p class="soft small">Large figures: Mako, coloured where it does better than Dolphin in the same scene. Lower is better, except for the picture match. A dash: not measured yet.</p>
@@ -23,6 +23,9 @@
     <h3>Picture match</h3>
     <p class="soft">The same screens, played the same way in Mako and in Dolphin. What is animated never falls at the same instant on both sides, so moving pixels are left out. The score is the share of the others that look the same: at most 16 apart, out of 255, on every colour, at the console's own resolution. The figure shown is the average of the screens compared; hold the pointer over it for each one. What differs is mostly thin outlines, about a pixel apart.</p>
     <p class="soft">The reference is Dolphin, not a real console, and the score covers only the still parts of those screens: neither animations, nor the rest of the game, nor its sound.</p>
+    <h3>Written for this game</h3>
+    <p class="soft"><span id="generic"></span> Button icons and layouts are comforts; the address of a game's second program only makes it faster. Any other disc goes through the same translation. That does not mean a new game works at once: several showed something missing, which was then added for every game.</p>
+    <p class="soft">Some games are also compiled with a recording of how they are played, for speed only. A script makes it.</p>
     <h3>Processor accuracy</h3>
     <p class="soft">The translation itself is the same for every game. It is checked against Dolphin's interpreter, instruction by instruction: 139 instructions, 3,552 cases, no unexplained difference.</p>
     <h3>Performance</h3>
@@ -65,6 +68,13 @@ function match(image) {
             el('b', {textContent: num(mean) + ' %'}), el('small', {textContent: `${screens.length} screens`}));
 }
 
+function specific(generic) {
+  if (!generic) return el('td', {className: 'soft', textContent: '–'});
+  const {adaptations, specific_percent} = generic.values;
+  if (!adaptations.length) return el('td', {className: 'soft', textContent: 'Nothing'});
+  return el('td', {}, el('span', {textContent: adaptations.join(', ').replace(/^./, c => c.toUpperCase())}), el('small', {textContent: `${specific_percent} % of code`}));
+}
+
 const STATES = ['Playable', 'In game', 'Menus', 'Does not start'];
 const compare = {
   name: (a, b) => a.name.localeCompare(b.name),
@@ -91,10 +101,13 @@ fetch('games.json').then(r => r.json()).then(data => {
       el('td', {}, el('div', {className: 'title'}, cover(id), el('div', {}, el('b', {textContent: g.name}), el('small', {textContent: g.note})))),
       el('td', {textContent: g.console}),
       el('td', {}, el('span', {className: 'state ' + g.state.toLowerCase().replace(' ', '-'), textContent: g.state})),
-      match(g.image), versus(speed, 'instructions_per_frame', ' M'), versus(speed, 'cpu_percent', ' %'), versus(speed, 'p99_ms', ' ms'))};
+      specific(g.generic), match(g.image), versus(speed, 'instructions_per_frame', ' M'), versus(speed, 'cpu_percent', ' %'), versus(speed, 'p99_ms', ' ms'))};
   });
+  const measured = Object.values(data).filter(g => g.generic), none = measured.filter(g => !g.generic.values.adaptations.length);
+  const most = Math.max(...measured.map(g => g.generic.values.specific_percent));
+  document.getElementById('generic').textContent = `${none.length} of the ${measured.length} games run with nothing written for them. For the others, it is never more than ${most} % of the code.`;
   sort('state');
-}).catch(() => games.append(el('tr', {}, el('td', {colSpan: 7, textContent: 'The measurements could not be loaded. Reload the page to try again.'}))));
+}).catch(() => games.append(el('tr', {}, el('td', {colSpan: 8, textContent: 'The measurements could not be loaded. Reload the page to try again.'}))));
 </script>
 </body>
 </html>

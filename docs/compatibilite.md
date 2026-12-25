@@ -23,6 +23,22 @@ relue image par image. « Jusqu'où » dit ce qui a été vu, pas ce qui est gar
 
 « Mesuré » : un niveau sonore normal a été enregistré (`--wav`), sans écoute humaine.
 
+## À quel point c'est générique (2026-12-25)
+
+`python3 tools/genericity.py [--save]` compte les lignes qui nomment un jeu dans le recompilateur et le moteur ; `--save` remplit la
+colonne « Written for this game » de la page. **12 jeux sur 16 tournent sans rien d'écrit pour eux**, jamais plus de 0,08 % du code sinon :
+
+| Jeu | Propre au jeu | Sans cela |
+|---|---|---|
+| Path of Radiance | icônes PlayStation (9 lignes) | icônes GameCube d'origine |
+| Melee et Brawl | place des boutons (1 ligne commune) | boutons placés comme dans les autres jeux |
+| Mario Kart Wii, Brawl | adresse du second programme (`tools/games.py`) | il passe dans l'interpréteur, plus lent |
+
+- **Profil de vitesse** (PGO, `tools/record_profile.py`) : Path of Radiance, Double Dash, Mario Kart Wii, Brawl, Radiant Dawn. Facultatif.
+- **Modules restés dans l'interpréteur** : Twilight Princess 623, Mario Party 6 131, Brawl 125 : lents, première limite du générique.
+- « Rien d'écrit pour lui » ne veut pas dire « marche du premier coup » : voir la liste suivante, ajoutée au fil des jeux.
+- La part de code traduit n'est pas retenue comme indicateur : Mario Power Tennis aurait 27 %, à cause de données rangées dans son code.
+
 ## Ce que ces jeux ont demandé (corrections générales)
 
 - **Boucles d'attente qui travaillent** (Harry Potter) : `while (variable) travail();`, où seule une interruption change la

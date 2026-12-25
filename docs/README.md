@@ -2,7 +2,7 @@
 
 Play your GameCube and Wii games on your Mac, the way you remember them: plug it into the TV, pick up a controller, choose a game.
 
-**[Download the beta](https://github.com/thomashbrnrd/gamecube-recompiler/releases/tag/mako-0.1-beta)**
+**[Download the beta](https://github.com/thomashbrnrd/gamecube-recompiler/releases)**
 
 *A personal experiment, for Apple silicon Macs with macOS 15 or later. This first beta runs every game with Dolphin, which you install too.*
 

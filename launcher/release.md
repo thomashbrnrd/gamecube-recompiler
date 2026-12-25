@@ -1,4 +1,4 @@
-# Mako 0.1 beta
+# Mako for macOS, beta
 
 Your GameCube and Wii games on your Mac, with a console menu and a controller. A first beta: expect rough edges.
 

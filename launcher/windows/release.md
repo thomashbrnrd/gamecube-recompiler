@@ -1,4 +1,4 @@
-# Mako 0.1 beta for Windows
+# Mako for Windows, beta
 
 Your GameCube and Wii games on your PC, with a console menu and a controller. A first try on Windows: expect rough edges, and tell us about them.
 

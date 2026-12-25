@@ -1,0 +1,115 @@
+# Mako for macOS and Windows: built at each push that touches it, and tried on Windows with a real Dolphin.
+# Run by hand with "publish", it also publishes the next version, found from the conventional commits (launcher/cliff.toml).
+name: Mako
+on:
+  push:
+    branches: [main, mako-windows]
+    paths: &files
+      - .github/workflows/mako.yml
+      - launcher/**
+      - ppc/ppc_state.h
+      - recomp/src/disc.*
+      - runtime/banner.*
+      - runtime/dvd.hpp
+      - runtime/exi.*
+  pull_request:
+    paths: *files
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the next version
+        type: boolean
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: next
+        run: |
+          cliff() { npx --yes git-cliff@2 --config launcher/cliff.toml --include-path 'launcher/**' "$@"; }
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+          next=$(cliff --bumped-version)
+          if [ "${{ inputs.publish }}" = true ]; then
+            [ "$next" != "$last" ] || { echo "::error::Nothing to publish since $last"; exit 1; }
+            echo "version=${next#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${next#v}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+          cliff --unreleased --tag "$next" | tee notes.md
+          printf '\n## Install\n\nmacOS: [guide](https://github.com/%s/blob/main/launcher/release.md). Windows: [guide](https://github.com/%s/blob/main/launcher/windows/release.md).\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" >> notes.md
+      - uses: actions/upload-artifact@v5
+        with:
+          name: notes
+          path: notes.md
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, triplet: arm64-osx, cache: ~/.cache/vcpkg/archives }
+          - { os: windows-2025, triplet: x64-windows-static, cache: ~/AppData/Local/vcpkg/archives }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      MAKO_VERSION: ${{ needs.version.outputs.version }}
+      VCPKG_DEFAULT_TRIPLET: ${{ matrix.triplet }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ matrix.cache }}
+          key: vcpkg-${{ matrix.triplet }}-${{ hashFiles('launcher/vcpkg.json', 'launcher/triplets/*') }}
+      - run: |
+          [ -n "$VCPKG_INSTALLATION_ROOT" ] || { git clone -q --depth 1 https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"; "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics; }
+          echo "VCPKG_ROOT=${VCPKG_INSTALLATION_ROOT:-$RUNNER_TEMP/vcpkg}" >> "$GITHUB_ENV"
+          command -v ninja || brew install ninja
+      - run: launcher/release.sh
+      - uses: actions/cache/save@v4 # even after a failure: the libraries take the longest
+        if: always()
+        with:
+          path: ${{ matrix.cache }}
+          key: vcpkg-${{ matrix.triplet }}-${{ hashFiles('launcher/vcpkg.json', 'launcher/triplets/*') }}
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Mako-${{ matrix.triplet }}
+          path: build/launcher/Mako-*.*
+      - name: Try
+        if: runner.os == 'Windows'
+        timeout-minutes: 8
+        run: |
+          curl -sfL https://dl.dolphin-emu.org/releases/2609/dolphin-2609-x64.7z -o dolphin.7z
+          7z x -y -odolphin dolphin.7z > /dev/null
+          node launcher/windows/try.mjs "$(cygpath -w "$PWD/build/launcher/Mako")" "$(cygpath -w "$PWD/dolphin/Dolphin-x64")" "$(cygpath -w "$PWD/pictures")"
+      - uses: actions/upload-artifact@v5
+        if: always() && runner.os == 'Windows'
+        with:
+          name: pictures
+          path: pictures
+
+  publish:
+    if: inputs.publish
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          merge-multiple: true
+      - run: gh release create "v$VERSION" Mako-*.dmg Mako-*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Mako $VERSION beta" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}

@@ -1,3 +1,8 @@
 {
-  "dependencies": ["curl", "sdl3", "webview2-sdk", "zstd"]
+  "dependencies": [
+    { "name": "curl", "platform": "windows" },
+    { "name": "sdl3", "default-features": false },
+    { "name": "webview2-sdk", "platform": "windows" },
+    "zstd"
+  ]
 }

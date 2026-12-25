@@ -16,7 +16,10 @@ function check(what, ok, details = '') {
 async function until(what, seconds, test) {
   for (let i = 0; i < seconds * 4; i++) {
     const value = await test();
-    if (value) return check(what, true, `(${i / 4} s)`), value;
+    if (value) {
+      check(what, true, `(${i / 4} s)`);
+      return value;
+    }
     await wait(250);
   }
   check(what, false);
@@ -38,13 +41,14 @@ function makeDisc(file) {
   disc.writeUInt32BE(0x81200000, 0x2450); // the loader: its start, then its size
   disc.writeUInt32BE(0x100, 0x2454);
   const code = {
-    0x00: [0x3cc08120, 0x60c70040, 0x90e30000, 0x60c70044, 0x90e40000, 0x60c7004c, 0x90e50000, 0x4e800020], // gives its three functions
-    0x40: [0x4e800020], // begin
-    0x44: [0x38600000, 0x4e800020], // nothing to load
-    0x4c: [0x3c608120, 0x60630060, 0x4e800020], // where the program starts
-    0x60: [0x48000000], // the program: wait forever
+    0: [0x3cc08120, 0x60c70040, 0x90e30000, 0x60c70044, 0x90e40000, 0x60c7004c, 0x90e50000, 0x4e800020], // gives its three functions
+    64: [0x4e800020], // begin
+    68: [0x38600000, 0x4e800020], // nothing to load
+    76: [0x3c608120, 0x60630060, 0x4e800020], // where the program starts
+    96: [0x48000000], // the program: wait forever
   };
-  for (const [at, words] of Object.entries(code)) for (const [i, word] of words.entries()) disc.writeUInt32BE(word, 0x2460 + Number(at) + 4 * i);
+  for (const [at, words] of Object.entries(code))
+    for (const [i, word] of words.entries()) disc.writeUInt32BE(word, 0x2460 + Number(at) + 4 * i);
   writeFileSync(file, disc);
 }
 
@@ -55,16 +59,21 @@ makeDisc(join(games, 'Disque d’essai é.iso'));
 mkdirSync(join(APPDATA, 'Mako'), { recursive: true });
 writeFileSync(join(APPDATA, 'Mako', 'settings.txt'), `folder ${games}\n`);
 
-const app = spawn(join(mako, 'Mako.exe'), {
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--autoplay-policy=no-user-gesture-required --remote-debugging-port=9222' },
-});
+// The page is driven through its debugging port. An administrator's app takes this setting only from here.
+powershell(`$key = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
+  [void](New-Item $key -Force); Set-ItemProperty $key 'Mako.exe' '--remote-debugging-port=9222 --remote-allow-origins=*'`);
+const app = spawn(join(mako, 'Mako.exe'));
 app.on('exit', code => console.log('Mako left with', code));
 const target = await until('the page opens', 40, async () => {
-  const list = await fetch('http://127.0.0.1:9222/json').then(r => r.json(), () => []);
+  const list = await fetch('http://127.0.0.1:9222/json').then(
+    r => r.json(),
+    () => [],
+  );
   return list.find(t => t.url.startsWith('https://mako.localhost'));
 });
 if (!target) {
   picture('0-no-page');
+  console.log(powershell(`Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | % CommandLine`).slice(0, 3000));
   process.exit(1);
 }
 const socket = new WebSocket(target.webSocketDebuggerUrl);
@@ -83,14 +92,20 @@ const page = code =>
   });
 const press = key => page(`dispatchEvent(new KeyboardEvent('keydown', { key: '${key}' }))`);
 
-await until('the disc is found, accents included', 15, async () => (await page(`document.querySelector('.tile[data-id]')?.dataset.id`)) === 'GMKE01');
+await until(
+  'the disc is found, accents included',
+  15,
+  async () => (await page(`document.querySelector('.tile[data-id]')?.dataset.id`)) === 'GMKE01',
+);
 check('the page has the focus', await page('document.hasFocus()'));
 picture('1-menu');
 await press('Enter');
 await wait(800);
 picture('2-game');
 await press('Enter');
-await until('without Dolphin, the player is told', 60, async () => (await page(`document.querySelector('#problem').innerText`))?.includes('needs Dolphin'));
+await until('without Dolphin, the player is told', 60, async () =>
+  (await page(`document.querySelector('#problem').innerText`))?.includes('needs Dolphin'),
+);
 picture('3-needs-dolphin');
 await press('Escape');
 
@@ -118,7 +133,9 @@ for (const root of [join(APPDATA, 'Dolphin Emulator'), join(USERPROFILE, 'Docume
 
 await press('Escape');
 await wait(600);
-await page(`document.querySelector('#settings-button').click(); document.activeElement.closest('#settings') && [...document.querySelectorAll('.setting')][5].click()`);
+await page(
+  `document.querySelector('#settings-button').click(); document.activeElement.closest('#settings') && [...document.querySelectorAll('.setting')][5].click()`,
+);
 await wait(1500);
 picture('6-window');
 check('full screen is off', readFileSync(join(APPDATA, 'Mako', 'settings.txt'), 'utf8').includes('fullscreen Off'));

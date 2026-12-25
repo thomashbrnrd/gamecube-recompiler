@@ -1,13 +1,14 @@
-# The launcher, on every system. macOS: build.sh, which makes the app. Windows: .github/workflows/windows.yml, with vcpkg.json.
+# The launcher, on every system. macOS: build.sh, which makes the app. Windows: release.sh, in Git Bash with VCPKG_ROOT.
 cmake_minimum_required(VERSION 3.24)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0)
-project(Mako VERSION 0.1 LANGUAGES CXX)
+project(Mako LANGUAGES CXX)
+set(MAKO_VERSION 0.0.0-dev CACHE STRING "Shown in the settings")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
 
 add_executable(Mako WIN32 main.cpp players.cpp saves.cpp disc.cpp ../recomp/src/disc.cpp ../runtime/banner.cpp ../runtime/exi.cpp)
 target_include_directories(Mako PRIVATE . ../recomp/src ../runtime ../ppc)
-target_compile_definitions(Mako PRIVATE MAKO_VERSION="${PROJECT_VERSION} beta")
+target_compile_definitions(Mako PRIVATE MAKO_VERSION="${MAKO_VERSION} beta")
 
 find_package(SDL3 CONFIG REQUIRED)
 find_package(zstd CONFIG REQUIRED)

@@ -62,9 +62,9 @@ def main():
             if not args.no_sample:
                 subprocess.run(["sample", str(side.proc.pid), str(args.seconds), "1", "-file", str(tree)],
                                capture_output=True)
-            frames = side.fps(before["t"], after["t"]) * (after["t"] - before["t"])
         finally:
             side.stop()
+        frames = len(side.frame_times(before["t"], after["t"]))
         print(f"{(after['instructions'] - before['instructions']) / frames / 1e6:.1f} M instructions/frame, "
               f"{(after['cycles'] - before['cycles']) / frames / 1e6:.1f} M cycles/frame, "
               f"{1000 * (after['cpu'] - before['cpu']) / frames:.2f} ms CPU/frame")

@@ -55,6 +55,7 @@ class Hardware {
   }
   Ios* ios() { return ios_.get(); }
   Dvd& dvd() { return dvd_; }
+  uint64_t field_count() const { return field_count_; }  // video fields since the start
   Si& si() { return si_; }
   Exi& exi() { return exi_; }
   void set_decrementer(uint32_t value);

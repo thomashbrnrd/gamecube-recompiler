@@ -9,6 +9,8 @@ Contrôles du 2026-12-25 :
 - **régularité** à quatre joueurs, vitesse normale : 33,3 ms par image (le jeu passe à 30 images/s), p99 34,5 ms, pire image 40 ms ;
 - **interpréteur** : quelques milliers d'instructions par image au plus, contre des dizaines de millions en natif ;
 - **reproductible** : les mêmes appuis (`--input`) à deux vitesses donnent 117 s de son identiques à l'octet près, course comprise ;
+- **joué par l'utilisateur** à la DualSense, 16 minutes à la résolution 4,5× : « pas un seul souci » ; p50 16,7 ms, p99 17,6 ms
+  (quelques pauses de 0,5 à 2,6 s dans les menus, absentes à la relecture : fenêtre manipulée, d'après lui) ;
 - **durée** : plus d'une heure dans une même course sans dérive ni blocage.
 
 ## Construire et jouer

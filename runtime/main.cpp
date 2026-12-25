@@ -1,5 +1,6 @@
 // Boots a DOL either in the reference interpreter or as recompiled code (ppcrun_native).
 // Both log hardware accesses and a state digest in the same format, so their outputs can be diffed.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +19,7 @@
 #include "ppc_sem.h"
 #include "control.hpp"
 #include "runtime.hpp"
+#include "tape.hpp"
 #ifdef PPC_RENDER
 #include "banner.hpp"
 #include "render.hpp"
@@ -356,6 +358,7 @@ int usage() {
                "usage: ppcrun [file.dol] --disc <image.iso> [--interp] [--max-mmio N] [--max-instr N] [--dump-at N]\n"
                "              [--input FIELD:BUTTONS[:FIELDS],...]   scripted presses on port 0 (SDK button bits)\n"
                "              [--wav FILE]   record the audio output (16-bit stereo) instead of playing it\n"
+               "              [--record FILE | --replay FILE]   the controllers, field by field (runtime/tape.hpp)\n"
                "              [--dump-ram FILE]   write MEM1 when the run stops (tools/os_threads.py lists its threads)\n"
                "              [--memcard FILE]   memory card in slot A (created blank if missing; with --render the\n"
                "                                 default is ~/Library/Application Support/ppcrecomp/<game id>/)\n"
@@ -365,7 +368,7 @@ int usage() {
                "                             ~/Library/Application Support/ppcrecomp/nand)\n"
                "              [--control PIPE]   commands while running: press a+start [fields], stick X Y [fields],\n"
                "                                 wait fields, speed N (see runtime/control.hpp)\n"
-               "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen] [--stretch] [--mute] [--glyphs auto|playstation|original]]\n"
+               "              [--render [--speed N] [--scale N] [--window WxH] [--fullscreen] [--stretch] [--mute] [--frame-times FILE] [--glyphs auto|playstation|original]]\n"
                "                                 play in a window: N times faster; N times the original resolution (0 =\n"
                "                                 window pixels). Settings chosen in the menu bar are kept in\n"
                "                                 ~/Library/Application Support/ppcrecomp/settings.ini\n");
@@ -413,6 +416,7 @@ int main(int argc, char** argv) {
   std::vector<Press> script;
   const char* wav_path = nullptr;
   const char* control_path = nullptr;
+  static Tape tape;
   [[maybe_unused]] const char* icon_path = nullptr;
   const char* memcard_path = nullptr;
   const char* nand_path = nullptr;
@@ -434,6 +438,7 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--scale") && i + 1 < argc) render.settings.scale = std::strtof(argv[++i], nullptr);
     else if (!std::strcmp(argv[i], "--window") && i + 1 < argc &&
              std::sscanf(argv[++i], "%ux%u", &render.width, &render.height) == 2) {}
+    else if (!std::strcmp(argv[i], "--frame-times") && i + 1 < argc) render.frame_times = argv[++i];
     else if (!std::strcmp(argv[i], "--fullscreen")) render.settings.fullscreen = true;
     else if (!std::strcmp(argv[i], "--stretch")) render.settings.keep_aspect = false;
     else if (!std::strcmp(argv[i], "--mute")) mute_playback();
@@ -450,6 +455,11 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--input") && i + 1 < argc) script = parse_input(argv[++i]);
     else if (!std::strcmp(argv[i], "--wav") && i + 1 < argc) wav_path = argv[++i];
     else if (!std::strcmp(argv[i], "--control") && i + 1 < argc) control_path = argv[++i];
+    else if ((!std::strcmp(argv[i], "--record") || !std::strcmp(argv[i], "--replay")) && i + 1 < argc) {
+      const bool ok = !std::strcmp(argv[i], "--record") ? tape.record(argv[i + 1]) : tape.replay(argv[i + 1]);
+      if (!ok) return fail(false, std::string("cannot use the recording ") + argv[i + 1]);
+      ++i;
+    }
     else if (!std::strcmp(argv[i], "--memcard") && i + 1 < argc) memcard_path = argv[++i];
     else if (!std::strcmp(argv[i], "--module") && i + 1 < argc) modules.push_back(argv[++i]);
     else if (!std::strcmp(argv[i], "--nand") && i + 1 < argc) nand_path = argv[++i];
@@ -618,17 +628,19 @@ int main(int argc, char** argv) {
 #endif
   }
 #endif
-  if (!sources.empty()) {
-    g_run.hw->si().set_source([sources](uint32_t port, PadInput& pad) {
-      for (const auto& source : sources) source(port, pad);
-    });
-  }
-  if (!presences.empty()) {
-    g_run.hw->si().set_presence([presences](uint32_t port) {
-      for (const auto& present : presences)
-        if (present(port)) return true;
-      return false;
-    });
+  const Si::Source source = [sources](uint32_t port, PadInput& pad) {
+    for (const auto& read : sources) read(port, pad);
+  };
+  const auto presence = [presences](uint32_t port) {
+    return std::any_of(presences.begin(), presences.end(), [port](const auto& present) { return present(port); });
+  };
+  if (tape) {
+    auto update = [source, presence] { tape.update(g_run.hw->field_count(), source, presence); };
+    g_run.hw->si().set_source([update](uint32_t port, PadInput& pad) { update(), pad = tape.pad(port); });
+    g_run.hw->si().set_presence([update](uint32_t port) { return update(), tape.present(port); });
+  } else {
+    g_run.hw->si().set_source(source);
+    g_run.hw->si().set_presence(presence);
   }
 
   static const PPCHost host = {.mmio_read = host_mmio_read,

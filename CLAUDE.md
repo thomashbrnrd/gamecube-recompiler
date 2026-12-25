@@ -331,6 +331,8 @@ l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est 
   change de cœurs et de fréquence (Dolphin en course : 30,9 à 39,5 % pour 43 M d'instructions par image). **Indicateur
   principal : les instructions par image** (décidé avec l'utilisateur le 2026-12-24 ; 1 % d'écart entre passages, contre
   4 à 8 % pour le temps CPU et 13 à 27 % pour l'énergie). Contre-épreuve : les cycles par image, sur plusieurs passages.
+- Le banc donne aussi la **régularité** (durée d'image p50, p99, pire), depuis le même journal des deux côtés (`--frame-times`,
+  `LogRenderTimeToFile` chez Dolphin).
 - Profil d'une scène (~45 s) : `python3 tools/profile_scene.py <ID> <mesure> --card CARTE`. Les instructions par image
   se reproduisent bien ; les millisecondes, non.
 - `--mute` : aucun son sorti ; les lancements automatiques l'utilisent. Cartes prêtes :
@@ -402,6 +404,12 @@ l'utilisateur, 2026-12-09), car la conversation peut être supprimée.
   `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DPPC_GEN_DIR=$PWD/build/gen -DAURORA_DIR=$HOME/dev/_ext/aurora`
   et `cmake --build build/cmake` (Aurora `f77492f`, cloné hors du dépôt).
 - Jouer : `build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc "<iso>" --render` (DualSense : ✕ = A).
+- **Sessions de jeu enregistrées** : `python3 tools/play_session.py <ID>` ouvre le jeu pour l'utilisateur et garde tout ce qu'il
+  faut pour rejouer sa partie à l'identique (`~/Library/Application Support/ppcrecomp/<ID>/sessions/<date>/`, hors dépôt), avec
+  la durée de chaque image. Relecture : `python3 tools/drive.py <session>/route.txt`, ou `ppcrun_native … --replay tape.txt`. Même
+  sauvegarde, mêmes appuis, même build = même partie, hasard compris (161 s de son identiques à l'octet près). Un
+  changement de l'horloge émulée ou du code généré peut la faire diverger. Façon de travailler voulue par l'utilisateur
+  (2026-12-25) : lui faire essayer chaque jeu une dizaine de minutes, puis itérer.
 - **Trajets scriptés (à préférer)** : `python3 tools/drive.py tests/routes/<ID>/<trajet>.txt [--out DIR] [--keep]`
   joue un trajet versionné (commandes du tube + `game`, `card`, `capture NOM`) et capture la fenêtre au bon moment
   (commande `mark` du tube, attendue dans le journal). Trajets : `GM4P01/title-menu`, `GM4P01/race-2p`,

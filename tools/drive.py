@@ -6,9 +6,11 @@ Usage: tools/drive.py tests/routes/GM4P01/race-2p.txt [--out DIR] [--keep]
 A route is a list of control pipe commands (runtime/control.hpp: press, stick, wait, p2 ..., speed), plus:
   game GAMEID          which game (first line)
   card PATH            memory card, or folder of Wii storage, to start from (copied first; default: a new one)
+  replay FILE          controllers recorded by tools/play_session.py, next to the route
+  replay-end           wait until the recording is over
   autorace             drive to the finish of the race about to start (tools/autorace.py)
   capture NAME         when the game gets there, save the window as DIR/NAME.png
-The game's messages go to DIR/log.txt.
+The game's messages go to DIR/log.txt, the milliseconds between its frames to DIR/frame-times.txt.
 Lines starting with # are comments. The game runs 4 times faster unless the route says otherwise; --keep leaves
 the window open at the end (to play on). Needs the Screen Recording permission (tools/capture_window.sh).
 """
@@ -45,6 +47,8 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     keep_display_on()
 
+    replay = [w for l in lines if l.startswith("replay ") for w in ("--replay", args.route.parent / l[7:].strip())]
+
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         card = tmp / "card.raw"
@@ -56,12 +60,13 @@ def main():
         os.mkfifo(pipe)
         game_proc = subprocess.Popen(
             [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--speed", "4", "--control", pipe,
-             "--memcard", card, "--nand", args.nand or tmp / "nand",
+             "--frame-times", args.out / "frame-times.txt",
+             "--memcard", card, "--nand", args.nand or tmp / "nand", *replay,
              *(["--wav", args.out / "sound.wav"] if args.wav else [])], stdout=subprocess.DEVNULL, stderr=open(log, "w"))
         try:
             with open(os.open(pipe, os.O_RDWR), "w") as control:  # not blocked by a game that never reads it
                 for l in lines:
-                    if l.startswith(("game ", "card ")):
+                    if l.startswith(("game ", "card ", "replay ")):
                         continue
                     if l.startswith("capture "):
                         name = l.split(maxsplit=1)[1]
@@ -72,6 +77,8 @@ def main():
                         out = args.out / f"{name}.png"
                         subprocess.run([ROOT / "tools" / "capture_window.sh", out], check=True)
                         print(out)
+                    elif l == "replay-end":
+                        wait_for(log, "replay: end", game_proc)
                     elif l == "autorace":
                         control.write("mark autorace\n")
                         control.flush()

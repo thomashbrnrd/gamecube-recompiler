@@ -7,7 +7,8 @@ Usage: tools/bench_dolphin.py GM4P01 --card CARD [--repeat N] [--sides ours,dolp
 One launch plays the scenario tests/routes/<ID>/bench.txt, the same commands on both sides: those of the control
 pipe (see tools/drive.py; waits in 1/60 s), plus "measure NAME SECONDS", "unlimited" (no speed limit from there) and
 "capture NAME". Launches alternate between the sides. Each measure reports, for the game's process only, from the
-kernel's counters: CPU time, CPU energy, instructions (proc_pid_rusage), GPU time (IOKit), and the frames shown.
+kernel's counters: CPU time, CPU energy, instructions (proc_pid_rusage), GPU time (IOKit), and the frames shown, with how
+regular they are (median, 99th percentile and longest time between two frames).
 
 Both render 3x the original resolution in a 1280x960 window, Metal, sound mixed but muted, a copy of the same card
 (it must already hold the game's save). "dolphin" has PrecisionFrameTiming off (no busy-waiting between frames, its
@@ -100,13 +101,23 @@ class Side:
 
     def per_frame(self, window):  # once the game has stopped: Dolphin's frame log is complete only then
         d, wall = window.pop("delta"), window["seconds"]
-        fps = self.fps(window["start"], window["end"])
-        frames = fps * wall
-        window.update({"fps": fps, "cpu_percent": 100 * d["cpu"] / wall, "p_core_share": d["pcpu"] / d["cpu"],
+        times = self.frame_times(window["start"], window["end"])
+        frames = len(times)
+        window.update({"fps": frames / wall, "p50_ms": times[frames // 2], "p99_ms": times[frames * 99 // 100],
+                       "worst_ms": times[-1], "cpu_percent": 100 * d["cpu"] / wall, "p_core_share": d["pcpu"] / d["cpu"],
                        "cpu_watts": d["energy"] / wall, "instructions_per_frame": d["instructions"] / frames,
                        "cycles_per_frame": d["cycles"] / frames,
                        "cpu_ms_per_frame": 1000 * d["cpu"] / frames, "cpu_mj_per_frame": 1000 * d["energy"] / frames,
                        "gpu_ms_per_frame": 1000 * d["gpu"] / frames, "gpu_percent": 100 * d["gpu"] / wall})
+
+    def frame_times(self, start, end):
+        """The window's frame durations in ms, sorted. Both sides log them the same way; dated back from the stop."""
+        at, inside = self.stopped, []
+        for ms in reversed([float(t) for t in self.frame_log().read_text().split()]):
+            if start <= at < end:
+                inside.append(ms)
+            at -= ms / 1000
+        return sorted(inside)
 
     def capture(self, name, out):
         subprocess.run([ROOT / "tools" / "capture_window.sh", f"{out}-{name}.png", str(self.proc.pid)])
@@ -161,9 +172,9 @@ class Ours(Side):
         pipe = work / "ours.pipe"
         pipe.unlink(missing_ok=True)
         os.mkfifo(pipe)
-        self.marks, self.frames, self.next_mark = set(), [], 0
+        self.marks, self.next_mark, self.log = set(), 0, work / "ours.times"
         self.proc = subprocess.Popen(
-            [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--scale", "3", "--window",
+            [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--frame-times", self.log, "--scale", "3", "--window",
              "{}x{}".format(*window_size(game)), "--control", pipe, "--nand" if is_wii(game) else "--memcard", storage], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             text=True)
         threading.Thread(target=self.read_log, daemon=True).start()
@@ -174,7 +185,6 @@ class Ours(Side):
         for line in self.proc.stderr:
             if line.startswith("frame "):
                 self.last_frame = line.strip()
-                self.frames.append((time.monotonic(), int(line[6:line.index(":")])))
             elif line.startswith("control: mark "):
                 self.marks.add(line.split()[-1])
 
@@ -192,9 +202,8 @@ class Ours(Side):
     def unlimited(self):
         self.control.write("speed 60\n")
 
-    def fps(self, start, end):
-        inside = [f for f in self.frames if start <= f[0] <= end]
-        return (inside[-1][1] - inside[0][1]) / (inside[-1][0] - inside[0][0])
+    def frame_log(self):
+        return self.log
 
 
 def sram_60hz():
@@ -271,20 +280,16 @@ class Dolphin(Side):
     def unlimited(self):
         self.pipe.write("PRESS Z\n")  # held: the hotkey lifts the limit while it is down
 
-    def fps(self, start, end):  # frame durations in ms, dated back from the stop
-        log = next((self.user / "Logs").glob("render_time*"))
-        at, inside = self.stopped, 0
-        for ms in reversed([float(t) for t in log.read_text().split()]):
-            inside += start <= at < end
-            at -= ms / 1000
-        return inside / (end - start)
+    def frame_log(self):
+        return next((self.user / "Logs").glob("render_time*"))
 
 
 SIDES = {"ours": (Ours, None), "dolphin": (Dolphin, False), "dolphin-default": (Dolphin, True)}
 
 
 COLUMNS = (("instructions_per_frame", "instructions (M/image)", 1e-6), ("cycles_per_frame", "cycles (M/image)", 1e-6),
-           ("fps", "images/s", 1), ("cpu_percent", "CPU (% d'un cœur)", 1), ("cpu_ms_per_frame", "CPU (ms/image)", 1),
+           ("fps", "images/s", 1), ("p50_ms", "durée d'image p50 (ms)", 1), ("p99_ms", "p99 (ms)", 1),
+           ("worst_ms", "pire (ms)", 1), ("cpu_percent", "CPU (% d'un cœur)", 1), ("cpu_ms_per_frame", "CPU (ms/image)", 1),
            ("cpu_mj_per_frame", "énergie CPU (mJ/image)", 1),
            ("gpu_ms_per_frame", "GPU (ms/image)", 1),
            ("memory_mb", "mémoire (Mo)", 1), ("load", "charge machine", 1))

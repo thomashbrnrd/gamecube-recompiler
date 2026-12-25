@@ -7,6 +7,7 @@
 struct PadInput {
   uint16_t buttons = 0;
   uint8_t stick_x = 0x80, stick_y = 0x80, c_x = 0x80, c_y = 0x80, l = 0, r = 0;
+  bool operator==(const PadInput&) const = default;
 };
 
 // Serial interface (SI, 0xCC006400), after YAGCD: controller ports, command transfers and polling.

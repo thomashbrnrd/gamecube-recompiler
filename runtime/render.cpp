@@ -4,6 +4,7 @@
 // copy destinations, pointing into the emulated RAM. A copy to the display ends the frame.
 #include "render.hpp"
 
+#include <chrono>
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <aurora/gfx.h>
@@ -41,7 +42,9 @@ void log_callback(AuroraLogLevel level, const char* module, const char* message,
 class AuroraSink final : public GxSink {
  public:
   Glyphs& glyphs() { return glyphs_; }
-  explicit AuroraSink(uint8_t* ram) : ram_(ram), glyphs_(std::string(reinterpret_cast<const char*>(ram), 6)) {}
+  AuroraSink(uint8_t* ram, const char* frame_times) : ram_(ram), glyphs_(std::string(reinterpret_cast<const char*>(ram), 6)) {
+    if (frame_times && (frame_times_ = std::fopen(frame_times, "w"))) std::setvbuf(frame_times_, nullptr, _IOLBF, 0);
+  }
 
   void command(const uint8_t* p, size_t size) override {
     const uint8_t op = p[0];
@@ -461,6 +464,11 @@ class AuroraSink final : public GxSink {
     frame_draws_ = 0;
     pushed_ = 0;
     aurora_end_frame();
+    if (frame_times_) {
+      const auto now = std::chrono::steady_clock::now();
+      std::fprintf(frame_times_, "%.3f\n", std::chrono::duration<double, std::milli>(now - last_frame_).count());
+      last_frame_ = now;
+    }
     glyphs_.update();
     if (++frames_ % 60 == 0) {
       const AuroraStats* stats = aurora_get_stats();
@@ -509,6 +517,8 @@ class AuroraSink final : public GxSink {
   uint32_t stale_ = ~0u;                // arrays to declare again even at the same base
   bool split_reported_ = false;
   const bool trace_ = std::getenv("PPC_TRACE_TEX") != nullptr;
+  std::FILE* frame_times_ = nullptr;
+  std::chrono::steady_clock::time_point last_frame_ = std::chrono::steady_clock::now();
   uint32_t frames_ = 0, draws_ = 0, textures_ = 0, copies_ = 0;
 };
 
@@ -559,7 +569,7 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& option
   set_keep_aspect(options.settings.keep_aspect);
   PADInit();
   aurora_begin_frame();
-  auto sink = std::make_unique<AuroraSink>(ram);
+  auto sink = std::make_unique<AuroraSink>(ram, options.frame_times);
   g_sink = sink.get();
   set_glyph_mode(options.settings.glyphs);
   return sink;

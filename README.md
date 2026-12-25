@@ -16,7 +16,7 @@ traduction du code se fait sur sa machine.
 | Fire Emblem: Path of Radiance | GameCube | **jouable** : prologue, combats, sauvegardes |
 | Mario Kart: Double Dash!! | GameCube | **jouable** : course complète, deux joueurs |
 | Mario Kart Wii | Wii | **jouable** à la manette GameCube : Grand Prix complet, bataille, course à deux ou quatre |
-| Super Smash Bros. Brawl | Wii | en jeu : un combat contre l'ordinateur, à la manette GameCube |
+| Super Smash Bros. Brawl | Wii | jouable à la manette GameCube : menus et combats |
 | Mario Power Tennis | GameCube | un match se joue ; une ombre à corriger |
 | Astérix & Obélix XXL | GameCube | en jeu : premier niveau |
 | Gauntlet: Dark Legacy | GameCube | en jeu : première zone |

@@ -268,10 +268,13 @@ class FunctionEmitter {
         return true;
       case Op::tw:
       case Op::twi:
-      case Op::invalid:
         sync();
         put(out_, "  g->pc = 0x%08Xu;\n  ppc_op_%s(g, 0x%08Xu);\n", a, op_name(op), w);
         return true;
+      case Op::invalid:  // the interpreter reads what RAM holds there: a module may have been linked
+        sync();
+        put(out_, "  ppc_call(g, 0x%08Xu, lr0);\n  return;\n", a);
+        return false;
       default:
         if (st.sync) sync();
         put(out_, "  ppc_op_%s%s(%s, 0x%08Xu);\n", op_name(op), known_single(op, w) ? "_sc" : "", st.sync ? "g" : "s", w);

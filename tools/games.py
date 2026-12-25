@@ -37,6 +37,7 @@ GAMES = {
     "RSBE01": {  # Super Smash Bros. Brawl
         "iso": Path.home() / "roms" / "wii" / "Super Smash Bros. Brawl (USA) (Rev 2).nkit.iso",
         "build": ROOT / "build" / "games" / "RSBE01" / "cmake",
+        "modules": ["module/sora_melee.rel@8070A940,80B84DC0"],  # always loaded there, unlike stages and characters
     },
 }
 

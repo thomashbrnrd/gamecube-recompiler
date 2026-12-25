@@ -404,19 +404,19 @@
       "load": 2.0
      },
      "ours": {
-      "runs": 3,
-      "instructions_per_frame": 12.8,
-      "cycles_per_frame": 9.0,
+      "runs": 2,
+      "instructions_per_frame": 12.5,
+      "cycles_per_frame": 8.7,
       "fps": 60.0,
       "p50_ms": 16.7,
-      "p99_ms": 17.7,
-      "worst_ms": 20.3,
-      "cpu_percent": 36.5,
-      "cpu_ms_per_frame": 6.1,
-      "cpu_mj_per_frame": 0.7,
-      "gpu_ms_per_frame": 4.2,
-      "memory_mb": 1077.0,
-      "load": 2.1
+      "p99_ms": 18.1,
+      "worst_ms": 18.4,
+      "cpu_percent": 38.3,
+      "cpu_ms_per_frame": 6.4,
+      "cpu_mj_per_frame": 0.6,
+      "gpu_ms_per_frame": 3.3,
+      "memory_mb": 1112.0,
+      "load": 2.4
      }
     },
     "fight": {
@@ -436,19 +436,19 @@
       "load": 1.8
      },
      "ours": {
-      "runs": 3,
-      "instructions_per_frame": 66.9,
-      "cycles_per_frame": 18.5,
+      "runs": 2,
+      "instructions_per_frame": 38.3,
+      "cycles_per_frame": 12.2,
       "fps": 60.0,
       "p50_ms": 16.7,
-      "p99_ms": 17.2,
-      "worst_ms": 17.7,
-      "cpu_percent": 43.9,
-      "cpu_ms_per_frame": 7.3,
-      "cpu_mj_per_frame": 13.1,
-      "gpu_ms_per_frame": 5.1,
-      "memory_mb": 1154.8,
-      "load": 2.1
+      "p99_ms": 17.5,
+      "worst_ms": 21.5,
+      "cpu_percent": 42.2,
+      "cpu_ms_per_frame": 7.0,
+      "cpu_mj_per_frame": 5.5,
+      "gpu_ms_per_frame": 4.9,
+      "memory_mb": 1189.4,
+      "load": 2.4
      }
     }
    }

@@ -87,21 +87,28 @@ bool Dol::add_module(const Disc& disc, const std::string& where, std::string* er
     const uint32_t offset = section < count ? be32(d, table + 8 * section) & ~1u : 0;
     return offset ? base + offset : bss;
   };
-  enum : uint8_t { kAddr32 = 1, kAddr24, kAddr16, kLow, kHigh, kHighAdjusted, kAddr14, kRel24 = 10, kRel14, kSection = 202, kEnd = 203 };
+  enum : uint8_t { kAddr32 = 1, kAddr24, kAddr16, kLow, kHigh, kHighAdjusted, kAddr14, kRel24 = 10, kRel14, kNone = 201, kSection, kEnd = 203 };
   for (uint32_t i = imports; i < imports + imports_size; i += 8) {
     const uint32_t module = be32(d, i);
-    if (module != 0 && module != id) continue;  // linked at run time: that code stays in the interpreter's hands
+    const bool known = module == 0 || module == id;
+    bool text = false;
     uint32_t place = 0;
     for (uint32_t r = be32(d, i + 4); r + 8 <= d.size(); r += 8) {
       const uint8_t type = d[r + 2];
       if (type == kEnd) break;
       if (type == kSection) {
-        place = be32(d, table + 8 * d[r + 3]) & ~1u;
+        place = be32(d, table + 8 * d[r + 3]);
+        text = place & 1;
+        place &= ~1u;
         continue;
       }
       place += uint32_t(d[r]) << 8 | d[r + 1];
-      const uint32_t target = be32(d, r + 4) + (module ? address(d[r + 3]) : 0);
       if (place + 4 > d.size()) return false;
+      if (!known) {  // linked at run time: an invalid word leaves that instruction to the interpreter, which reads RAM
+        if (text && type != kNone) std::fill_n(d.begin() + (place & ~3u), 4, uint8_t(0));
+        continue;
+      }
+      const uint32_t target = be32(d, r + 4) + (module ? address(d[r + 3]) : 0);
       auto put = [&](uint32_t mask, uint32_t value) {
         const uint32_t word = (be32(d, place) & ~mask) | (value & mask);
         for (int b = 0; b < 4; ++b) d[place + b] = uint8_t(word >> (24 - 8 * b));
@@ -115,7 +122,7 @@ bool Dol::add_module(const Disc& disc, const std::string& where, std::string* er
         case kRel24: put(0x03FFFFFC, target - (base + place)); break;
         case kAddr14: put(0x0000FFFC, target); break;
         case kRel14: put(0x0000FFFC, target - (base + place)); break;
-        default: break;  // no change (201), or a mark
+        default: break;  // kNone, or a mark
       }
     }
   }

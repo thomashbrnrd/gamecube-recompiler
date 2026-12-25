@@ -296,7 +296,10 @@ static std::vector<Player> players() {
 // ---- The game that runs: its native build when there is one, Dolphin otherwise.
 
 static SDL_Process* process;
-static uint64_t stop_asked;
+static uint64_t stop_asked, freeze_at;  // 0: not asked
+static bool paused, resuming;
+
+static int64_t game_process() { return SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0); }
 
 static fs::path native_ports() { return data.parent_path().parent_path() / "ppcrecomp" / "input.json"; }
 
@@ -340,8 +343,9 @@ static void play(const std::string& id) {
   SDL_DestroyProperties(how);
   if (!process) return send("problem:" + json(std::string("The game could not start: ") + SDL_GetError()));
   stop_asked = 0;
+  paused = false;
   send("playing:" + json(id));
-  shell::bring_to_front(SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0));
+  shell::bring_to_front(game_process());
 }
 
 static void bring_save(const std::string& id) {
@@ -351,11 +355,33 @@ static void bring_save(const std::string& id) {
   send("problem:" + json(error.empty() ? "Your Dolphin save is ready. Have fun!" : error));
 }
 
+// The game leaves the front before it is frozen: a full-screen window that no longer answers could keep the screen.
+static void pause() {
+  paused = true;
+  resuming = false;
+  freeze_at = SDL_GetTicks() + 400;
+  send_held();  // first, so that a button still down does not choose anything
+  send("paused:true");
+  shell::bring_to_front(0);
+}
+
+static void unfreeze() {
+  if (process && paused && !freeze_at) shell::freeze(game_process(), false);
+  paused = false;
+}
+
+static void resume() {
+  unfreeze();
+  send("paused:false");
+  shell::bring_to_front(game_process());
+}
+
 // Asks the game to quit, as closing its window does, so that it finishes writing its save.
 static void stop() {
   if (!process || stop_asked) return;
   stop_asked = SDL_GetTicks();
-  shell::ask_to_quit(SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0));
+  unfreeze();
+  shell::ask_to_quit(game_process());
 }
 
 static void watch_game() {
@@ -364,6 +390,7 @@ static void watch_game() {
   if (!SDL_WaitProcess(process, false, &code)) return;
   SDL_DestroyProcess(process);
   process = nullptr;
+  paused = false;
   set_native_players(native_ports(), {});  // a game started without the launcher takes any controller
   send(code && !stop_asked ? "playing:null,crashed:true" : "playing:null");
   shell::bring_to_front(0);
@@ -371,8 +398,9 @@ static void watch_game() {
 
 static bool asks_for_menu(SDL_Gamepad* pad) {
   const auto down = [&](SDL_GamepadButton button) { return SDL_GetGamepadButton(pad, button); };
-  return down(SDL_GAMEPAD_BUTTON_START) &&
-         (down(SDL_GAMEPAD_BUTTON_BACK) || (down(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) && down(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)));
+  return down(SDL_GAMEPAD_BUTTON_GUIDE) ||  // PS, Xbox or HOME, when the system leaves it to us
+         (down(SDL_GAMEPAD_BUTTON_START) &&
+          (down(SDL_GAMEPAD_BUTTON_BACK) || (down(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) && down(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))));
 }
 
 static double tick() {
@@ -401,14 +429,21 @@ static double tick() {
   }
   static uint64_t asked_since;
   const uint64_t now = SDL_GetTicks();
-  if (!process || std::none_of(pads.begin(), pads.end(), asks_for_menu)) asked_since = now;
+  const bool asked = std::any_of(pads.begin(), pads.end(), asks_for_menu);
+  if (!process || paused || !asked) asked_since = now;
   if (!process) {
     send_held();
     return 1 / 60.;
   }
-  if (now - asked_since >= 1000) stop();
+  if (now - asked_since >= 1000) pause();
+  if (paused) {
+    if (freeze_at && now >= freeze_at) shell::freeze(game_process(), true), freeze_at = 0;
+    send_held();
+    // once the button that chose it is up: the game would take it for its own
+    if (resuming && !asked && std::all_of(pads.begin(), pads.end(), [](SDL_Gamepad* pad) { return held_on(pad).empty(); })) resume();
+  }
   watch_game();
-  return 0.1;
+  return paused ? 1 / 60. : 0.1;
 }
 
 // ----
@@ -453,6 +488,8 @@ static void on_message(const std::string& message) {
   else if (word == "find-dolphin")
     find_dolphin();
 #endif
+  else if (word == "resume" && process)
+    paused ? void(resuming = true) : resume();
   else if (word == "stop")
     stop();
   else if (word == "quit")
@@ -477,5 +514,6 @@ int main(int count, char** arguments) {
   set_native_players(native_ports(), {});                                       // in case the launcher was closed during a game
   const bool windowed = count > 1 && !std::strcmp(arguments[1], "--windowed");  // to work on it
   settings.try_emplace("fullscreen", "On");
+  std::atexit(unfreeze);  // never leave a frozen game behind
   shell::run({file_of, on_message, tick}, !windowed && settings["fullscreen"] != "Off");
 }

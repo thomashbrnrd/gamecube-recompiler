@@ -135,6 +135,8 @@ void shell::bring_to_front(int64_t process) {
     [NSApp activateIgnoringOtherApps:YES];  // a plain request may be refused: the game had the front, not the launcher
 }
 
+void shell::freeze(int64_t process, bool frozen) { kill(pid_t(process), frozen ? SIGSTOP : SIGCONT); }
+
 void shell::ask_to_quit(int64_t process) { kill(pid_t(process), SIGTERM); }
 
 void shell::link_folder(const std::filesystem::path& target, const std::filesystem::path& link) {

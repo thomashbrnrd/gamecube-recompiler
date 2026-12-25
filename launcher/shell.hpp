@@ -29,8 +29,9 @@ void quit();
 void script(const std::string& code);      // runs it in the page
 void on_main(std::function<void()> work);  // the only one to call from another thread
 void set_fullscreen(bool on);
-Screen screen();                                                 // the one the launcher is on
-void bring_to_front(int64_t process);                            // 0: the launcher
+Screen screen();                       // the one the launcher is on
+void bring_to_front(int64_t process);  // 0: the launcher
+void freeze(int64_t process, bool frozen);
 void ask_to_quit(int64_t process);                               // as closing its window does
 std::string dolphin();                                           // its executable; empty if it is not installed
 std::filesystem::path dolphin_data(const std::string& dolphin);  // the folder with its saves and settings

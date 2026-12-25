@@ -147,13 +147,36 @@ console.log(
     .join('\n'),
 );
 
+// The HOME menu
+const work = () => Number(powershell(`(Get-Process Dolphin).TotalProcessorTime.TotalMilliseconds`));
+const works = async () => {
+  const before = work();
+  await wait(1500);
+  return work() - before;
+};
 await hold(1300, 'SHARE', 'OPTIONS');
+await until('held, the two middle buttons bring the menu to the front', 5, () => front() === 'Mako');
+await wait(1000);
+picture('5-home');
+let done = await works();
+check('the game is frozen', done === 0, `${done} ms of work`);
+await hold(150, 'CIRCLE');
+await until('back to the game', 5, () => front() === 'Dolphin');
+done = await works();
+check('it goes on', done > 0, `${done} ms of work`);
+picture('6-resumed');
+await hold(1300, 'PS');
+await until('so does the PS button', 5, () => front() === 'Mako');
+await wait(1000);
+await hold(150, 'DPAD_SOUTH');
+check('Quit Game is chosen', (await page('document.activeElement.textContent')) === 'Quit Game');
+await hold(150, 'CROSS');
 const asked = Date.now();
 await until('Dolphin leaves when asked', 20, () => !running('Dolphin'));
 check('by itself, before Mako loses patience', Date.now() - asked < 9500, `${Date.now() - asked} ms`);
 await until('the menu is back in front', 5, () => front() === 'Mako');
 check('no error is shown', await page(`document.querySelector('#problem').hidden && document.querySelector('#running').hidden`));
-picture('5-back');
+picture('7-back');
 for (const root of [join(APPDATA, 'Dolphin Emulator'), join(USERPROFILE, 'Documents', 'Dolphin Emulator')])
   if (existsSync(root)) console.log(root, readdirSync(root, { recursive: true }).slice(0, 20).join(' | '));
 
@@ -163,11 +186,11 @@ await page(`document.querySelector('#settings-button').click()`);
 await wait(500);
 await page(`document.querySelectorAll('.setting')[5].click()`);
 await wait(1500);
-picture('6-window');
+picture('8-window');
 check('full screen is off', readFileSync(join(APPDATA, 'Mako', 'settings.txt'), 'utf8').includes('fullscreen Off'));
 await page(`window.chrome.webview.postMessage('add-folder')`);
 await wait(4000);
-picture('7-add-folder');
+picture('9-add-folder');
 await page(`window.chrome.webview.postMessage('quit')`);
 await until('Mako quits', 10, () => app.exitCode !== null);
 check('without an error', app.exitCode === 0, app.exitCode);

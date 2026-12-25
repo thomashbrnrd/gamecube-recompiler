@@ -386,19 +386,26 @@ function receive(news) {
     if (app) fetchPictures(state.games);
   }
   if (news.playing) {
+    state.paused = false;
     state.playing = state.games.find(game => game.id === news.playing);
     show(
       '#running',
       element('h1', { textContent: state.playing.title }),
       element('p', {
-        textContent: `To come back to the menu, hold both small middle buttons of the controller for a second, or press ${mac ? '⌘Q' : 'Alt+F4'}.`,
+        textContent: `Hold both small middle buttons of the controller for a second to pause the game and come back here. Save in the game before you quit it.`,
       }),
+      choice('Continue', () => host('resume'), true),
       choice('Quit Game', () => host('stop')),
     );
   } else if (news.playing === null) {
     hide('#running');
     if (news.crashed) problem(`${state.playing.title} stopped unexpectedly.`);
     state.playing = null;
+  }
+  if ('paused' in news) {
+    state.paused = news.paused;
+    if (news.paused) play('select');
+    focusOn($('#running [autofocus]'));
   }
   if (news.problem) problem(news.problem);
   if (news.needsDolphin) askForDolphin();
@@ -432,7 +439,8 @@ function perform(action) {
     if (front.id === 'game') closeGame();
     else if (front.id === 'menu') focusOn(lastTile);
     else if (state.joined >= 0) host('order', 'stop');
-    else if (front.id !== 'running') hide(`#${front.id}`);
+    else if (front.id === 'running') host('resume');
+    else hide(`#${front.id}`);
     return;
   }
   const step = steps[action];
@@ -493,7 +501,7 @@ let held = 'confirm',
   nextRepeat = Infinity; // a button still down from a game, or from another window, does not count
 function watchControllers(now) {
   requestAnimationFrame(watchControllers);
-  if (state.playing || !document.hasFocus()) {
+  if ((state.playing && !state.paused) || !document.hasFocus()) {
     [held, nextRepeat] = ['confirm', Infinity];
     return;
   }

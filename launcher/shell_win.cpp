@@ -222,20 +222,13 @@ shell::Screen shell::screen() {
 
 // ---- The games
 
-void shell::bring_to_front(int64_t process) {
-  if (process)
-    AllowSetForegroundWindow(DWORD(process));
-  else
-    SetForegroundWindow(window);
-}
-
-// Only one of its windows: a second request would make Dolphin stop a game that is still putting its things away.
-void shell::ask_to_quit(int64_t process) {
+// The largest of its windows on the screen.
+static HWND window_of(int64_t process) {
   struct Search {
     DWORD process;
     HWND best;
     int64_t area;
-  } search = {DWORD(process), nullptr, 0};
+  } search = {DWORD(process), nullptr, -1};
   EnumWindows(
       [](HWND w, LPARAM to) -> BOOL {
         auto& search = *reinterpret_cast<Search*>(to);
@@ -248,7 +241,32 @@ void shell::ask_to_quit(int64_t process) {
         return TRUE;
       },
       LPARAM(&search));
-  if (search.best) PostMessageW(search.best, WM_CLOSE, 0, 0);
+  return search.best;
+}
+
+void shell::bring_to_front(int64_t process) {
+  if (process) AllowSetForegroundWindow(DWORD(process));
+  const HWND wanted = process ? window_of(process) : window;
+  if (!wanted) return;  // a game that starts comes to the front by itself
+  INPUT nothing = {INPUT_MOUSE};
+  SendInput(1, &nothing, sizeof nothing);  // Windows only lets the app of the last input choose who is in front
+  if (IsIconic(wanted)) ShowWindow(wanted, SW_RESTORE);
+  SetForegroundWindow(wanted);
+}
+
+void shell::freeze(int64_t process, bool frozen) {
+  const HANDLE handle = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, DWORD(process));
+  if (!handle) return;
+  // not in the SDK, but the same since Windows XP
+  const auto change = reinterpret_cast<LONG(NTAPI*)(HANDLE)>(
+      GetProcAddress(GetModuleHandleW(L"ntdll.dll"), frozen ? "NtSuspendProcess" : "NtResumeProcess"));
+  if (change) change(handle);
+  CloseHandle(handle);
+}
+
+// Only one of its windows: a second request would make Dolphin stop a game that is still putting its things away.
+void shell::ask_to_quit(int64_t process) {
+  if (const HWND w = window_of(process)) PostMessageW(w, WM_CLOSE, 0, 0);
 }
 
 // Dolphin comes as a folder that people put anywhere: the newest one in the usual places.

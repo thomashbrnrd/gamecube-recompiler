@@ -1,10 +1,10 @@
 # Mako: your childhood games, back on the TV
 
-Play your GameCube and Wii games on your Mac, the way you remember them: plug it into the TV, pick up a controller, choose a game.
+Play your GameCube and Wii games on your Mac or PC, the way you remember them: plug it into the TV, pick up a controller, choose a game.
 
-**[Download the beta](https://github.com/thomashbrnrd/gamecube-recompiler/releases)**
+**[Download the beta](https://thomashbrnrd.github.io/gamecube-recompiler/install.html)**
 
-*A personal experiment, for Apple silicon Macs with macOS 15 or later. This first beta runs every game with Dolphin, which you install too.*
+*A personal experiment, in beta, for Apple silicon Macs and Windows 11. For now, the download runs every game with Dolphin, which you install too.*
 
 ## A console menu, on your Mac
 
@@ -91,10 +91,12 @@ I have always been a big fan of [Dolphin](https://dolphin-emu.org) and the work 
 
 ## Try it
 
-You need an Apple silicon Mac, Xcode's command line tools and Homebrew. Games are looked for in `~/roms`, or in the folders you add in the settings.
+**[Install Mako, step by step](https://thomashbrnrd.github.io/gamecube-recompiler/install.html)**
+
+To build it yourself on a Mac, with Xcode's command line tools and Homebrew:
 
 ```
-brew install sdl3 zstd
+brew install cmake ninja sdl3 zstd
 launcher/build.sh
 open build/launcher/Mako.app
 ```

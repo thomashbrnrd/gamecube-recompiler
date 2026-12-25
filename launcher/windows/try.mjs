@@ -1,4 +1,5 @@
-// Tries Mako on a fresh Windows, as a new player would: no Dolphin, then a real one, and a tiny disc of ours that only waits.
+// Tries Mako on a fresh Windows, as a new player would: no Dolphin, then a real one, with an Xbox controller
+// (virtual, by ViGEm) and a tiny disc of ours that only waits.
 // node try.mjs <folder with Mako.exe> <folder with Dolphin> <folder for the pictures>
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -99,18 +100,36 @@ await until(
 );
 check('the page has the focus', await page('document.hasFocus()'));
 picture('1-menu');
-await press('Enter');
+const pad = spawn('python', [join(import.meta.dirname, 'pad.py')], { stdio: ['pipe', 'inherit', 'inherit'] });
+const hold = async (time, ...buttons) => {
+  pad.stdin.write(buttons.map(b => `down ${b}\n`).join(''));
+  await wait(time);
+  pad.stdin.write(buttons.map(b => `up ${b}\n`).join(''));
+  await wait(300);
+};
+await until(
+  'the Xbox controller is seen',
+  20,
+  async () => (await page(`document.querySelector('#controllers-button b').textContent`)) === '1',
+);
+await wait(1000);
+await hold(150, 'A');
 await wait(800);
 picture('2-game');
-await press('Enter');
+check('its A button opens a game', await page(`!document.querySelector('#game').hidden`));
+await hold(150, 'A');
 await until('without Dolphin, the player is told', 60, async () =>
   (await page(`document.querySelector('#problem').innerText`))?.includes('needs Dolphin'),
 );
 picture('3-needs-dolphin');
-await press('Escape');
+await hold(150, 'B');
 
+// Dolphin writes which controllers it finds
+const theirs = join(APPDATA, 'Dolphin Emulator', 'Config');
+mkdirSync(theirs, { recursive: true });
+writeFileSync(join(theirs, 'Logger.ini'), '[Options]\nVerbosity = 4\nWriteToFile = True\n[Logs]\nCI = True\n');
 cpSync(dolphin, join(USERPROFILE, 'Downloads', 'dolphin-x64'), { recursive: true });
-await press('Enter');
+await hold(150, 'A');
 await until('Dolphin starts', 60, () => running('Dolphin'));
 await wait(12000);
 picture('4-playing');
@@ -121,7 +140,18 @@ const ours = join(APPDATA, 'Mako', 'Dolphin');
 console.log('our Dolphin folder:', readdirSync(ours).join(' '));
 console.log(powershell(`Get-ChildItem '${ours}' | ? LinkType | % { $_.Name + ' -> ' + $_.Target }`));
 
-await page(`window.chrome.webview.postMessage('stop')`);
+const device = readFileSync(join(ours, 'Config', 'GCPadNew.ini'), 'utf8').match(/^Device = (.*?)\r?$/m)?.[1];
+const log = readFileSync(join(ours, 'Logs', 'dolphin.log'), 'utf8');
+check('Dolphin knows the controller by the same name', !!device && log.includes(device), device);
+console.log(
+  log
+    .split('\n')
+    .filter(line => line.includes('evice'))
+    .slice(0, 8)
+    .join('\n'),
+);
+
+await hold(1300, 'BACK', 'START');
 const asked = Date.now();
 await until('Dolphin leaves when asked', 20, () => !running('Dolphin'));
 check('by itself, before Mako loses patience', Date.now() - asked < 9500, `${Date.now() - asked} ms`);
@@ -133,9 +163,9 @@ for (const root of [join(APPDATA, 'Dolphin Emulator'), join(USERPROFILE, 'Docume
 
 await press('Escape');
 await wait(600);
-await page(
-  `document.querySelector('#settings-button').click(); document.activeElement.closest('#settings') && [...document.querySelectorAll('.setting')][5].click()`,
-);
+await page(`document.querySelector('#settings-button').click()`);
+await wait(300);
+await page(`document.querySelectorAll('.setting')[5].click()`);
 await wait(1500);
 picture('6-window');
 check('full screen is off', readFileSync(join(APPDATA, 'Mako', 'settings.txt'), 'utf8').includes('fullscreen Off'));
@@ -145,4 +175,5 @@ picture('7-add-folder');
 await page(`window.chrome.webview.postMessage('quit')`);
 await until('Mako quits', 10, () => app.exitCode !== null);
 check('without an error', app.exitCode === 0, app.exitCode);
+pad.kill();
 process.exit(failed ? 1 : 0);

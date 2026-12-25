@@ -6,8 +6,10 @@ description: >-
 url: https://thomashbrnrd.github.io
 plugins: [jekyll-sitemap]
 baseurl: /gamecube-recompiler
-include: [README.md]
+include: [README.md, install.md]
 exclude: ["*.md", benchmarks]  # working notes, read on GitHub
 defaults:
   - scope: {path: README.md}
     values: {layout: default, permalink: /, title: Play GameCube and Wii games on your Mac, image: /images/mako-menu.png}
+  - scope: {path: install.md}
+    values: {layout: page, title: Install Mako on a Mac or on Windows, description: "How to install Mako, a console-like menu for your GameCube and Wii games, on an Apple silicon Mac or on Windows 11."}

@@ -8,13 +8,13 @@ launcher/build.sh             # build/launcher/Mako.app
 ditto build/launcher/Mako.app /Applications/Mako.app   # à refaire après chaque construction
 launcher/register_native.py   # quels jeux partent en natif
 open build/launcher/Mako.app  # « --args --windowed » : en fenêtre
-launcher/release.sh           # l'image disque à donner aux joueurs : build/launcher/Mako-<version>-beta.dmg
+launcher/release.sh           # le fichier à donner aux joueurs : build/launcher/Mako-<version>.dmg (.zip sur Windows)
 launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corrige
 ```
 
 - **Architecture** (décidée avec l'utilisateur le 2026-12-25, à la place de SwiftUI) : tout ce qui se voit et s'entend est une page HTML/CSS/JS sans
   bibliothèque (`launcher/web/`), pour Windows, Linux et une mise en ligne plus tard. `main.cpp` (portable, SDL3 et libcurl) lit les disques, télécharge,
-  lance les jeux ; `shell.hpp` liste ce qui dépend du système, `shell_mac.mm` le fait pour macOS (WebKit). Un autre système = un autre `shell_*`.
+  lance les jeux ; `shell.hpp` liste ce qui dépend du système, `shell_mac.mm` le fait pour macOS (WebKit), `shell_win.cpp` pour Windows. Un autre système = un autre `shell_*`.
   La page envoie « mot argument », l'app répond par `receive({…})`. Ouverte seule dans un navigateur, la page montre des jeux inventés (`demo`).
 - **But** (utilisateur, 2026-12-25) : le Mac branché à la télé, en soirée ou en voyage, et des amis qui ne sont pas techniciens retrouvent leurs jeux
   d'enfance en quelques clics. Pas de réglage à faire, pas de mot technique. Mako reste dans ce dépôt ; thème ES-DE et dépôt séparé écartés pour l'instant.
@@ -54,15 +54,19 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
 - **Retour au menu** : les deux petits boutons du milieu (Create + Options) tenus une seconde, ou L1 + R1 + Start sur une manette qui n'en a
   qu'un ; ⌘Q au clavier. Le jeu reçoit SIGTERM : les deux moteurs se ferment proprement.
 
-## Bêta 0.1 (publiée le 2026-12-25)
+## Versions (macOS et Windows, 2026-12-25)
 
-- Préversion GitHub `mako-0.1-beta`, liée depuis `docs/README.md` : à chaque version, `gh release create … --prerelease` et le lien à changer.
-- Version dans `build.sh` (affichée dans les Réglages), guide du joueur dans `launcher/release.md` (copié dans l'image disque).
-- Contenu : Mako, SDL3 et zstd avec leurs licences. **Aucun jeu en natif** : la traduction demande encore des outils de développement, tout passe
-  donc par Dolphin, que le joueur installe lui-même.
-- Pas de compte développeur Apple : macOS bloque la première ouverture (« Open Anyway » dans les réglages). Signature et notarisation à faire ensuite.
-- Vérifié avec un dossier utilisateur vide et un profil Dolphin neuf : choix du dossier, message sans jeu, jaquettes, Double Dash affiché, retour
-  au menu, sauvegarde au bon endroit. Pas vérifié : un autre Mac, macOS 15 (zstd de Homebrew est construit pour macOS 27), un Mac sans Dolphin.
+- **Fabrication** : `.github/workflows/mako.yml`, à chaque push qui touche le lanceur : `launcher/release.sh` sur un Mac et un Windows de GitHub (bibliothèques
+  par vcpkg, faites pour macOS 15), puis `launcher/windows/try.mjs` essaie Mako sur Windows avec un vrai Dolphin et un mini-disque à nous.
+- **Commits conventionnels et semver** : `feat(mako): …` donne 0.X.0, `fix(mako): …` donne 0.0.X (`launcher/cliff.toml`) ; le texte du commit, en anglais, devient
+  la note de version. Seuls comptent les commits qui touchent `launcher/`.
+- **Publier** (seulement quand l'utilisateur le demande) : `gh workflow run mako.yml -f publish=true`. Rien n'est publié si l'essai Windows échoue. Les noms
+  `Mako-Mac.dmg` et `Mako-Windows.zip` ne changent pas : `docs/install.md` y pointe.
+- **Guide d'installation** : `docs/install.md`, page du site et « Read Me First » des deux fichiers.
+- **Aucun jeu en natif** dans ces versions : la traduction demande encore des outils de développement, tout passe par Dolphin.
+- Ni signature Apple ni signature Windows : les deux systèmes avertissent à la première ouverture.
+- **Windows** (`shell_win.cpp`) : page dans WebView2 ; Dolphin cherché dans les dossiers habituels, sinon montré par le joueur ; jonctions à la place des
+  liens ; fermeture du jeu par sa fenêtre. Pas encore essayé avec une vraie manette ni un vrai jeu ; illustrations moins bien cadrées (pas de Vision).
 
 ## Limites connues
 

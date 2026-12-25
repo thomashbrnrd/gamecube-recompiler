@@ -6,6 +6,7 @@ on:
     branches: [main, mako-windows]
     paths: &files
       - .github/workflows/mako.yml
+      - docs/install.md
       - launcher/**
       - ppc/ppc_state.h
       - recomp/src/disc.*
@@ -43,8 +44,7 @@ jobs:
             echo "version=${next#v}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
           cliff --unreleased --tag "$next" | tee notes.md
-          printf '\n## Install\n\nmacOS: [guide](https://github.com/%s/blob/main/launcher/release.md). Windows: [guide](https://github.com/%s/blob/main/launcher/windows/release.md).\n' \
-            "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" >> notes.md
+          printf '\n**[How to install, on a Mac or on Windows](https://thomashbrnrd.github.io/gamecube-recompiler/install.html)**\n' >> notes.md
       - uses: actions/upload-artifact@v5
         with:
           name: notes
@@ -92,6 +92,9 @@ jobs:
         run: |
           curl -sfL https://dl.dolphin-emu.org/releases/2609/dolphin-2609-x64.7z -o dolphin.7z
           7z x -y -odolphin dolphin.7z > /dev/null
+          curl -sfL https://files.pythonhosted.org/packages/source/v/vgamepad/vgamepad-0.2.0.tar.gz | tar xz
+          MSYS_NO_PATHCONV=1 msiexec.exe /i 'vgamepad-0.2.0\vgamepad\win\vigem\install\x64\ViGEmBusSetup_x64.msi' /quiet /norestart
+          export PYTHONPATH="$(cygpath -w "$PWD/vgamepad-0.2.0")"
           node launcher/windows/try.mjs "$(cygpath -w "$PWD/build/launcher/Mako")" "$(cygpath -w "$PWD/dolphin/Dolphin-x64")" "$(cygpath -w "$PWD/pictures")"
       - uses: actions/upload-artifact@v5
         if: always() && runner.os == 'Windows'
@@ -109,7 +112,10 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           merge-multiple: true
-      - run: gh release create "v$VERSION" Mako-*.dmg Mako-*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Mako $VERSION beta" --notes-file notes.md
+      - run: |  # the same names each time, for the links of docs/install.md
+          mv Mako-*.dmg Mako-Mac.dmg
+          mv Mako-*.zip Mako-Windows.zip
+          gh release create "v$VERSION" Mako-Mac.dmg Mako-Windows.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Mako $VERSION beta" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}

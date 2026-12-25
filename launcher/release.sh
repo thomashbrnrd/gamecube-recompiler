@@ -9,7 +9,7 @@ if [ "$(uname)" = Darwin ]; then
   folder=$(mktemp -d)
   ditto "$app" "$folder/Mako.app"
   ln -s /Applications "$folder/Applications"
-  cp release.md "$folder/Read Me First.txt"
+  cp ../docs/install.md "$folder/Read Me First.txt"
   hdiutil create -quiet -ov -volname "Mako $MAKO_VERSION" -srcfolder "$folder" -format UDZO "$file"
   rm -r "$folder"
 else
@@ -22,7 +22,7 @@ else
   mkdir -p "$out/Mako/Licenses"
   cp -r "$out/cmake/Release/Mako.exe" web "$out/Mako/"
   for name in curl sdl3 webview2-sdk zlib zstd; do cp "$out/cmake/vcpkg_installed/x64-windows-static/share/$name/copyright" "$out/Mako/Licenses/$name.txt"; done
-  cp windows/release.md "$out/Mako/Read Me First.txt"
+  cp ../docs/install.md "$out/Mako/Read Me First.txt"
   (cd "$out" && 7z a -bso0 "$file" Mako)
 fi
 echo "$file"

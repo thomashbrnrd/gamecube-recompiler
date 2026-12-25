@@ -70,3 +70,8 @@ nav a{margin-right:18px}
 .games [aria-sort] button{color:var(--ink)}
 .games [aria-sort] button::after{content:'↑';opacity:1}
 .games [aria-sort=descending] button::after{content:'↓'}
+.text{padding-bottom:72px}
+.text h1{font-size:clamp(36px,6vw,60px);margin:34px 0 12px}
+.text h2{margin:48px 0 12px}
+.text li{max-width:62ch;margin:0 0 10px}
+.text ol li strong::before{content:none}

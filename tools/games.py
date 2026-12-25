@@ -11,6 +11,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import readme
+
 ROOT = Path(__file__).resolve().parents[1]
 WII = ROOT / "build" / "discs"  # discs converted to RVZ by Dolphin (Wii), or unpacked
 ROMS = Path.home() / "roms" / "gamecube"
@@ -85,8 +87,9 @@ def paths(game_id):
 
 
 def save_result(game_id, kind, value):
-    """Records a measure in docs/games.json, which the page docs/games.html shows."""
+    """Records a measure in docs/games.json, which the site and the README show."""
     path = ROOT / "docs" / "games.json"
     games = json.loads(path.read_text())
     games.setdefault(game_id, {})[kind] = {"date": time.strftime("%Y-%m-%d"), "values": value}
     path.write_text(json.dumps(games, indent=1, ensure_ascii=False) + "\n")
+    readme.update()

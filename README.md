@@ -58,51 +58,62 @@ Fonctionnement et limites : `docs/lanceur.md`.
 
 ## Jeux testés
 
+<!-- games -->
 | Jeu | Console | État |
 |---|---|---|
 | Fire Emblem: Path of Radiance | GameCube | **jouable** : prologue, combats, sauvegardes |
+| Mario Kart Wii | Wii | **jouable** : Grand Prix complet, bataille, course à deux ou quatre (manette GameCube) |
 | Mario Kart: Double Dash!! | GameCube | **jouable** : course complète, deux joueurs |
-| Mario Kart Wii | Wii | **jouable** à la manette GameCube : Grand Prix complet, bataille, course à deux ou quatre |
-| Super Smash Bros. Brawl | Wii | jouable à la manette GameCube : menus et combats |
-| Mario Power Tennis | GameCube | un match se joue ; une ombre à corriger |
-| Astérix & Obélix XXL | GameCube | en jeu : premier niveau |
+| Super Smash Bros. Brawl | Wii | **jouable** : menus et combats (manette GameCube) |
+| Asterix & Obelix XXL | GameCube | en jeu : premier niveau |
+| Fire Emblem: Radiant Dawn | Wii | en jeu : carte du prologue, combats, sauvegarde (manette GameCube) |
 | Gauntlet: Dark Legacy | GameCube | en jeu : première zone |
-| Fire Emblem: Radiant Dawn | Wii | en jeu à la manette GameCube : carte du prologue, combats, sauvegarde |
-| Super Smash Bros. Melee | GameCube | en jeu : un combat |
 | Mario Party 6 | GameCube | en jeu : premier plateau |
+| Mario Power Tennis | GameCube | en jeu : un match se joue ; une ombre à corriger |
 | Super Mario Strikers | GameCube | en jeu : un match |
+| Super Smash Bros. Melee | GameCube | en jeu : un combat |
 | Zelda: Twilight Princess | GameCube | en jeu : premières scènes |
-| Zelda: Four Swords Adventures | GameCube | menus, création de sauvegarde |
-| Harry Potter et la Coupe de Feu | GameCube | menu principal |
-| Monster Hunter Tri | Wii | écran-titre |
-| New Super Mario Bros. Wii | Wii | premiers écrans ; attend une télécommande Wii |
+| Harry Potter and the Goblet of Fire | GameCube | menus : menu principal |
+| Monster Hunter Tri | Wii | menus : écran-titre |
+| New Super Mario Bros. Wii | Wii | menus : premiers écrans ; attend une télécommande Wii |
+| Zelda: Four Swords Adventures | GameCube | menus : création de sauvegarde |
+<!-- /games -->
 
 « Menus » : le jeu n'a pas été essayé plus loin. Détails : `docs/compatibilite.md`, et `docs/wii.md` pour la Wii. La Wiimote n'est
 pas encore prise en charge : la plupart des autres jeux Wii l'exigent.
 
 ## Indicateurs
 
-Mesurés sur un MacBook M4. « Couverture » : part des mots de code attribués à une fonction découverte ;
-le reste est surtout des données au milieu du code.
+Mesurés sur un MacBook M4, dans la scène la plus lourde de chaque jeu, à 60 images par seconde. Tout est dans `docs/benchmarks/`.
+
+<!-- measures -->
+| Jeu (scène) | Image conforme | Instructions par image (M) | Temps CPU (% d'un cœur) | 99 % des images en moins de (ms) |
+|---|---|---|---|---|
+| Fire Emblem: Path of Radiance (carte) | 98,0 % (2 écrans) | **15,5** / 42,9 | **38,9** / 44,1 | **17,7** / 17,8 |
+| Mario Kart: Double Dash!! (course) | 93,5 % (8 écrans) | **37,8** / 43,2 | 42,5 / **37,9** | **17,3** / 20,2 |
+| Mario Kart Wii (course) | 98,3 % (9 écrans) | **42,7** / 44,8 | 43,9 / **42,5** | 17,6 / 17,6 |
+| Super Smash Bros. Brawl (combat) | – | 37,3 / **30,1** | 37,7 / **33,7** | **17,5** / 18,6 |
+| Fire Emblem: Radiant Dawn (combat) | – | 40,1 / **30,3** | 34,1 / **31,3** | 18,4 / **18,1** |
+
+Mako / Dolphin, le meilleur en gras (le plus bas). Dernière mesure : 25/12/2026.
+<!-- /measures -->
+
+« Image conforme » : part des pixels fixes semblables à ceux de Dolphin (écart d'au plus 16 sur 255 par couleur, en 640×480), en moyenne
+sur les écrans de `tests/routes/<ID>/images.txt`. Ce qui est animé est écarté (jamais au même instant des deux côtés) ; le son et le
+reste du jeu ne sont pas notés. Les écarts restants sont surtout de fins contours, décalés d'environ un pixel. À refaire par `python3 tools/compare_images.py <ID> --card CARTE --save`, qui met à jour le site et ce README.
+
+Le code traduit. « Couverture » : part des mots de code attribués à une fonction découverte ; le reste est surtout des données au milieu du code.
 
 | | Fire Emblem (GFEP01) | Double Dash (GM4P01) | Mario Kart Wii (RMCP01) |
 |---|---|---|---|
-| Image conforme à Dolphin (parties fixes) | 98,0 % (2 écrans) | 93,5 % (8 écrans) | 98,3 % (9 écrans) |
 | Fonctions découvertes | 9 422 | 13 496 | 26 529 |
 | Couverture du code | 99,74 % | 99,77 % | 99,55 % |
 | Tables de `switch` résolues | 162 | 301 | 251 |
 | Sauts indirects non résolus | 2 | 3 | 479 |
 | Natif identique à l'interpréteur de référence | 1,5 M d'accès matériels | 300 000 | 300 000 |
-| Instructions par image, nous contre Dolphin | carte : 16,1 M contre 43,0 | titre : 5,0 M contre 7,3 ; course : 38,8 contre 43,3 | menu : 37,4 M contre 41,1 ; course : 42,0 contre 43,6 |
-| Temps CPU à 60 images/s (% d'un cœur) | carte : 34 contre 52 | titre : 21 contre 23 ; course : 48 contre 39 (Dolphin devant) | menu : 37 contre 39 ; course : 46 contre 41 (Dolphin devant) |
-| Régularité : 99 % des images en moins de (ms), nous contre Dolphin | carte : 17,7 contre 17,8 | titre : 17,7 contre 19,5 ; course : 17,3 contre 20,2 | menu : 17,5 contre 17,5 ; course : 17,6 contre 17,6 |
 
-Instructions et CPU : mesures du 24 (GameCube) et du 25 décembre 2026 (Wii) ; image et régularité : un passage le 25 décembre. Tout est dans `docs/benchmarks/`. La sémantique, commune aux trois jeux, est comparée
-à Dolphin instruction par instruction : 139 instructions, 3 552 cas, aucun écart inexpliqué (`tests/test_dolphin.cpp`).
-
-« Image conforme » : part des pixels fixes semblables à ceux de Dolphin (écart d'au plus 16 sur 255 par couleur, en 640×480), en moyenne
-sur les écrans de `tests/routes/<ID>/images.txt`. Ce qui est animé est écarté (jamais au même instant des deux côtés) ; le son et le
-reste du jeu ne sont pas notés. Les écarts restants sont surtout de fins contours, décalés d'environ un pixel. À refaire par `python3 tools/compare_images.py <ID> --card CARTE --save`, qui met à jour la page.
+La sémantique, commune à tous les jeux, est comparée à Dolphin instruction par instruction : 139 instructions, 3 552 cas, aucun écart inexpliqué
+(`tests/test_dolphin.cpp`).
 
 Détails et méthode : `docs/comparaison.md` ; pistes d'optimisation : `docs/optimisations.md`.
 

@@ -4,6 +4,7 @@
   "console": "GameCube",
   "state": "Playable",
   "note": "Prologue, battles and saves, played with a controller.",
+  "note_fr": "prologue, combats, sauvegardes",
   "image": {
    "date": "2026-12-25",
    "values": {
@@ -105,6 +106,7 @@
   "console": "GameCube",
   "state": "Playable",
   "note": "Full races, two players on one screen.",
+  "note_fr": "course complète, deux joueurs",
   "image": {
    "date": "2026-12-25",
    "values": {
@@ -260,6 +262,7 @@
   "console": "Wii",
   "state": "Playable",
   "note": "With a GameCube controller: a full Grand Prix, battles, up to four players.",
+  "note_fr": "Grand Prix complet, bataille, course à deux ou quatre (manette GameCube)",
   "image": {
    "date": "2026-12-25",
    "values": {
@@ -421,6 +424,7 @@
   "console": "Wii",
   "state": "Playable",
   "note": "With a GameCube controller: menus and fights.",
+  "note_fr": "menus et combats (manette GameCube)",
   "speed": {
    "date": "2026-12-25",
    "values": {
@@ -510,6 +514,7 @@
   "console": "GameCube",
   "state": "In game",
   "note": "A match can be played; one shadow is drawn wrong.",
+  "note_fr": "un match se joue ; une ombre à corriger",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -527,6 +532,7 @@
   "console": "GameCube",
   "state": "In game",
   "note": "Reaches the first level.",
+  "note_fr": "premier niveau",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -544,6 +550,7 @@
   "console": "GameCube",
   "state": "In game",
   "note": "Reaches the first area.",
+  "note_fr": "première zone",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -561,6 +568,7 @@
   "console": "GameCube",
   "state": "In game",
   "note": "A Classic mode fight can be played.",
+  "note_fr": "un combat",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -580,6 +588,7 @@
   "console": "GameCube",
   "state": "In game",
   "note": "A party starts and reaches the board.",
+  "note_fr": "premier plateau",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -597,6 +606,7 @@
   "console": "GameCube",
   "state": "In game",
   "note": "A match can be played; the field stays black for its first seconds.",
+  "note_fr": "un match",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -614,6 +624,7 @@
   "console": "GameCube",
   "state": "Menus",
   "note": "Up to the creation of a save.",
+  "note_fr": "création de sauvegarde",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -631,6 +642,7 @@
   "console": "GameCube",
   "state": "Menus",
   "note": "Main menu.",
+  "note_fr": "menu principal",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -648,6 +660,7 @@
   "console": "GameCube",
   "state": "In game",
   "note": "Save creation and the opening scenes.",
+  "note_fr": "premières scènes",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -665,6 +678,7 @@
   "console": "Wii",
   "state": "In game",
   "note": "With a GameCube controller: the prologue map, 3D battles and battle saves.",
+  "note_fr": "carte du prologue, combats, sauvegarde (manette GameCube)",
   "speed": {
    "date": "2026-12-25",
    "values": {
@@ -751,6 +765,7 @@
   "console": "Wii",
   "state": "Menus",
   "note": "First screens; needs a Wii Remote, not emulated yet.",
+  "note_fr": "premiers écrans ; attend une télécommande Wii",
   "generic": {
    "date": "2026-12-25",
    "values": {
@@ -768,6 +783,7 @@
   "console": "Wii",
   "state": "Menus",
   "note": "Opening video and title screen.",
+  "note_fr": "écran-titre",
   "generic": {
    "date": "2026-12-25",
    "values": {

@@ -1,4 +1,4 @@
-# From a blank memory card to the title menu (Start Game / Records / Options), formatting the card.
+# From a new memory card to the title menu (Start Game / Records / Options).
 game GM4P01
 # Port 2 plugged in, for routes that need two players.
 p2 wait 1
@@ -8,14 +8,6 @@ press start
 wait 400
 press start
 wait 300
-# "The Memory Card in Slot A is corrupted..." (NO by default): the stick, not the D-pad, moves the choice.
-stick -100 0 8
-press a
-wait 200
-# "Formatting ... will erase all previously saved data" (NO by default)
-stick -100 0 8
-press a
-wait 400
 # "Would you like to create data?" (YES by default)
 press a
 wait 400

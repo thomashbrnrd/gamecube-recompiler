@@ -19,8 +19,14 @@ typedef struct PPCFuncEntry {
 
 void ppc_register_functions(const PPCFuncEntry* list, size_t count);
 PPCFunc ppc_lookup(uint32_t addr);
-/* Fills ppc_call_table from the registered functions, without OSSaveContext and OSLoadContext. */
-void ppc_enable_direct_calls(uint32_t save_context, uint32_t load_context);
+/* The functions that save where a thread is and continue one from there: the OS's, and setjmp and longjmp, on which
+ * some games build threads of their own. 0 when absent. */
+typedef struct PPCContextFunctions {
+  uint32_t save_context, load_context, save_jump, load_jump;
+} PPCContextFunctions;
+extern const PPCContextFunctions ppc_gen_contexts;
+/* Fills ppc_call_table from the registered functions, without those of `contexts`. */
+void ppc_enable_direct_calls(const PPCContextFunctions* contexts);
 
 /* Provided by the runtime. */
 
@@ -45,11 +51,11 @@ static inline void ppc_call_indirect(PPCState* s, uint32_t target, uint32_t retu
 /* Takes a pending interrupt before the instruction at `pc`. `idle`: head of a busy-wait loop. */
 void ppc_safepoint(PPC_NOESCAPE PPCState* s, uint32_t pc, int idle);
 
-/* Call to OSSaveContext: the thread resumes here, at `resume_pc`, when OSLoadContext loads that context. */
+/* Call to OSSaveContext or setjmp: the thread resumes here, at `resume_pc`, when that context is loaded. */
 jmp_buf* ppc_save_point(PPC_NOESCAPE PPCState* s, uint32_t resume_pc);
 
-/* OSLoadContext: continues the thread whose context r3 points to. */
-void ppc_load_context(PPC_NOESCAPE PPCState* s) __attribute__((noreturn));
+/* Call to `function`, OSLoadContext or longjmp: continues the thread whose context r3 points to. */
+void ppc_load_context(PPC_NOESCAPE PPCState* s, uint32_t function) __attribute__((noreturn));
 
 #ifdef __cplusplus
 }

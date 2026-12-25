@@ -24,9 +24,9 @@ extern "C" void ppc_register_functions(const PPCFuncEntry* list, size_t count) {
 
 PPCCallTable ppc_call_table = {nullptr, 0, 0};
 
-extern "C" void ppc_enable_direct_calls(uint32_t save_context, uint32_t load_context) {
+extern "C" void ppc_enable_direct_calls(const PPCContextFunctions* contexts) {
   static std::vector<PPCFunc> direct = g_table;
-  for (uint32_t addr : {save_context, load_context})
+  for (uint32_t addr : {contexts->save_context, contexts->load_context, contexts->save_jump, contexts->load_jump})
     if (ppc_lookup(addr)) direct[(addr - g_base) >> 2] = nullptr;
   ppc_call_table = {direct.data(), g_base, uint32_t(direct.size())};
 }

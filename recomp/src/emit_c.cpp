@@ -44,6 +44,12 @@ class FunctionEmitter {
     put(out_, "  const uint32_t lr0 = g->lr;\n  (void)lr0;\n");
     if (local_) put(out_, "  PPCState l, *const s = &l;\n  l.ram = g->ram; l.l2c = g->l2c; l.self = g->self;\n");
     else put(out_, "  PPCState* const s = g;\n");
+    // A busy-wait loop skips time from its second pass on: the first may find that there is nothing to wait for.
+    for (const auto& [_, b] : blocks_)
+      if (b.safepoint) {
+        put(out_, "  int waiting = 0;\n");
+        break;
+      }
     enter(f_.start);
     for (const auto& [start, b] : blocks_) {
       valid_ = b.valid;
@@ -52,7 +58,7 @@ class FunctionEmitter {
       if (b.label) put(out_, "L_%08X:;\n", start);
       if (b.safepoint) {
         sync();
-        put(out_, "  ppc_safepoint(g, 0x%08Xu, 1);\n", start);
+        put(out_, "  if (waiting) {\n  waiting = 0;\n  ppc_safepoint(g, 0x%08Xu, 1);\n  }\n", start);
       }
       bool falls_through = true;
       for (uint32_t a = start; a < b.end; a += 4) {
@@ -100,15 +106,15 @@ class FunctionEmitter {
   bool saves_context() const {
     for (uint32_t a = f_.start; a < f_.end; a += 4) {
       const uint32_t w = *dol_.read32(a);
-      if (decode(w) == Op::b && ppc_lk(w) && ppc_branch_target(w, a) == an_.os.save_context) return true;
+      if (decode(w) == Op::b && ppc_lk(w) && an_.os.saves(ppc_branch_target(w, a))) return true;
     }
     return false;
   }
 
   // Calls `target` as a function that returns to `ret` (a C expression).
   void transfer(uint32_t target, const char* ret) {
-    if (target == an_.os.load_context) {
-      put(out_, "  ppc_load_context(g);\n");
+    if (an_.os.loads(target)) {
+      put(out_, "  ppc_load_context(g, 0x%08Xu);\n", target);
     } else if (an_.functions.count(target)) {
       put(out_, "  f_%08X(g);\n", target);
     } else {
@@ -118,8 +124,9 @@ class FunctionEmitter {
   }
 
   // Jump to `target` from inside the function: a goto, or a tail call.
-  void jump(uint32_t target) {
+  void jump(uint32_t from, uint32_t target) {
     if (inside(target)) {
+      if (blocks_.at(target).safepoint && loops_back(from, target)) put(out_, "  waiting = 1;\n");
       enter(target);
       put(out_, "  goto L_%08X;\n", target);
     } else {
@@ -165,14 +172,14 @@ class FunctionEmitter {
         if (ppc_lk(w)) {
           put(out_, "  s->lr = 0x%08Xu;\n", a + 4);
           sync();
-          if (t == an_.os.save_context) {
+          if (an_.os.saves(t)) {
             put(out_, "  if (!_setjmp(*ppc_save_point(g, 0x%08Xu))) f_%08X(g);\n", a + 4, t);
             return true;
           }
           transfer(t, "g->lr");
-          return t != an_.os.load_context;
+          return !an_.os.loads(t);
         }
-        jump(t);
+        jump(a, t);
         return false;
       }
       case Op::bc: {
@@ -190,11 +197,11 @@ class FunctionEmitter {
           return true;
         }
         if (always_taken(w)) {
-          jump(t);
+          jump(a, t);
           return false;
         }
         put(out_, "  if (ppc_bc_taken(s, 0x%08Xu)) {\n", w);
-        jump(t);
+        jump(a, t);
         put(out_, "  }\n");
         return true;
       }
@@ -230,7 +237,7 @@ class FunctionEmitter {
           for (uint32_t t : jt.targets) {
             if (!seen.insert(t).second) continue;
             put(out_, "  case 0x%08Xu:\n", t);
-            jump(t);
+            jump(a, t);
           }
           put(out_, "  }\n");
         }
@@ -331,8 +338,8 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
       an.functions.size());
   for (uint32_t a : an.spin_loops) put(table, "  0x%08Xu,\n", a);
   put(table, "};\nconst size_t ppc_gen_spin_loop_count = %zu;\n", an.spin_loops.size());
-  put(table, "const uint32_t ppc_gen_save_context = 0x%08Xu;\nconst uint32_t ppc_gen_load_context = 0x%08Xu;\n",
-      an.os.save_context, an.os.load_context);
+  put(table, "const PPCContextFunctions ppc_gen_contexts = {0x%08Xu, 0x%08Xu, 0x%08Xu, 0x%08Xu};\n", an.os.save_context,
+      an.os.load_context, an.os.save_jump, an.os.load_jump);
   put(table, "const uint32_t ppc_gen_entry = 0x%08Xu;\n", dol.entry);
   return write_file(fs::path(dir) / "funcs.h", funcs, error) && write_file(fs::path(dir) / "table.c", table, error);
 }

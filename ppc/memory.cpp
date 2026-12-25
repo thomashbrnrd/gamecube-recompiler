@@ -66,7 +66,7 @@ extern "C" uint8_t* ppc_alloc_ram(uint8_t** l2c) {
 RARE_CALL_OVER(ppc_read_slow);
 extern "C" [[gnu::used]] uint32_t RARE_CALL_BODY(ppc_read_slow)(PPCState* s, uint32_t ea, int size) {
   uint8_t* p = ppc_ram_ptr(s, ea, (uint32_t)size);  // through its uncached view
-  if (!p) p = ppc_l2c_ptr(s, ea, (uint32_t)size);
+  if (!p) p = ppc_other_ptr(s, ea, (uint32_t)size);
   if (p) {
     uint32_t v = 0;
     for (int i = 0; i < size; ++i) v = (v << 8) | p[i];
@@ -79,7 +79,7 @@ extern "C" PPC_RARE_CALL void ppc_write_elsewhere(PPCState* s, uint32_t ea, uint
 RARE_CALL_OVER(ppc_write_elsewhere);
 extern "C" [[gnu::used]] void RARE_CALL_BODY(ppc_write_elsewhere)(PPCState* s, uint32_t ea, uint32_t v, int size) {
   uint8_t* p = ppc_ram_ptr(s, ea, (uint32_t)size);  // through its uncached view
-  if (!p) p = ppc_l2c_ptr(s, ea, (uint32_t)size);
+  if (!p) p = ppc_other_ptr(s, ea, (uint32_t)size);
   if (p) {
     for (int i = size - 1; i >= 0; --i, v >>= 8) p[i] = (uint8_t)v;
     return;

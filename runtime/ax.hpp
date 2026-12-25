@@ -20,6 +20,7 @@ class AxMixer {
   int16_t next_sample(uint16_t* pb);
   void write_buses(uint32_t addr, Bus first, int count);
   void mix_into_main(uint32_t addr);
+  void load_surround(uint32_t addr, int left_sign);
   void output(uint32_t addr);
 
   uint8_t* ram_;

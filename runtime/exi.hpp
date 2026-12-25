@@ -32,6 +32,7 @@ class MemoryCard final : public ExiDevice {
 
  private:
   uint32_t address() const;
+  void format();
   void save(uint32_t offset, uint32_t size);
 
   std::string path_;

@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "disc.hpp"
+
 namespace ppc {
 
 struct Section {
@@ -23,9 +25,9 @@ struct Dol {
   uint32_t bss_address = 0;
   uint32_t bss_size = 0;
 
+  // A DOL file, or a disc image: its main executable.
   static std::optional<Dol> load(const std::string& path, std::string* error);
-  // The main executable of a raw GameCube disc image (DOL offset at 0x420 of the disc header).
-  static std::optional<Dol> load_from_disc(const std::string& path, std::string* error);
+  static std::optional<Dol> load(const Disc& disc, std::string* error);
   static std::optional<Dol> parse(const std::vector<uint8_t>& data, std::string* error);
 
   const Section* section_at(uint32_t addr) const;

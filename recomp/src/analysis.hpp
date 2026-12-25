@@ -36,9 +36,17 @@ struct Function {
 
 // OS functions the runtime takes over, recognised by their code rather than by address. 0 when absent.
 struct OsFunctions {
+  bool saves(uint32_t f) const { return f && (f == save_context || f == save_jump); }
+  bool loads(uint32_t f) const { return f && (f == load_context || f == load_jump); }
+
   uint32_t save_context = 0;  // OSSaveContext: returns 0, and 1 when the context is resumed
   uint32_t load_context = 0;  // OSLoadContext: restores a context and jumps to it with rfi
+  uint32_t save_jump = 0;     // setjmp of the CodeWarrior library; some games build their own threads on it
+  uint32_t load_jump = 0;     // longjmp
 };
+
+// Whether a jump from `from` to `to` can be the end of a busy-wait loop headed by `to`: such loops are short.
+inline bool loops_back(uint32_t from, uint32_t to) { return from - to < 48; }
 
 struct Analysis {
   std::map<uint32_t, Function> functions;

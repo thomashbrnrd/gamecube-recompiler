@@ -292,22 +292,42 @@ bool may_busy_wait(Op op, uint32_t w) {
   }
 }
 
+// The code from `a` as a busy-wait loop may contain it, up to and including `last`; a call may only lead to a few such
+// instructions and a return (a function that reads a flag).
+bool only_reads(const Dol& dol, uint32_t a, uint32_t last, RegSet* read_first, RegSet* written) {
+  constexpr uint32_t kMaxCallee = 6;
+  for (; a <= last; a += 4) {
+    const auto word = dol.read32(a);
+    if (!word) return false;
+    const uint32_t w = *word;
+    const Op op = decode(w);
+    if (op == Op::b && ppc_lk(w)) {
+      const uint32_t callee = ppc_branch_target(w, a);
+      uint32_t end = callee;
+      while (end < callee + 4 * kMaxCallee && dol.read32(end) != 0x4E800020u) {  // blr
+        const Op inner = decode(dol.read32(end).value_or(0));
+        if (inner == Op::b || inner == Op::bc) return false;
+        end += 4;
+      }
+      if (end == callee || dol.read32(end) != 0x4E800020u) return false;
+      if (!only_reads(dol, callee, end - 4, read_first, written)) return false;
+      continue;
+    }
+    RegSet reads, writes;
+    if (!may_busy_wait(op, w) || !register_effects(op, w, &reads, &writes)) return false;
+    *read_first |= reads & ~*written;
+    *written |= writes;
+  }
+  return true;
+}
+
 // A busy-wait loop only re-reads memory: no GPR carries a value from one iteration to the next.
 bool is_spin_loop(const Dol& dol, uint32_t head, uint32_t branch) {
   RegSet written = 0, read_first = 0;
-  for (uint32_t a = head; a <= branch; a += 4) {
-    const uint32_t w = *dol.read32(a);
-    const Op op = decode(w);
-    RegSet reads, writes;
-    if (!may_busy_wait(op, w) || !register_effects(op, w, &reads, &writes)) return false;
-    read_first |= reads & ~written;
-    written |= writes;
-  }
-  return !(read_first & written & kGprs);
+  return only_reads(dol, head, branch, &read_first, &written) && !(read_first & written & kGprs);
 }
 
 void find_spin_loops(const Dol& dol, Analysis& an) {
-  constexpr uint32_t kMaxLength = 12;
   std::set<uint32_t> heads;
   for (const auto& [start, f] : an.functions) {
     for (uint32_t a = f.start; a < f.end; a += 4) {
@@ -315,7 +335,7 @@ void find_spin_loops(const Dol& dol, Analysis& an) {
       const Op op = decode(w);
       if ((op != Op::b && op != Op::bc) || ppc_lk(w)) continue;
       const uint32_t t = ppc_branch_target(w, a);
-      if (t > a || t < f.start || (a - t) / 4 >= kMaxLength) continue;
+      if (t < f.start || !loops_back(a, t)) continue;
       if (is_spin_loop(dol, t, a)) heads.insert(t);
     }
   }
@@ -340,6 +360,9 @@ void find_os_functions(const Dol& dol, Analysis& an) {
     if (*dol.read32(start) == 0xBDA30034) an.os.save_context = start;  // stmw r13, 0x34(r3)
     // lwz r4, 0x198(r3); mtsrr0 r4; lwz r4, 0x19C(r3); mtsrr1 r4  (SRR0/SRR1 slots of OSContext)
     if (has_words(dol, f, {0x80830198, 0x7C9A03A6, 0x8083019C, 0x7C9B03A6})) an.os.load_context = start;
+    // mflr r5; mfcr r6; stw r5, 0(r3); stw r6, 4(r3); stw r1, 8(r3), and the opposite
+    if (has_words(dol, f, {0x7CA802A6, 0x7CC00026, 0x90A30000, 0x90C30004, 0x90230008})) an.os.save_jump = start;
+    if (has_words(dol, f, {0x80A30000, 0x80C30004, 0x7CA803A6})) an.os.load_jump = start;
   }
 }
 

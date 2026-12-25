@@ -13,7 +13,8 @@ namespace {
 
 int usage() {
   std::fprintf(stderr,
-               "usage: ppcrecomp opcodes <file.dol>              opcode histogram of the text sections\n"
+               "usage (a disc image does for file.dol):\n"
+               "       ppcrecomp opcodes <file.dol>              opcode histogram of the text sections\n"
                "       ppcrecomp disasm <file.dol>               one line per text word: address word op\n"
                "       ppcrecomp functions <file.dol> [out.tsv]  discover functions\n"
                "       ppcrecomp spinloops <file.dol>            heads of the busy-wait loops\n"
@@ -59,7 +60,8 @@ int cmd_functions(const ppc::Dol& dol, const char* out_path) {
   std::printf("unresolved indirect jumps (bctr): %zu\n", unresolved);
   std::printf("functions running into invalid code: %zu\n", invalid);
   std::printf("busy-wait loops: %zu\n", an.spin_loops.size());
-  std::printf("OSSaveContext %08X, OSLoadContext %08X\n", an.os.save_context, an.os.load_context);
+  std::printf("OSSaveContext %08X, OSLoadContext %08X, setjmp %08X, longjmp %08X\n", an.os.save_context,
+              an.os.load_context, an.os.save_jump, an.os.load_jump);
   std::printf("text coverage: %zu / %zu words (%.2f%%)\n", an.covered_words, an.text_words,
               100.0 * double(an.covered_words) / double(an.text_words));
 

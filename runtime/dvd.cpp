@@ -1,9 +1,5 @@
 #include "dvd.hpp"
 
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 #include <cstdio>
 #include <cstring>
 
@@ -24,26 +20,6 @@ enum : uint32_t { kStart = 1, kDma = 2 };
 constexpr uint64_t kCommandTicks = 40500;  // 1 ms
 
 }  // namespace
-
-Dvd::~Dvd() {
-  if (fd_ >= 0) close(fd_);
-}
-
-bool Dvd::open(const std::string& path, std::string* error) {
-  fd_ = ::open(path.c_str(), O_RDONLY);
-  struct stat st;
-  if (fd_ < 0 || fstat(fd_, &st) != 0) {
-    *error = "cannot open " + path;
-    return false;
-  }
-  size_ = uint64_t(st.st_size);
-  return true;
-}
-
-bool Dvd::read(uint64_t offset, void* out, uint32_t size) const {
-  if (fd_ < 0 || offset + size > size_) return false;
-  return pread(fd_, out, size, off_t(offset)) == ssize_t(size);
-}
 
 uint16_t Dvd::read16(uint32_t off) const {
   const uint32_t r = off / 4;

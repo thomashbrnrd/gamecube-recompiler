@@ -1,6 +1,6 @@
-# Exhibition, singles, Peach Dome: from a blank card to the first points of a match.
+# Exhibition, singles, Peach Dome: from a new card to the first points of a match.
 game GOME01
-# Warning, logos, title; formats the card, creates the file, then the menus: A accepts every default.
+# Warning, logos, title; creates the file, then the menus: A accepts every default.
 wait 900
 press a
 wait 240

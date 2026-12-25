@@ -5,7 +5,7 @@ Usage: tools/drive.py tests/routes/GM4P01/race-2p.txt [--out DIR] [--keep]
 
 A route is a list of control pipe commands (runtime/control.hpp: press, stick, wait, p2 ..., speed), plus:
   game GAMEID          which game (first line)
-  card PATH            memory card to start from (copied first; default: a blank card)
+  card PATH            memory card to start from (copied first; default: a new one, formatted)
   capture NAME         when the game gets there, save the window as DIR/NAME.png
 The game's messages go to DIR/log.txt.
 Lines starting with # are comments. The game runs 4 times faster unless the route says otherwise; --keep leaves
@@ -52,8 +52,7 @@ def main():
             [runtime / "ppcrun_native", dol, "--disc", iso, "--render", "--mute", "--speed", "4", "--control", pipe,
              "--memcard", card], stdout=subprocess.DEVNULL, stderr=open(log, "w"))
         try:
-            time.sleep(1)
-            with open(pipe, "w") as control:
+            with open(os.open(pipe, os.O_RDWR), "w") as control:  # not blocked by a game that never reads it
                 for l in lines:
                     if l.startswith(("game ", "card ")):
                         continue
@@ -77,10 +76,13 @@ def main():
         finally:
             if game_proc.poll() is None:
                 game_proc.terminate()
-                game_proc.wait()
+                try:
+                    game_proc.wait(5)
+                except subprocess.TimeoutExpired:  # stuck in a loop, it does not see the request
+                    game_proc.kill()
 
 
-def wait_for(log, text, proc, timeout=600):
+def wait_for(log, text, proc, timeout=30):
     end = time.time() + timeout
     while time.time() < end:
         if text in log.read_text(errors="replace"):

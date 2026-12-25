@@ -13,6 +13,7 @@ enum {
   PPC_L2C_SIZE = 16 * 1024,
 };
 #define PPC_L2C_BASE 0xE0000000u
+#define PPC_VM_BASE 0x7E000000u
 
 enum {
   PPC_SPR_XER = 1, PPC_SPR_LR = 8, PPC_SPR_CTR = 9, PPC_SPR_DSISR = 18, PPC_SPR_DAR = 19, PPC_SPR_DEC = 22,
@@ -75,6 +76,14 @@ struct PPCState {
 
 /* ---- memory ---- */
 
+/* With PPC_MIRRORED_RAM, s->ram heads a 4 GiB range laid out as the guest sees it:
+ * MEM1 at 0, 0x80000000 and 0xC0000000, the locked cache at 0xE0000000, blank memory elsewhere. An access then needs
+ * one bit test instead of a masked range check, and none at all when it cannot be to hardware registers. Set it to 0
+ * where address space cannot be laid out so (WebAssembly). */
+#ifndef PPC_MIRRORED_RAM
+#define PPC_MIRRORED_RAM 1
+#endif
+
 /* Cached (0x8...) and uncached (0xC...) views of MEM1 both map to physical RAM. */
 static inline uint8_t* ppc_ram_ptr(PPCState* s, uint32_t ea, uint32_t size) {
   uint32_t p = ea & 0x3FFFFFFFu;
@@ -84,6 +93,15 @@ static inline uint8_t* ppc_ram_ptr(PPCState* s, uint32_t ea, uint32_t size) {
 static inline uint8_t* ppc_l2c_ptr(PPCState* s, uint32_t ea, uint32_t size) {
   uint32_t off = ea - PPC_L2C_BASE;
   return off <= PPC_L2C_SIZE - size ? s->l2c + off : 0;
+}
+
+/* Memory other than MEM1: the locked cache, and the virtual memory of the SDK's VM library (up to 32 MiB below
+ * 0x80000000). The library fills its pages from ARAM when they are touched; here all of them are always present. */
+static inline uint8_t* ppc_other_ptr(PPCState* s, uint32_t ea, uint32_t size) {
+#if PPC_MIRRORED_RAM
+  if (ea >= PPC_VM_BASE && ea <= 0x80000000u - size) return s->ram + ea;
+#endif
+  return ppc_l2c_ptr(s, ea, size);
 }
 
 static inline void ppc_init_state(PPCState* s) {
@@ -106,13 +124,7 @@ PPC_RARE_CALL void ppc_write_slow8(PPCState* self, uint32_t ea, uint32_t v); /* 
 PPC_RARE_CALL void ppc_write_slow16(PPCState* self, uint32_t ea, uint32_t v);
 PPC_RARE_CALL void ppc_write_slow32(PPCState* self, uint32_t ea, uint32_t v);
 
-/* s->ram and s->l2c come from here. With PPC_MIRRORED_RAM, s->ram heads a 4 GiB range laid out as the guest sees it:
- * MEM1 at 0, 0x80000000 and 0xC0000000, the locked cache at 0xE0000000, blank memory elsewhere. An access then needs
- * one bit test instead of a masked range check, and none at all when it cannot be to hardware registers. Set it to 0
- * where address space cannot be laid out so (WebAssembly). */
-#ifndef PPC_MIRRORED_RAM
-#define PPC_MIRRORED_RAM 1
-#endif
+/* s->ram and s->l2c come from here. */
 uint8_t* ppc_alloc_ram(uint8_t** l2c);
 
 /* Whether [ea, ea + size) is in MEM1, at offset *p. The accesses below load s->ram before testing it: the compiler

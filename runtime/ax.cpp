@@ -61,7 +61,7 @@ void AxMixer::run_list(uint32_t addr, uint32_t words) {
     const uint16_t cmd = be16(p);
     p += 2;
     // Arguments past the list's end would send the mixer's output anywhere in RAM.
-    const size_t args = cmd == 0x04 || cmd == 0x10 || cmd == 0x0E ? 8 : cmd == 0x03 || cmd == 0x0F ? 0 : 4;
+    const size_t args = cmd == 0x04 || cmd == 0x05 || cmd == 0x10 || cmd == 0x0E || cmd == 0x12 ? 8 : cmd == 0x03 || cmd == 0x0F ? 0 : 4;
     if (p + args > end) return;
     switch (cmd) {
       case 0x00:  // setup: buses start silent (the game's initial values seen so far are all zero)
@@ -80,6 +80,7 @@ void AxMixer::run_list(uint32_t addr, uint32_t words) {
         mix_into_main(read);
         break;
       }
+      case 0x05:
       case 0x10: {  // aux B, the same
         const uint32_t write = arg32(), read = arg32();
         write_buses(write, kAuxBL, 3);
@@ -89,12 +90,20 @@ void AxMixer::run_list(uint32_t addr, uint32_t words) {
       case 0x06:  // main mix to RAM for the CPU
         write_buses(arg32(), kMainL, 3);
         break;
-      case 0x09:  // To validate: argument only (main mix address again)
-      case 0x11:  // To validate: argument only (surround buffer)
-        arg32();
+      case 0x07:  // start the main mix from the previous surround: the same in both speakers
+        load_surround(arg32(), 1);
         break;
-      case 0x0E: {  // output: surround buffer, then the 16-bit stereo block the audio DMA plays
-        arg32();
+      case 0x11:  // the same, in opposite phase
+        load_surround(arg32(), -1);
+        break;
+      case 0x09:  // main mix back from RAM (where 0x06 put it)
+        mix_into_main(arg32());
+        break;
+      case 0x12:  // compressor (threshold, frames, table): not done, only peaks would tell
+        p += 8;
+        break;
+      case 0x0E: {  // output: surround buffer, for the next list, then the 16-bit stereo block the audio DMA plays
+        write_buses(arg32(), kMainS, 1);
         output(arg32());
         break;
       }
@@ -223,6 +232,17 @@ void AxMixer::mix_into_main(uint32_t addr) {
   if (phys(addr) + 3 * kSamples * 4 > PPC_RAM_SIZE) return;
   for (int b = 0; b < 3; ++b)
     for (int i = 0; i < kSamples; ++i, p += 4) buses_[kMainL + b][i] += int32_t(be32(p));
+}
+
+void AxMixer::load_surround(uint32_t addr, int left_sign) {
+  const uint8_t* p = ram_ + phys(addr);
+  if (phys(addr) + kSamples * 4 > PPC_RAM_SIZE) return;
+  for (int i = 0; i < kSamples; ++i, p += 4) {
+    const int32_t v = int32_t(be32(p));
+    buses_[kMainL][i] = left_sign * v;
+    buses_[kMainR][i] = v;
+    buses_[kMainS][i] = 0;
+  }
 }
 
 void AxMixer::output(uint32_t addr) {

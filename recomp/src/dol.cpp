@@ -16,38 +16,23 @@ uint32_t be32(const std::vector<uint8_t>& d, size_t off) {
 }  // namespace
 
 std::optional<Dol> Dol::load(const std::string& path, std::string* error) {
+  Disc disc;
+  if (!disc.open(path, error)) return std::nullopt;
+  if (disc.is_gamecube()) return load(disc, error);
   std::ifstream in(path, std::ios::binary);
-  if (!in) {
-    *error = "cannot open " + path;
-    return std::nullopt;
-  }
-  std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  return parse(data, error);
+  return parse({std::istreambuf_iterator<char>(in), {}}, error);
 }
 
-std::optional<Dol> Dol::load_from_disc(const std::string& path, std::string* error) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) {
-    *error = "cannot open " + path;
-    return std::nullopt;
-  }
-  std::vector<uint8_t> header(0x430);
-  if (!in.read(reinterpret_cast<char*>(header.data()), std::streamsize(header.size()))) {
-    *error = path + " is too small for a disc image";
-    return std::nullopt;
-  }
-  const uint32_t offset = be32(header, 0x420);
-  std::vector<uint8_t> dol(0x100);
-  in.seekg(offset);
-  if (!in.read(reinterpret_cast<char*>(dol.data()), std::streamsize(dol.size()))) {
+std::optional<Dol> Dol::load(const Disc& disc, std::string* error) {
+  std::vector<uint8_t> offset(4), dol(0x100);
+  if (!disc.read(0x420, offset.data(), 4) || !disc.read(be32(offset, 0), dol.data(), dol.size())) {
     *error = "no executable at the offset the disc header gives";
     return std::nullopt;
   }
   uint32_t end = 0x100;  // the DOL ends with its furthest section
   for (int i = 0; i < 18; ++i) end = std::max(end, be32(dol, i * 4) + be32(dol, 0x90 + i * 4));
-  dol.resize(end);
-  in.seekg(offset);
-  if (end > 64u << 20 || !in.read(reinterpret_cast<char*>(dol.data()), std::streamsize(end))) {
+  if (end <= 64u << 20) dol.resize(end);
+  if (end > 64u << 20 || !disc.read(be32(offset, 0), dol.data(), end)) {
     *error = "cannot read the executable from the disc";
     return std::nullopt;
   }

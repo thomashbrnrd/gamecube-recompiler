@@ -2,7 +2,8 @@
 //
 // A guest call is a native call, so each OS thread needs its own native stack: a fiber. Only one fiber runs at
 // a time, which keeps runs deterministic. A thread is suspended where its context is saved (OSSaveContext, or
-// an interrupt taken at a safe point) and resumed by OSLoadContext with a longjmp back to that point.
+// an interrupt taken at a safe point) and resumed by OSLoadContext with a longjmp back to that point. The game's own
+// setjmp and longjmp work the same way: some games (Mario Party) switch between stacks of their own with them.
 #include <setjmp.h>
 
 #include <cstdio>
@@ -16,10 +17,10 @@
 #include "ppc_sem.h"
 #include "runtime.hpp"
 
-extern "C" const uint32_t ppc_gen_save_context;
-extern "C" const uint32_t ppc_gen_load_context;
-
 namespace {
+
+bool saves_context(uint32_t f) { return f && (f == ppc_gen_contexts.save_context || f == ppc_gen_contexts.save_jump); }
+bool loads_context(uint32_t f) { return f && (f == ppc_gen_contexts.load_context || f == ppc_gen_contexts.load_jump); }
 
 // ---- fibers (arm64) ----
 
@@ -69,7 +70,7 @@ PPCState* g_state;
 Fiber g_main;
 Fiber* g_current = &g_main;
 std::vector<std::unique_ptr<Fiber>> g_fibers;
-std::map<uint32_t, Resume> g_resumes;  // by OSContext address
+std::map<uint32_t, Resume> g_resumes;  // by address of the OSContext or jmp_buf
 Resume* g_pending = nullptr;           // where the fiber being switched to continues
 
 [[noreturn]] void fatal(const char* what, uint32_t value) {
@@ -139,12 +140,12 @@ uint32_t pending_vector(PPCState* s, bool idle) {
 
 }  // namespace
 
-extern "C" void ppc_load_context(PPC_NOESCAPE PPCState* s) {
+extern "C" void ppc_load_context(PPC_NOESCAPE PPCState* s, uint32_t function) {
   const uint32_t ctx = s->gpr[3];
-  // The game's own code restores the registers, recompiled with its final rfi only setting PC and MSR.
-  static const PPCFunc restore = ppc_lookup(ppc_gen_load_context);
-  restore(s);
-  s->pc = s->npc;
+  // The game's own code restores the registers: OSLoadContext, recompiled with its final rfi only setting PC and MSR,
+  // or longjmp, which returns to the LR it restored.
+  ppc_lookup(function)(s);
+  s->pc = function == ppc_gen_contexts.load_jump ? s->lr & ~3u : s->npc;
   auto it = g_resumes.find(ctx);
   static const bool trace = std::getenv("PPC_TRACE_CONTEXTS") != nullptr;  // read once: runs per thread switch
   if (trace)
@@ -242,8 +243,8 @@ extern "C" void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t ret
   }();
   (void)tail_init;
   g_state = s;
-  if (target == ppc_gen_load_context) ppc_load_context(s);
-  if (target == ppc_gen_save_context) fatal("OSSaveContext called indirectly", target);
+  if (loads_context(target)) ppc_load_context(s, target);
+  if (saves_context(target)) fatal("context saved through a pointer, from", return_pc);
   if (PPCFunc fn = ppc_lookup(target)) {
     fn(s);
     return;
@@ -252,15 +253,16 @@ extern "C" void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t ret
   // address from stopping early.
   const uint32_t sp = s->gpr[1];
   s->pc = target;
+  volatile uint32_t from = 0;  // the instruction before
   volatile bool after_rfi = false;  // also set when a saved context resumes here, as after its rfi
   for (;;) {
     if (s->pc == return_pc && s->gpr[1] >= sp) return;
-    if (s->pc == ppc_gen_load_context) ppc_load_context(s);
-    if (s->pc == ppc_gen_save_context && _setjmp(bind(s->gpr[3], s->lr)->buf)) {
+    if (loads_context(s->pc)) ppc_load_context(s, s->pc);
+    if (saves_context(s->pc) && _setjmp(bind(s->gpr[3], s->lr)->buf)) {
       after_rfi = true;
       continue;
     }
-    if (!after_rfi && is_spin_loop(s->pc)) {
+    if (!after_rfi && spins(from, s->pc)) {
       if (const uint32_t vector = pending_vector(s, true)) {
         if (_setjmp(bind(current_os_context(s), s->pc)->buf)) {
           after_rfi = true;
@@ -278,6 +280,7 @@ extern "C" void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t ret
       fn(s);
       if (!g_tail.empty()) g_tail[g_tail_next++ % g_tail.size()] = {s->lr | 2, s->gpr[1], s->ctr};  // its return
       s->pc = s->lr & ~3u;
+      from = 0;
       after_rfi = false;
       continue;
     }
@@ -286,6 +289,7 @@ extern "C" void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t ret
       continue;
     }
     const uint32_t w = ppc_read32(s, s->pc);
+    from = s->pc;
     if (!g_tail.empty()) g_tail[g_tail_next++ % g_tail.size()] = {s->pc, s->gpr[1], s->lr};
     ppc::execute(s, w);
     after_rfi = is_rfi(w);

@@ -473,7 +473,7 @@ PPC_SEM void ppc_op_dcbtst(PPCState* s, uint32_t w) { (void)s; (void)w; }
 PPC_SEM void ppc_op_dcbz(PPCState* s, uint32_t w) {
   uint32_t ea = ppc_ea_x(s, w) & ~31u;
   uint8_t* p = ppc_ram_ptr(s, ea, 32);
-  if (!p) p = ppc_l2c_ptr(s, ea, 32);
+  if (!p) p = ppc_other_ptr(s, ea, 32);
   if (p) memset(p, 0, 32);
 }
 

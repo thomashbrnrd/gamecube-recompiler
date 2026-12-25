@@ -22,13 +22,16 @@ d'un autre émulateur. Les points incertains sont marqués « à valider ».
 | `0002` | adresse | tête de la liste des voix (PB chaînés par leur premier mot) |
 | `0003` | — | traiter la liste des voix |
 | `0004` | écriture, lecture | bus aux A : écrit vers l'effet du CPU, relit son retour (tampons tournants par 3) |
-| `0010` | écriture, lecture | bus aux B, idem |
+| `0010` | écriture, lecture | bus aux B, idem ; `0005` dans les microcodes plus anciens (Melee) |
 | `0006` | adresse | mix principal (G, D, surround) vers la RAM |
-| `0011` | adresse | à valider (même adresse que le premier argument de `000E`) |
-| `0009` | adresse | à valider (même adresse que `0006`) |
+| `0007` | adresse | part du surround de la trame précédente (écrit par `000E`), le même à gauche et à droite |
+| `0011` | adresse | idem, en opposition de phase (−S à gauche, +S à droite) |
+| `0009` | adresse | ajoute au mix principal le tampon de `0006`, relu en RAM |
+| `0012` | seuil, trames, table | compresseur (Astérix) : non fait |
 | `000E` | surround, sortie | sortie : G/D en 16 bits vers le tampon joué par le DMA audio |
 | `000F` | — | fin de liste |
-Liste typique : `0000 0002 0003 0004 0010 0006 0011 0009 000E 000F` (sans voix : sans `0002 0003`).
+Liste typique : `0000 0002 0003 0004 0010 0006 0011 0009 000E 000F` (sans voix : sans `0002 0003`) ;
+Melee : `0000 0007 0002 0003 0004 0005 000E 000F` (pas de passage du mix principal par la RAM).
 
 ## Bloc de voix (PB), en mots de 16 bits
 | Mot | Champ |
@@ -57,7 +60,7 @@ Les blocs sont espacés de `0x1A0` octets ; la partie CPU de la voix suit le blo
 ## État de l'implémentation (`runtime/ax.cpp`)
 Fait : liste des voix, ADPCM / PCM16 / PCM8 depuis l'ARAM, boucle et arrêt, rééchantillonnage linéaire,
 enveloppe et volumes avec rampes, mises à jour par milliseconde, bus aux A/B vers le CPU et retour, sortie.
-Pas fait : ITD, anti-clic, FIR, surround (S non mixé dans G/D), rééchantillonnage polyphase.
+Pas fait : ITD, anti-clic, FIR, compresseur, rééchantillonnage polyphase.
 Vérifié hors écoute : `--wav` + spectrogramme (`ffmpeg … showspectrumpic`) montrent un signal musical (notes
 nettes) ; une boucle de 4,5 s se répète à l'identique (musique séquencée rejouée ou défaut de flux : à écouter).
 

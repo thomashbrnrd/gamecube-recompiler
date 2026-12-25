@@ -31,7 +31,6 @@ extern "C" const PPCFuncEntry ppc_gen_functions[];
 extern "C" const size_t ppc_gen_function_count;
 extern "C" const uint32_t ppc_gen_spin_loops[];
 extern "C" const size_t ppc_gen_spin_loop_count;
-extern "C" const uint32_t ppc_gen_save_context, ppc_gen_load_context;
 extern "C" const uint32_t ppc_gen_entry;
 #endif
 
@@ -355,7 +354,8 @@ void set_spin_loops(const uint32_t* heads, size_t count) {
   }
 }
 
-bool is_spin_loop(uint32_t pc) {
+bool spins(uint32_t from, uint32_t pc) {
+  if (!ppc::loops_back(from, pc)) return false;
   const uint32_t w = (pc - 0x80000000u) >> 2;
   return w < g_run.spin_bitmap.size() * 8 && (g_run.spin_bitmap[w >> 3] >> (w & 7)) & 1;
 }
@@ -450,7 +450,7 @@ int main(int argc, char** argv) {
 #endif
   if (!disc) return usage();
   std::string error;
-  auto dol = dol_path ? ppc::Dol::load(dol_path, &error) : ppc::Dol::load_from_disc(disc, &error);
+  auto dol = ppc::Dol::load(dol_path ? dol_path : disc, &error);
   if (!dol) return fail(app, error);
 #ifdef PPC_NATIVE
   if (dol->entry != ppc_gen_entry)
@@ -615,6 +615,7 @@ int main(int argc, char** argv) {
     const auto spin_loops = ppc::analyze(*dol).spin_loops;
     set_spin_loops(spin_loops.data(), spin_loops.size());
     bool after_rfi = false;
+    uint32_t from = 0;
     // PPC_WATCH=address: report every instruction that changes that word (finding what overwrites memory).
     const char* watch_env = std::getenv("PPC_WATCH");
     const uint32_t watch = watch_env ? uint32_t(std::strtoul(watch_env, nullptr, 16)) : 0;
@@ -631,7 +632,8 @@ int main(int argc, char** argv) {
       }
       last_pc = s->pc;
       if (!g_run.tail.empty()) g_run.tail[g_run.interpreted % g_run.tail.size()] = {s->pc, s->gpr[1], s->lr};
-      if (!after_rfi && is_spin_loop(s->pc)) take_exception(s.get(), true);
+      if (!after_rfi && spins(from, s->pc)) take_exception(s.get(), true);
+      from = s->pc;
       const uint32_t w = ppc_read32(s.get(), s->pc);
       ppc::execute(s.get(), w);
       if (is_mtmsr(w)) take_exception(s.get(), false);
@@ -642,7 +644,7 @@ int main(int argc, char** argv) {
 #ifdef PPC_NATIVE
   set_spin_loops(ppc_gen_spin_loops, ppc_gen_spin_loop_count);
   ppc_register_functions(ppc_gen_functions, ppc_gen_function_count);
-  ppc_enable_direct_calls(ppc_gen_save_context, ppc_gen_load_context);
+  ppc_enable_direct_calls(&ppc_gen_contexts);
   ppc_call(s.get(), dol->entry, 0);
   finish(s.get(), "entry point returned");
 #endif

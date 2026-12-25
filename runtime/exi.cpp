@@ -34,9 +34,10 @@ size_t command_size(uint8_t cmd) {
 
 bool MemoryCard::open(const std::string& path, std::string* error) {
   path_ = path;
-  data_.assign(kSize, 0xFF);  // erased flash: the game offers to format it
+  data_.assign(kSize, 0xFF);
   std::ifstream in(path, std::ios::binary);
   if (in) in.read(reinterpret_cast<char*>(data_.data()), kSize);
+  else format();
   std::ofstream out(path, std::ios::binary | std::ios::in | std::ios::out);
   if (!out) out.open(path, std::ios::binary);
   if (!out) {
@@ -45,6 +46,43 @@ bool MemoryCard::open(const std::string& path, std::string* error) {
   }
   out.write(reinterpret_cast<const char*>(data_.data()), kSize);
   return true;
+}
+
+// A new card is ready to use, as the console's menu would leave it: a header, then two copies of the directory and of
+// the block map, all blocks free. Games then create their save without asking anything.
+void MemoryCard::format() {
+  const auto put16 = [&](uint32_t at, uint32_t v) { data_[at] = uint8_t(v >> 8), data_[at + 1] = uint8_t(v); };
+  const auto checksum = [&](uint32_t from, uint32_t to, uint32_t at) {
+    uint32_t sum = 0, inverse = 0;
+    for (; from < to; from += 2) {
+      const uint32_t v = uint32_t(data_[from] << 8 | data_[from + 1]);
+      sum += v, inverse += v ^ 0xFFFF;
+    }
+    put16(at, (sum & 0xFFFF) == 0xFFFF ? 0 : sum);
+    put16(at + 2, (inverse & 0xFFFF) == 0xFFFF ? 0 : inverse);
+  };
+  constexpr uint32_t kBlock = 0x2000, kBlocks = kSize / kBlock, kSystemBlocks = 5;
+
+  // Serial number: the slot's flash ID (blank, see IplDevice) scrambled by the time of formatting (0 here).
+  std::memset(data_.data(), 0, 0x26);
+  uint32_t random = 0;
+  for (int i = 0; i < 12; ++i) {
+    random = (random * 1103515245 + 12345) >> 16;
+    data_[size_t(i)] = uint8_t(random);
+    random = ((random * 1103515245 + 12345) >> 16) & 0x7FFF;
+  }
+  put16(0x22, kSize >> 17);  // Mbit
+  checksum(0, 0x1FC, 0x1FC);
+  for (uint32_t copy = 0; copy < 2; ++copy) {
+    const uint32_t directory = (1 + copy) * kBlock, map = (3 + copy) * kBlock;
+    put16(directory + 0x1FFA, copy);  // the higher count is the current copy
+    checksum(directory, directory + 0x1FFC, directory + 0x1FFC);
+    std::memset(&data_[map], 0, kBlock);
+    put16(map + 4, copy);
+    put16(map + 6, kBlocks - kSystemBlocks);
+    put16(map + 8, kSystemBlocks - 1);  // last block given
+    checksum(map + 4, map + kBlock, map);
+  }
 }
 
 void MemoryCard::select() {

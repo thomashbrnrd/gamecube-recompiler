@@ -18,6 +18,7 @@ int usage() {
                "       ppcrecomp disasm <file.dol>               one line per text word: address word op\n"
                "       ppcrecomp functions <file.dol> [out.tsv]  discover functions\n"
                "       ppcrecomp waitloops <file.dol>            heads of the loops that wait for an interrupt\n"
+               "       ppcrecomp files <disc> [path out]         list the disc's files, or extract one\n"
                "       ppcrecomp emit <file.dol> <dir>           generate C code, one function per guest function\n");
   return 2;
 }
@@ -91,10 +92,28 @@ int cmd_emit(const ppc::Dol& dol, const char* dir) {
   return 0;
 }
 
+int cmd_files(const char* disc_path, const char* path, const char* out_path) {
+  ppc::Disc disc;
+  std::string error;
+  if (!disc.open(disc_path, &error)) {
+    std::fprintf(stderr, "error: %s\n", error.c_str());
+    return 1;
+  }
+  for (const auto& f : disc.files()) {
+    if (!path) std::printf("%10u  %s\n", f.size, f.path.c_str());
+    else if (f.path == path) {
+      std::vector<char> data(f.size);
+      return disc.read(f.offset, data.data(), f.size) && std::ofstream(out_path, std::ios::binary).write(data.data(), f.size) ? 0 : 1;
+    }
+  }
+  return path ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   if (argc < 3) return usage();
+  if (!std::strcmp(argv[1], "files")) return cmd_files(argv[2], argc > 4 ? argv[3] : nullptr, argc > 4 ? argv[4] : nullptr);
   std::string error;
   auto dol = ppc::Dol::load(argv[2], &error);
   if (!dol) {

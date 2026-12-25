@@ -27,6 +27,7 @@ personnage et du décor, combat contre l'ordinateur. Essayé par script seulemen
 - **Banc** : `tests/routes/RSBE01/bench.txt` (Zelda immobile contre Mario niveau 3, Battlefield). Sauvegarde prête :
   `~/Library/Application Support/ppcrecomp/RSBE01/test-cards/save`, produite par `save.txt --nand`. Brawl sauvegarde dans `title/00010000`, Mario
   Kart Wii dans `title/00010004`.
-  Résultat (`docs/benchmarks/RSBE01.md`), instructions par image en combat : 66,9 M modules interprétés, **38,3 M avec `sora_melee` compilé**, 30,1 M
-  pour Dolphin. Énergie CPU 13,1 → 5,5 mJ par image (Dolphin 6,0). Combat identique (mêmes dégâts, même place), et la partie de l'utilisateur
+  Résultat (`docs/benchmarks/RSBE01.md`), instructions par image en combat : 66,9 M modules interprétés, 38,3 M avec `sora_melee` compilé, **37,3 M avec le
+  profil de jeu** (`tools/record_profile.py RSBE01`), 30,1 M pour Dolphin. Énergie CPU 13,1 → 6 mJ par image (Dolphin 6,0). L'interpréteur ne pèse
+  presque plus. **Regarder les captures de Dolphin** : deux passages où il était resté dans la vidéo ont été jetés. Combat identique (mêmes dégâts, même place), et la partie de l'utilisateur
   rejouée arrive à la même image, avec les mêmes nombres de tracés tout du long.

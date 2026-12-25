@@ -64,6 +64,7 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
   `Mako-Mac.dmg` et `Mako-Windows.zip` ne changent pas : `docs/install.md` y pointe.
 - **Guide d'installation** : `docs/install.md`, page du site et « Read Me First » des deux fichiers.
 - **Aucun jeu en natif** dans ces versions : la traduction demande encore des outils de développement, tout passe par Dolphin.
+- L’essai joue avec une manette PlayStation virtuelle (ViGEm) : le Windows serveur de GitHub n’a pas le pilote des manettes Xbox.
 - Ni signature Apple ni signature Windows : les deux systèmes avertissent à la première ouverture.
 - **Windows** (`shell_win.cpp`) : page dans WebView2 ; Dolphin cherché dans les dossiers habituels, sinon montré par le joueur ; jonctions à la place des
   liens ; fermeture du jeu par sa fenêtre. Une vraie manette Xbox est reconnue (chez un ami, 2026-12-25) ; pas encore de vrai jeu essayé ; illustrations moins bien cadrées (pas de Vision).

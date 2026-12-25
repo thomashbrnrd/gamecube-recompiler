@@ -476,5 +476,6 @@ int main(int count, char** arguments) {
   load_settings();
   set_native_players(native_ports(), {});                                       // in case the launcher was closed during a game
   const bool windowed = count > 1 && !std::strcmp(arguments[1], "--windowed");  // to work on it
+  settings.try_emplace("fullscreen", "On");
   shell::run({file_of, on_message, tick}, !windowed && settings["fullscreen"] != "Off");
 }

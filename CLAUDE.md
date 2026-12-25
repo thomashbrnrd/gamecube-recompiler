@@ -407,7 +407,6 @@ pour Melee et Brawl sur manette PlayStation. Jeu en ligne, voies
 trajet `RFEP01/fight`, sauvegarde de test et pièges : **`docs/RFEP01.md`** ; mesures : `docs/benchmarks/RFEP01.md`.
 
 ## Lanceur (commencé le 2026-12-25)
-Commits conventionnels (`feat(mako): …`, `fix(mako): …`) pour tout ce qui touche `launcher/` : la version suivante s'en déduit.
 `launcher/` : grille de jeux à la manette, natif quand un build est prêt, sinon le Dolphin de l'utilisateur. Suivi dans une discussion à part :
 **`docs/lanceur.md`** : ne pas y toucher ailleurs que dans cette discussion (demande de l'utilisateur).
 

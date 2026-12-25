@@ -5,8 +5,7 @@ Contexte pour Claude Code. Échanges en français, code / identifiants / comment
 ## Objectif
 **Cap fixé par l'utilisateur le 2026-12-24** : un recompilateur **général**, qui prend un jeu GameCube et en fait un jeu
 jouable sur macOS (et non plus un portage du seul Path of Radiance), **plus performant que Dolphin sur les plus gros
-jeux**. **Nom et produit visé (2026-12-25)** : l'utilisateur aime beaucoup le nom **Mako** (renommage du dépôt et de l'app pas encore
-fait) ; installation par Homebrew, voire App Store ; un lanceur très simple, piloté à la manette comme une console (manettes en
+jeux**. **Nom et produit visé (2026-12-25)** : l'utilisateur aime beaucoup le nom **Mako** (dépôt GitHub renommé `mako` le 2026-12-25 ; le dossier local garde son nom) ; installation par Homebrew, voire App Store ; un lanceur très simple, piloté à la manette comme une console (manettes en
 direct, ajout d'un disque, jaquettes, clair/sombre). Page d'accueil du site : c'est `docs/README.md`, texte unique en anglais (aussi affiché par GitHub), mis en page par `docs/_layouts/default.html` ; GitHub Pages sert `docs/` avec Jekyll, sans action. L'essayer : `tools/preview_site.sh`. Ensuite la **Wii,
 en commençant par Mario Kart Wii** : `docs/wii.md`. Autres jeux essayés : `docs/compatibilite.md` (`tools/try_game.py`), images
 comparées et notées face à Dolphin par `tools/compare_images.py <ID> --save`. Page « jeu par jeu » (`docs/games.html`) : ses chiffres viennent de

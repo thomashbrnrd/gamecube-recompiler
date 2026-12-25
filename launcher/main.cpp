@@ -149,14 +149,20 @@ static std::string base64(const std::vector<uint32_t>& pixels) {
   return out;
 }
 
+// Builds are found in Native/<ID>: "game", the executable, and possibly "disc", an image it can read (register_native.py).
+static bool is_native(const std::string& id, const Game& game) {
+  const fs::path native = data / "Native" / id;
+  return fs::exists(native / "game") && (fs::exists(native / "disc") || game.native_readable);
+}
+
 static void send_games() {
   std::string list;
   for (const auto& [id, game] : games) {
     const std::string part = read_file(art(id + "-cover.txt"));
     list += "{id:" + json(id) + ",title:" + json(game.info.title) + ",header:" + json(game.info.header) +
             ",file:" + json(game.disc.stem().string()) + ",wii:" + (game.info.wii ? "true" : "false") +
-            ",banner:" + json(base64(game.info.banner)) + ",cover:" + (part.empty() ? "null" : part) +
-            ",logo:" + (fs::exists(art(id + "-logo.png")) ? "true" : "false") + "},";
+            ",native:" + (is_native(id, game) ? "true" : "false") + ",banner:" + json(base64(game.info.banner)) +
+            ",cover:" + (part.empty() ? "null" : part) + ",logo:" + (fs::exists(art(id + "-logo.png")) ? "true" : "false") + "},";
   }
   send("games:[" + list + "]");
 }
@@ -231,17 +237,16 @@ static std::vector<Player> players() {
   return list;
 }
 
-// ---- The game that runs: its native build when there is one, Dolphin otherwise. The player is not told which.
+// ---- The game that runs: its native build when there is one, Dolphin otherwise.
 
 static SDL_Process* process;
 static uint64_t stop_asked;
 
 static fs::path native_ports() { return data.parent_path().parent_path() / "ppcrecomp" / "input.json"; }
 
-// Builds are found in Native/<ID>: "game", the executable, and possibly "disc", an image it can read (register_native.py).
 static std::vector<std::string> command(const std::string& id, const Game& game) {
   const fs::path native = data / "Native" / id;
-  if (fs::exists(native / "game") && (fs::exists(native / "disc") || game.native_readable)) {
+  if (is_native(id, game)) {
     set_native_players(native_ports(), players());
     const fs::path disc = fs::exists(native / "disc") ? fs::canonical(native / "disc") : game.disc;
     return {fs::canonical(native / "game").string(), "--disc", disc.string(), "--render", "--fullscreen"};

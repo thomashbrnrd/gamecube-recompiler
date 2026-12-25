@@ -66,11 +66,18 @@ function picture(game) {
   if (game.logo) box.append(element('img', { className: 'logo', src: `art/${game.id}-logo.png`, alt: '' }));
   else if (game.banner) box.append(element('img', { className: 'banner', src: game.banner, alt: '' }));
   else box.append(element('div', { className: 'name', textContent: game.title }));
+  const engine = element('span', { className: `engine ${game.native ? 'native' : ''}`, textContent: game.native ? 'Native' : 'Dolphin' });
+  engine.insertAdjacentHTML('afterbegin', '<svg aria-hidden="true"><use href="#bolt"/></svg>');
+  box.append(engine);
   return box;
 }
 
 function tile(game) {
-  const made = element('button', { className: 'tile', ariaLabel: game.title, onclick: () => open(game) }, picture(game));
+  const made = element(
+    'button',
+    { className: 'tile', ariaLabel: `${game.title}, ${game.native ? 'native' : 'with Dolphin'}`, onclick: () => open(game) },
+    picture(game),
+  );
   made.dataset.id = game.id;
   return made;
 }
@@ -495,12 +502,13 @@ function demo(word, id) {
   if (word === 'ready') {
     receive({ settings: { folders: 'Demonstration' }, controllers: [] });
     receive({
-      games: names.map(title => ({
+      games: names.map((title, i) => ({
         id: title.replace(' ', ''),
         title,
         header: '',
         file: title,
         wii: false,
+        native: i % 3 === 0,
         banner: '',
         cover: null,
         logo: false,

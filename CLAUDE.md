@@ -9,7 +9,8 @@ jeux**. **Nom et produit visé (2026-12-25)** : l'utilisateur aime beaucoup le n
 fait) ; installation par Homebrew, voire App Store ; un lanceur très simple, piloté à la manette comme une console (manettes en
 direct, ajout d'un disque, jaquettes, clair/sombre). Page de présentation : `docs/index.html` (GitHub Pages). Ensuite la **Wii,
 en commençant par Mario Kart Wii** : `docs/wii.md`. Autres jeux essayés : `docs/compatibilite.md` (`tools/try_game.py`), images
-comparées à Dolphin par `tools/compare_images.py`.
+comparées et notées face à Dolphin par `tools/compare_images.py <ID> --save`. Page « jeu par jeu » (`docs/games.html`) : ses chiffres viennent de
+`docs/games.json`, écrit par `--save` de cet outil et du banc ; l'état de chaque jeu s'y change à la main.
 Deux jeux de référence, chacun avec son benchmark à maintenir (`tests/routes/<ID>/bench.txt`,
 `tools/bench_dolphin.py <ID>`, résultats versionnés) : Fire Emblem: Path of Radiance (`GFEP01`), Mario Kart: Double
 Dash!! (`GM4P01`). Mario Power Tennis (`GOME01`), retiré du banc le 2026-12-24, joue un match depuis le 2026-12-25 : à remettre. Tant que Dolphin est devant, l'optimisation continue, sauf gros

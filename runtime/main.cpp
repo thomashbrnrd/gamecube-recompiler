@@ -221,11 +221,12 @@ void boot_globals_wii(uint8_t* ram, const Ios& ios, bool pal) {
   put32(ram, 0x2C, 0x23);
   put32(ram, 0xF8, 243000000);
   put32(ram, 0xFC, 729000000);
-  constexpr uint32_t kMem2End = 0x933E0000, kIpcEnd = 0x93400000;  // what IOS leaves to the game
+  // What IOS leaves to the game, then its own buffers: later ones are smaller (IOS 21 against 36 and 55, seen in Dolphin).
+  const uint32_t mem2_end = ios.version() >> 16 < 28 ? 0x933E0000 : 0x935E0000, ipc_end = mem2_end + 0x20000;
   for (auto [at, value] : std::initializer_list<std::pair<uint32_t, uint32_t>>{
            {0x3100, PPC_RAM_SIZE}, {0x3104, PPC_RAM_SIZE}, {0x3108, 0x81800000}, {0x3110, 0x81800000},
-           {0x3118, PPC_MEM2_SIZE}, {0x311C, PPC_MEM2_SIZE}, {0x3120, kIpcEnd}, {0x3124, 0x90000800},
-           {0x3128, kMem2End}, {0x3130, kMem2End}, {0x3134, kIpcEnd}, {0x3138, 0x11},
+           {0x3118, PPC_MEM2_SIZE}, {0x311C, PPC_MEM2_SIZE}, {0x3120, ipc_end}, {0x3124, 0x90000800},
+           {0x3128, mem2_end}, {0x3130, mem2_end}, {0x3134, ipc_end}, {0x3138, 0x11},
            {0x3140, ios.version()}, {0x3144, 0x00030110}, {0x3148, 0x93600000}, {0x314C, 0x93620000}, {0x3158, 0xFF16},
            {0x3180, uint32_t(ram[0]) << 24 | uint32_t(ram[1]) << 16 | uint32_t(ram[2]) << 8 | ram[3]},
            {0x3184, 0x80000000}, {0x3188, ios.version()}})

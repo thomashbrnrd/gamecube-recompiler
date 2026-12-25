@@ -33,5 +33,11 @@ relue image par image. « Jusqu'où » dit ce qui a été vu, pas ce qui est gar
 
 ## Comparer une scène avec Dolphin
 
-`python3 tools/compare_images.py <ID> --scenario trajet.txt` joue le même trajet des deux côtés et écrit, par capture, notre
-image, celle de Dolphin et leur différence. Les deux chargent à leur rythme : capturer des écrans qui attendent le joueur.
+`python3 tools/compare_images.py <ID> --card CARTE [--save]` joue `tests/routes/<ID>/images.txt` des deux côtés et note chaque écran :
+part des pixels semblables (écart d'au plus 16 sur 255 par couleur, en 640×480, bords noirs retirés de chaque côté). Quatre images par écran et par
+côté : les pixels qui changent de l'une à l'autre sont animés et ne sont pas notés ; la part fixe de l'écran est donnée à côté de la note. Il écrit aussi notre image, celle de Dolphin et leur différence dans `build/compare/<ID>/` :
+**les regarder avant de croire une note**. `--again` recalcule sans rejouer ; `--save` met à jour la page.
+
+Pièges : les deux chargent à leur rythme, donc capturer des écrans qui attendent le joueur ; une animation lente
+(compte à rebours, chronomètre) peut échapper au tri et faire baisser la note sans être un défaut ; une part fixe faible rend la note peu parlante. L'écran « Start » de
+Fire Emblem a été retiré : Dolphin était resté sur le menu précédent (9,9 %, sans rapport avec le rendu).

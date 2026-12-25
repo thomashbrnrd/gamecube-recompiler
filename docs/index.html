@@ -3,65 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mako: your GameCube discs, native on the Mac</title>
-<meta name="description" content="Mako translates your own GameCube discs into native Mac programs. Open source, in development.">
+<title>Mako: your GameCube and Wii discs, native on the Mac</title>
+<meta name="description" content="Mako translates your own GameCube and Wii discs into native Mac programs. Open source, in development.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b2a3c'/><path d='M7 24C10 13 16 7 25 6c-4 5-4 11-1 18z' fill='%235fe0d0'/></svg>">
-<style>
-:root{color-scheme:light;--bg:#eef6f7;--deep:#cfe6ea;--card:#fff;--ink:#0b2430;--soft:#46636f;--line:#c3d9de;--accent:#00796d;--on:#fff;--wave:#a5d2d9;--fin:#174457}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#071923;--deep:#0a2431;--card:#0e2b3a;--ink:#e8f5f6;--soft:#9dbbc5;--line:#1d4354;--accent:#5fe0d0;--on:#062029;--wave:#0f3a4c;--fin:#5fe0d0}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#071923;--deep:#0a2431;--card:#0e2b3a;--ink:#e8f5f6;--soft:#9dbbc5;--line:#1d4354;--accent:#5fe0d0;--on:#062029;--wave:#0f3a4c;--fin:#5fe0d0}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
-.wrap{max-width:1040px;margin:auto;padding:0 24px}
-header{display:flex;justify-content:space-between;align-items:center}
-header.wrap{padding-top:20px}
-header b{font-size:21px}
-a{color:var(--accent)}
-button{font:inherit;color:inherit;cursor:pointer}
-:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-#theme{background:none;border:1px solid var(--line);border-radius:99px;padding:5px 15px;font-size:15px}
-.hero{position:relative;overflow:hidden;padding-bottom:170px}
-h1{font-size:clamp(40px,7.5vw,78px);line-height:1.03;letter-spacing:-.03em;margin:70px 0 20px;max-width:12ch;text-wrap:balance}
-h2{font-size:clamp(27px,4vw,38px);line-height:1.15;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
-h3{margin:0 0 6px;font-size:19px}
-p{margin:0 0 14px;max-width:62ch}
-.lead{font-size:21px;color:var(--soft);max-width:44ch}
-.soft{color:var(--soft)}
-.cta{display:inline-block;margin:14px 14px 0 0;padding:12px 24px;border-radius:99px;background:var(--accent);color:var(--on);text-decoration:none;font-weight:600}
-.sea{position:absolute;inset:auto 0 0;width:100%;height:150px}
-.sea .fin{fill:var(--fin);animation:swim 16s ease-in-out infinite alternate}
-.sea .w1{fill:var(--wave)}.sea .w2{fill:var(--deep)}
-@keyframes swim{from{transform:translate(120px,0)}to{transform:translate(900px,8px)}}
-@media(prefers-reduced-motion:reduce){.sea .fin{animation:none;transform:translate(700px,0)}}
-section{padding:72px 0}
-.deep{background:var(--deep)}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:36px;margin-top:30px}
-.steps p{color:var(--soft)}
-.launcher{margin-top:28px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px;min-height:330px;display:flex;flex-direction:column;gap:20px}
-.bar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:15px;color:var(--soft)}
-.shelf{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;flex:1}
-.game{border:0;border-radius:14px;padding:16px;min-height:190px;display:flex;align-items:flex-end;text-align:left;font-weight:600;color:#fff;transition:transform .15s}
-.game:nth-child(1){background:linear-gradient(160deg,#d9623b,#7c2440)}
-.game:nth-child(2){background:linear-gradient(160deg,#2f8f6b,#12405a)}
-.game:nth-child(3){background:linear-gradient(160deg,#6a5bd0,#26235f)}
-.game:nth-child(4){background:none;border:2px dashed var(--line);color:var(--soft)}
-.game:focus{transform:scale(1.04);outline:4px solid var(--accent);outline-offset:3px}
-@media(max-width:640px){.shelf{grid-template-columns:repeat(2,1fr)}.game{min-height:130px}}
-.row{display:grid;grid-template-columns:90px 1fr;gap:6px 14px;align-items:center;margin:6px 0;font-variant-numeric:tabular-nums;font-size:16px}
-.fill{background:var(--wave);border-radius:6px;padding:5px 12px;white-space:nowrap}
-.mako .fill{background:var(--accent);color:var(--on);font-weight:600}
-.scene{margin:26px 0 0;max-width:760px}
-.table{overflow-x:auto}
-table{border-collapse:collapse;width:100%;margin-top:18px}
-td,th{text-align:left;padding:11px 16px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
-footer{padding:36px 0 60px;color:var(--soft);font-size:15px}
-</style>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
 <div class="hero">
   <header class="wrap"><b>Mako</b><button id="theme" type="button">Light or dark</button></header>
   <div class="wrap">
-    <h1>Your GameCube discs, native on the Mac</h1>
+    <h1>Your GameCube and Wii discs, native on the Mac</h1>
     <p class="lead">Mako translates a game from your own disc into a real Mac program. Plug in a controller and play.</p>
     <a class="cta" href="https://github.com/thomashbrnrd/gamecube-recompiler">See the code</a>
     <span class="soft">In development: no download yet.</span>
@@ -112,17 +63,8 @@ footer{padding:36px 0 60px;color:var(--soft);font-size:15px}
 
 <section><div class="wrap">
   <h2>What runs today</h2>
-  <div class="table"><table>
-    <tr><th>Game</th><th>How far it goes</th></tr>
-    <tr><td>Fire Emblem: Path of Radiance</td><td>Playable</td></tr>
-    <tr><td>Mario Kart: Double Dash!!</td><td>Playable, including two players</td></tr>
-    <tr><td>Mario Kart Wii (Wii)</td><td>Playable with a GameCube controller: a full Grand Prix, battles, up to four players</td></tr>
-    <tr><td>Mario Power Tennis</td><td>A match can be played</td></tr>
-    <tr><td>Asterix &amp; Obelix XXL</td><td>Reaches the first level</td></tr>
-    <tr><td>Gauntlet: Dark Legacy</td><td>Reaches the first area</td></tr>
-    <tr><td>Super Smash Bros. Melee, Mario Party 6, Super Mario Strikers, Zelda: Four Swords Adventures, Harry Potter and the Goblet of Fire</td><td>Menus work; not played further yet</td></tr>
-  </table></div>
-  <p class="soft" style="margin-top:20px">Next: more games on both consoles.</p>
+  <p>Eleven games tried so far, on GameCube and Wii. Three are playable, with sound and saves; one more plays a match.</p>
+  <a class="cta" href="games.html">Game by game: how playable, how faithful, how fast</a>
 </div></section>
 
 <footer class="wrap">

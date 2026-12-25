@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mako, game by game: playable, faithful, fast</title>
+<meta name="description" content="Every game tried with Mako: how far it plays, how closely its picture matches, and its performance against the Dolphin emulator.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b2a3c'/><path d='M7 24C10 13 16 7 25 6c-4 5-4 11-1 18z' fill='%235fe0d0'/></svg>">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="wrap"><nav><a href="./"><b>Mako</b></a></nav><button id="theme" type="button">Light or dark</button></header>
+<main class="wrap">
+  <h1 style="font-size:clamp(36px,6vw,60px);max-width:16ch;margin-top:50px">Game by game</h1>
+  <p class="lead">How far each game plays, how closely it matches, and how it compares with the Dolphin emulator.</p>
+  <div id="measured"></div>
+  <section style="padding-bottom:20px">
+    <h2>Tried, not measured yet</h2>
+    <div class="table"><table id="others"><tr><th>Game</th><th>Console</th><th>State</th></tr></table></div>
+  </section>
+  <section>
+    <h2>How to read this</h2>
+    <h3>Picture match</h3>
+    <p class="soft">The same screens, played the same way in Mako and in Dolphin. What is animated never falls at the same instant on both sides, so moving pixels are left out. The score is the share of the others that look the same: at most 16 apart, out of 255, on every colour, at the console's own resolution. The figure shown is the average of the screens listed. What differs is mostly thin outlines, about a pixel apart.</p>
+    <p class="soft">The reference is Dolphin, not a real console, and the score covers only the still parts of the screens listed: neither animations, nor the rest of the game, nor its sound.</p>
+    <h3>Processor accuracy</h3>
+    <p class="soft">The translation itself is the same for every game. It is checked against Dolphin's interpreter, instruction by instruction: 139 instructions, 3,552 cases, no unexplained difference.</p>
+    <h3>Performance</h3>
+    <p class="soft">Same scene on both sides, on an Apple M4, at three times the original resolution. Instructions per frame are the steadiest measure of the work done. The 99th percentile frame time tells how smooth it is: 99 frames out of 100 are at least that quick, and 16.7 ms is a perfect 60 frames per second. <a href="https://github.com/thomashbrnrd/gamecube-recompiler/tree/main/docs/benchmarks">All the measurements</a></p>
+  </section>
+</main>
+<footer class="wrap"><p>An independent project, not affiliated with or endorsed by Nintendo. Game names belong to their owners.</p></footer>
+<script>
+const root = document.documentElement;
+const saved = localStorage.getItem('theme');
+if (saved) root.dataset.theme = saved;
+document.getElementById('theme').onclick = () => {
+  const dark = getComputedStyle(root).colorScheme === 'dark';
+  localStorage.setItem('theme', root.dataset.theme = dark ? 'light' : 'dark');
+};
+
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+const day = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric'});
+const METRICS = [['instructions_per_frame', 'Instructions per frame, in millions'], ['cpu_percent', 'Processor use, in % of one core'],
+                 ['p99_ms', '99th percentile frame time, in ms']];
+
+function bars(sides) {
+  const box = el('div', {className: 'steps', style: 'margin-top:8px;gap:24px'});
+  for (const [key, label] of METRICS) {
+    const ours = sides.ours[key], theirs = sides.dolphin[key];
+    if (ours === undefined || theirs === undefined) continue;
+    const row = (name, v, cls) => {
+      const fill = el('div', {className: 'fill', textContent: v});
+      fill.style.width = 100 * v / Math.max(ours, theirs) + '%';
+      return el('div', {className: 'row ' + cls}, el('span', {textContent: name}), fill);
+    };
+    box.append(el('div', {}, el('span', {className: 'soft', textContent: label}), row('Mako', ours, 'mako'), row('Dolphin', theirs, '')));
+  }
+  return box;
+}
+
+function card(g) {
+  const c = el('article', {className: 'card'}), head = el('header');
+  head.append(el('div', {}, el('h2', {textContent: g.name}), el('div', {textContent: `${g.console} · ${g.state}`}), el('div', {className: 'soft', textContent: g.note})));
+  c.append(head);
+  if (g.image) {
+    const v = Object.entries(g.image.values), mean = v.reduce((s, [, x]) => s + x.match, 0) / v.length;
+    head.append(el('div', {className: 'score'}, el('b', {textContent: mean.toFixed(1) + ' %'}), el('span', {className: 'soft', textContent: 'picture match with Dolphin'})));
+    const t = el('table', {}, el('tr', {}, ...['Screen', 'Match', 'Still part of the screen'].map(h => el('th', {textContent: h}))));
+    for (const [name, x] of v) t.append(el('tr', {}, el('td', {textContent: name.replaceAll('-', ' ')}), el('td', {textContent: x.match.toFixed(1) + ' %'}), el('td', {textContent: x.still.toFixed(0) + ' %'})));
+    c.append(el('details', {}, el('summary', {textContent: `The ${v.length} screens compared, on ${day(g.image.date)}`}), t));
+  }
+  if (g.speed) {
+    const runs = Math.min(...Object.values(g.speed.values).flatMap(sides => [sides.ours.runs, sides.dolphin.runs]));
+    for (const [scene, sides] of Object.entries(g.speed.values)) {
+      if (scene === 'unlimited') continue;  // both hit the display's limit
+      c.append(el('div', {className: 'scene', style: 'max-width:none'}, el('h3', {textContent: 'Performance: ' + scene}), bars(sides)));
+    }
+    c.append(el('p', {className: 'soft', style: 'margin-top:16px;font-size:15px', textContent: `Lower is better. Measured on ${day(g.speed.date)}, ${runs === 1 ? 'one run' : `median of ${runs} runs`} on each side.`}));
+  }
+  return c;
+}
+
+fetch('games.json').then(r => r.json()).then(games => {
+  for (const g of Object.values(games))
+    if (g.image || g.speed) measured.append(card(g));
+    else others.append(el('tr', {}, el('td', {textContent: g.name}), el('td', {textContent: g.console}), el('td', {textContent: `${g.state}: ${g.note}`})));
+}).catch(() => measured.append(el('p', {textContent: 'The measurements could not be loaded. Reload the page to try again.'})));
+</script>
+</body>
+</html>

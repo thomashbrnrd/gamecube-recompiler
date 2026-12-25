@@ -5,8 +5,10 @@ build is translated from one game); override with PPC_BUILD_<GAMEID>. Any other 
 and built in build/games/<ID> by tools/try_game.py.
 """
 
+import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +33,10 @@ GAMES = {
         "iso": WII / "RMCP01.rvz",
         "build": ROOT / "build" / "cmake-rmc",
         "modules": ["rel/StaticR.rel@805102E0,809BD6E0"],  # where the game loads it, and its bss
+    },
+    "RSBE01": {  # Super Smash Bros. Brawl
+        "iso": Path.home() / "roms" / "wii" / "Super Smash Bros. Brawl (USA) (Rev 2).nkit.iso",
+        "build": ROOT / "build" / "games" / "RSBE01" / "cmake",
     },
 }
 
@@ -70,3 +76,11 @@ def paths(game_id):
     runtime = build / "runtime"
     missing = [p for p in (iso, dol, runtime / "ppcrun", runtime / "ppcrun_native") if not p.exists()]
     return iso, dol, runtime, missing
+
+
+def save_result(game_id, kind, value):
+    """Records a measure in docs/games.json, which the page docs/games.html shows."""
+    path = ROOT / "docs" / "games.json"
+    games = json.loads(path.read_text())
+    games.setdefault(game_id, {})[kind] = {"date": time.strftime("%Y-%m-%d"), "values": value}
+    path.write_text(json.dumps(games, indent=1, ensure_ascii=False) + "\n")

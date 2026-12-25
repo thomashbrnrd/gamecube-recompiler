@@ -6,8 +6,8 @@
 
 namespace ppc {
 
-// The user's disc image: raw (ISO, GCM, NKit's .iso) or RVZ, Dolphin's compressed format. Wii discs only as RVZ, which
-// holds their partitions deciphered: a raw image would take the console's key.
+// The user's disc image: raw (ISO, GCM, NKit's .iso) or RVZ, Dolphin's compressed format. Wii discs only as RVZ
+// or NKit, which hold their partitions deciphered: a plain raw image would take the console's key.
 class Disc {
  public:
   Disc() = default;
@@ -49,7 +49,8 @@ class Disc {
   };
 
   bool open_rvz(std::string* error);
-  bool find_game_partition(const std::vector<uint8_t>& parts, uint32_t part_size);
+  bool find_game_partition(uint64_t* data);
+  bool map_game_partition(const std::vector<uint8_t>& parts, uint32_t part_size);
   bool read(const std::vector<Range>& ranges, uint64_t offset, void* out, uint64_t size) const;
   bool load_group(const Range& range, uint32_t index) const;
 
@@ -57,7 +58,8 @@ class Disc {
   uint64_t size_ = 0;
   uint32_t chunk_ = 0;  // RVZ only: bytes of disc per group
   uint64_t partition_offset_ = 0;
-  std::vector<Range> disc_, partition_;  // RVZ only
+  uint64_t partition_data_ = 0;  // NKit only: where it is in the image, in one piece
+  std::vector<Range> disc_, partition_;  // RVZ only, but for the size of an NKit partition
   std::vector<uint8_t> header_;
   std::vector<Group> groups_;
   mutable std::vector<uint8_t> data_;  // of the group read last

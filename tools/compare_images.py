@@ -1,83 +1,129 @@
 #!/usr/bin/env python3
-"""Same scene, two pictures: plays a route in our port and in Dolphin at once and compares their screenshots.
+"""How much a game looks like the original: plays a route in our port and in Dolphin at once, compares screenshots.
 
-Usage: tools/compare_images.py GUNP5D --scenario route.txt [--card CARD] [--out DIR]
+Usage: tools/compare_images.py GM4P01 [--scenario route.txt] [--card CARD] [--out DIR] [--again] [--save]
 
-The route is a benchmark scenario (tools/bench_dolphin.py: wait, press, stick) with `capture NAME` lines; without a
-card, both start from the same new one. For each capture, writes DIR/NAME.png (ours, Dolphin, difference x4) and prints
-the mean difference per channel (of 255), after the same crop and in the same colour space. Both sides load at their own
-pace: capture screens that wait for the player. Around 2 to 5: same picture, edges aside; look at the rest.
+The route (default: tests/routes/<ID>/images.txt) is a benchmark scenario (tools/bench_dolphin.py: wait, press, stick)
+with `capture NAME` lines; without a card, both start from the same new one. Both sides load at their own pace, so
+capture screens that wait for the player. What is animated there is never at the same instant on both sides: each side
+takes a few pictures, and pixels that change from one to the next are left out. The score is the share of the others
+that look the same: at most 16 apart, of 255, on every channel, once both are cropped to the game's image, in the same
+colours and at the original resolution. Writes DIR/NAME.png (ours, Dolphin, difference x4, animated parts in blue): look
+at it before trusting a score. --save records the scores in docs/games.json. Needs ffmpeg and numpy.
 """
 
 import argparse
+import itertools
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench_dolphin import Dolphin, Ours  # noqa: E402
-from games import ROOT, is_wii, keep_display_on, paths  # noqa: E402
+from games import ROOT, keep_display_on, paths, save_result  # noqa: E402
 
 SRGB = "/System/Library/ColorSync/Profiles/sRGB Profile.icc"
-# Without the title bar, nor the black bars.
-CROP = "crop='min(iw,(ih-{bar})*{aspect})':'min(ih-{bar},iw/({aspect}))':(iw-ow)/2:{bar}+(ih-{bar}-oh)/2"
 SIDES = {"ours": 64, "dolphin": 56}  # height of the title bar
+PICTURES = 4
+TOLERANCE = 16  # between the two sides, of 255
+MOVES = 4  # within one side
+FFMPEG = ["ffmpeg", "-loglevel", "error", "-y"]
 
 
-def play(cls, name, args, work, card):
-    side = cls(args.game, work, card, False)
+def play(cls, name, args, work, card, shots):
+    class Burst(cls):
+        def capture(self, scene, out):
+            for i in range(PICTURES):
+                super().capture(f"{scene}.{i}", out)
+
+    side = Burst(args.game, work, card, False)
     try:
-        side.play(args.scenario, work / name)
+        side.play(args.scenario, shots / name)
     finally:
         side.stop()
 
 
-def compare(name, work, out, aspect):
-    shots = [work / f"{side}-{name}.png" for side in SIDES]
-    for shot in shots:  # screenshots carry the display's colour profile
-        subprocess.run(["sips", "--matchTo", SRGB, shot, "--out", shot], check=True, capture_output=True)
-    crop = "".join(f"[{i}]{CROP.format(aspect=aspect, bar=SIDES[s])},scale=960:720:flags=area,format=gbrp,split[{s}1][{s}2];" for i, s in enumerate(SIDES))
-    graph = crop + ("[ours1][dolphin1]blend=all_mode=difference,lutrgb=r=val*4:g=val*4:b=val*4[d];"
-                    "[ours2][dolphin2][d]hstack=inputs=3")
-    ffmpeg = ["ffmpeg", "-loglevel", "error", "-y"]
-    subprocess.run([*ffmpeg, "-i", shots[0], "-i", shots[1], "-filter_complex", graph, out / f"{name}.png"], check=True)
-    pixels = subprocess.run([*ffmpeg, "-i", out / f"{name}.png", "-vf", "crop=960:720:1920:0", "-f", "rawvideo", "-pix_fmt",
-                             "rgb24", "-"], check=True, capture_output=True).stdout
-    return sum(pixels) / len(pixels) / 4
+def frame(side, shots):
+    """Where the game's picture is in this side's screenshots: without the title bar nor the black borders."""
+    listing = shots / f"{side}.txt"
+    files = sorted(shots.glob(f"{side}-*.png"))
+    listing.write_text("".join(f"file '{f.name}'\n" for f in files))
+    log = subprocess.run(["ffmpeg", "-y", "-f", "concat", "-i", listing, "-vf",
+                          f"crop=iw:ih-{SIDES[side]}:0:{SIDES[side]},cropdetect=limit=24:round=2:skip=0:reset=0", "-f", "null", "-"],
+                         check=True, capture_output=True, text=True).stderr
+    w, h, x, y = map(int, re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", log)[-1])
+    return f"crop={w}:{h}:{x}:{y + SIDES[side]},scale=640:480:flags=area"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("game")
-    parser.add_argument("--scenario", type=Path, required=True)
-    parser.add_argument("--card", type=Path)
-    parser.add_argument("--out", type=Path)
-    args = parser.parse_args()
-    out = args.out or ROOT / "build" / "compare" / args.game
-    out.mkdir(parents=True, exist_ok=True)
-    keep_display_on()
-    captures = re.findall(r"^capture (\S+)", args.scenario.read_text(), re.M)
+def read(shot, crop):
+    raw = subprocess.run([*FFMPEG, "-i", shot, "-vf", crop, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(480, 640, 3).astype(np.int16)
+
+
+def compare(scene, frames, shots, out):
+    """The match, and the share of the screen it was judged on, both in %."""
+    ours, dolphin = ([read(shots / f"{side}-{scene}.{i}.png", crop) for i in range(PICTURES)] for side, crop in zip(SIDES, frames))
+    moving = np.any([np.ptp(side, axis=0).max(axis=2) > MOVES for side in (ours, dolphin)], axis=0)
+    a, b = min(itertools.product(ours, dolphin), key=lambda pair: np.abs(pair[0] - pair[1])[~moving].sum())
+    difference = np.abs(a - b)
+    same = difference.max(axis=2) <= TOLERANCE
+    shown = np.where(moving[..., None], (0, 0, 90), np.minimum(difference * 4, 255))
+    subprocess.run([*FFMPEG, "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1920x480", "-i", "-", out / f"{scene}.png"], check=True,
+                   input=np.hstack([a, b, shown]).astype(np.uint8).tobytes())
+    return {"match": round(100 * float(same[~moving].mean()), 1), "still": round(100 * float((~moving).mean()), 1)}
+
+
+def record(args, shots):
+    """Plays the scenario on both sides at once and leaves their screenshots in `shots`."""
+    shutil.rmtree(shots, ignore_errors=True)
+    shots.mkdir(parents=True)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        card = work / "new.raw"
-        if args.card:
-            card = args.card
-        else:  # our port formats the cards it creates
+        card = args.card or work / "new.raw"
+        if not args.card:  # our port formats the cards it creates
             iso, dol, runtime, _ = paths(args.game)
             subprocess.run([runtime / "ppcrun_native", dol, "--disc", iso, "--memcard", card, "--max-mmio", "1"],
                            capture_output=True)
-        sides = [threading.Thread(target=play, args=(cls, name, args, work, card))
+        sides = [threading.Thread(target=play, args=(cls, name, args, work, card, shots))
                  for name, cls in (("ours", Ours), ("dolphin", Dolphin))]
         for s in sides:
             s.start()
         for s in sides:
             s.join()
-        for name in captures:
-            print(f"{name}: mean difference {compare(name, work, out, '16/9' if is_wii(args.game) else '4/3'):.1f}, {out / (name + '.png')}")
+    for shot in shots.glob("*.png"):  # screenshots carry the display's colour profile
+        subprocess.run(["sips", "--matchTo", SRGB, shot, "--out", shot], check=True, capture_output=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("game")
+    parser.add_argument("--scenario", type=Path)
+    parser.add_argument("--card", type=Path)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--again", action="store_true", help="score the last screenshots again, without playing")
+    parser.add_argument("--save", action="store_true")
+    args = parser.parse_args()
+    args.scenario = args.scenario or ROOT / "tests" / "routes" / args.game / "images.txt"
+    out = args.out or ROOT / "build" / "compare" / args.game
+    shots = out / "shots"
+    if not args.again:
+        keep_display_on()
+        record(args, shots)
+    frames = [frame(side, shots) for side in SIDES]
+    captures = re.findall(r"^capture (\S+)", args.scenario.read_text(), re.M)
+    with ThreadPoolExecutor(4) as pool:
+        scores = dict(zip(captures, pool.map(lambda scene: compare(scene, frames, shots, out), captures)))
+    for name, score in scores.items():
+        print(f"{name}: {score['match']} % the same, on the {score['still']} % of the screen that is still, {out / (name + '.png')}")
+    if args.save:
+        save_result(args.game, "image", scores)
 
 
 if __name__ == "__main__":

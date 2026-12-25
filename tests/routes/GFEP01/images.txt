@@ -1,0 +1,34 @@
+# Screens compared with Dolphin (tools/compare_images.py): the prologue map, from the test card's suspended game.
+# Dolphin asks for 60 Hz first, so our port gets there early: the presses to spare open menus, closed with B.
+wait 480
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press a
+wait 300
+press b
+wait 60
+press b
+wait 60
+press b
+wait 60
+press b
+wait 60
+wait 900
+capture map
+press a
+wait 60
+capture map-menu

@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from games import ROOT, is_wii, keep_display_on, paths  # noqa: E402
+from games import ROOT, is_wii, keep_display_on, paths, save_result  # noqa: E402
 
 DOLPHIN = Path("/Applications/Dolphin.app/Contents/MacOS/Dolphin")
 class Rusage(ctypes.Structure):  # struct rusage_info_v6, <sys/resource.h>
@@ -312,10 +312,25 @@ def wait_for_quiet():
         time.sleep(10)
 
 
+def quiet_runs(out):
+    runs = [json.loads(p.read_text()) for p in sorted(out.glob("*.json"))]
+    return runs, [r for r in runs if all(w["load"] <= MAX_LOAD for w in r["windows"])]
+
+
+def medians(out):
+    """For the page: measure -> side -> column -> median, and how many runs."""
+    result = {}
+    for run in quiet_runs(out)[1]:
+        for w in run["windows"]:
+            for key, _, factor in COLUMNS:
+                result.setdefault(w["window"], {}).setdefault(run["side"], {}).setdefault(key, []).append(w[key] * factor)
+    return {window: {side: {"runs": len(columns["fps"]), **{key: round(statistics.median(v), 1) for key, v in columns.items()}}
+                     for side, columns in sides.items()} for window, sides in result.items()}
+
+
 def report(out):
     """A markdown table per measure: median (smallest to largest) of the runs in `out`."""
-    runs = [json.loads(p.read_text()) for p in sorted(out.glob("*.json"))]
-    quiet = [r for r in runs if all(w["load"] <= MAX_LOAD for w in r["windows"])]
+    runs, quiet = quiet_runs(out)
     lines = [f"{len(runs) - len(quiet)} disturbed run(s) left out (load above {MAX_LOAD})."] if len(quiet) < len(runs) else []
     runs = quiet
     for window in dict.fromkeys(w["window"] for r in runs for w in r["windows"]):
@@ -332,8 +347,9 @@ def report(out):
     return "\n".join(lines) + "\n"
 
 
-def save(game, label, table):
-    """Appends the table to the repository's history of results (figures only, never screenshots)."""
+def save(game, label, out):
+    """Adds the results to the repository's history and to docs/games.json (figures only, never screenshots)."""
+    save_result(game, "speed", medians(out))
     def run(*cmd):
         return subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT).stdout.strip()
     commit = run("git", "rev-parse", "--short", "HEAD") + ("+" if run("git", "status", "--porcelain", "-uno") else "")
@@ -345,7 +361,7 @@ def save(game, label, table):
                         "(min–max). Méthode : en-tête du script.\n")
     with path.open("a") as f:
         f.write(f"\n## {time.strftime('%Y-%m-%d')} — {label}\n\nCommit `{commit}`, "
-                f"{run('sysctl', '-n', 'machdep.cpu.brand_string')}, Dolphin {dolphin}.\n{table}")
+                f"{run('sysctl', '-n', 'machdep.cpu.brand_string')}, Dolphin {dolphin}.\n{report(out)}")
 
 
 def main():
@@ -357,13 +373,12 @@ def main():
     parser.add_argument("--card", type=Path, help="memory card (Wii: storage folder) that already holds the game's save")
     parser.add_argument("--out", type=Path, default=ROOT / "build" / "bench")
     parser.add_argument("--report", type=Path, help="only print the results kept in this directory")
-    parser.add_argument("--save", metavar="LABEL", help="also append the results to docs/benchmarks/<ID>.md")
+    parser.add_argument("--save", metavar="LABEL", help="also append the results to docs/benchmarks/<ID>.md, and show them on the page (docs/games.json)")
     args = parser.parse_args()
     if args.report:
-        table = report(args.report)
-        print(table)
+        print(report(args.report))
         if args.save:
-            save(args.game, args.save, table)
+            save(args.game, args.save, args.report)
         return
     if not args.game or not args.card:
         parser.error("a game ID and --card are required")
@@ -387,10 +402,9 @@ def main():
             Path(f"{tag}.json").write_text(json.dumps({"side": name, "game": args.game, "windows": windows}))
             print(name, [(w["window"], round(w["fps"], 1), round(w["cpu_percent"], 1)) for w in windows], flush=True)
             time.sleep(5)
-    table = report(args.out)
-    print(table)
+    print(report(args.out))
     if args.save:
-        save(args.game, args.save, table)
+        save(args.game, args.save, args.out)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ bool decompress(const std::vector<uint8_t>& in, std::vector<uint8_t>* out) {
   return ZSTD_decompress(out->data(), out->size(), in.data(), in.size()) == out->size();
 }
 
+constexpr uint32_t kWiiMagic = 0x5D1C9EA3;
 constexpr uint32_t kHeader = 0x80;  // the disc's first bytes, kept in the RVZ header
 constexpr uint32_t kSector = 0x8000, kSectorData = 0x7C00;  // Wii partitions: hashes, then data
 constexpr uint32_t kHashGroup = 0x200000;
@@ -40,9 +41,20 @@ bool Disc::open(const std::string& path, std::string* error) {
     return false;
   }
   size_ = uint64_t(st.st_size);
-  char magic[4] = {};
-  read_at(fd_, 0, magic, 4);
-  return std::memcmp(magic, "RVZ\1", 4) || open_rvz(error);
+  uint8_t h[0x62] = {};
+  read_at(fd_, 0, h, sizeof h);
+  if (!std::memcmp(h, "RVZ\1", 4)) return open_rvz(error);
+  if (be32(h + 0x18) != kWiiMagic) return true;
+  if (!h[0x60] || !h[0x61]) {  // no hashes, not enciphered
+    *error = "this Wii image is enciphered: convert it to RVZ with Dolphin";
+    return false;
+  }
+  if (!find_game_partition(&partition_data_)) {
+    *error = "damaged Wii image";
+    return false;
+  }
+  partition_.push_back({0, size_ - partition_data_, 0, 0, false});
+  return true;
 }
 
 // Layout: a file header (0x48 bytes), a disc header, then tables that say where each chunk of the disc is. Raw data covers
@@ -77,29 +89,37 @@ bool Disc::open_rvz(std::string* error) {
   chunk_ = chunk;
   size_ = be64(h + 0x24);
   header_.assign(d + 0x10, d + 0x10 + kHeader);
-  return be32(d) == 1 || find_game_partition(parts, part_size);
+  return be32(d) == 1 || map_game_partition(parts, part_size);
 }
 
 // The disc's table of partitions: four lists, each a count and where its entries (offset and type) are, all offsets
-// divided by four. The game is type 0.
-bool Disc::find_game_partition(const std::vector<uint8_t>& parts, uint32_t part_size) {
+// divided by four. The game is type 0. Gives where its data starts on the disc.
+bool Disc::find_game_partition(uint64_t* data) {
   uint8_t lists[32], entry[8], header[4];
-  if (part_size < 48 || !read_disc(0x40000, lists, sizeof lists)) return false;
+  if (!read_disc(0x40000, lists, sizeof lists)) return false;
   for (const uint8_t* list = lists; list < lists + sizeof lists; list += 8)
     for (uint32_t i = 0; i < std::min(be32(list), 16u); ++i) {
       if (!read_disc((uint64_t(be32(list + 4)) << 2) + 8 * i, entry, sizeof entry)) return false;
       if (be32(entry + 4) != 0) continue;
       partition_offset_ = uint64_t(be32(entry)) << 2;
       if (!read_disc(partition_offset_ + 0x2B8, header, sizeof header)) return false;
-      const uint64_t first = (partition_offset_ + (uint64_t(be32(header)) << 2)) / kSector;
-      for (const uint8_t* p = parts.data(); p < parts.data() + parts.size(); p += part_size) {
-        if (be32(p + 16) != first) continue;
-        for (const uint8_t* r : {p + 16, p + 32})  // after its key: first sector, sectors, first group
-          partition_.push_back({(be32(r) - first) * kSectorData, uint64_t(be32(r + 4)) * kSectorData, be32(r + 8),
-                                chunk_ / kSector * kSectorData, true});
-        return true;
-      }
+      *data = partition_offset_ + (uint64_t(be32(header)) << 2);
+      return true;
     }
+  return false;
+}
+
+bool Disc::map_game_partition(const std::vector<uint8_t>& parts, uint32_t part_size) {
+  uint64_t data;
+  if (part_size < 48 || !find_game_partition(&data)) return false;
+  const uint64_t first = data / kSector;
+  for (const uint8_t* p = parts.data(); p < parts.data() + parts.size(); p += part_size) {
+    if (be32(p + 16) != first) continue;
+    for (const uint8_t* r : {p + 16, p + 32})  // after its key: first sector, sectors, first group
+      partition_.push_back({(be32(r) - first) * kSectorData, uint64_t(be32(r + 4)) * kSectorData, be32(r + 8),
+                            chunk_ / kSector * kSectorData, true});
+    return true;
+  }
   return false;
 }
 
@@ -152,7 +172,10 @@ bool Disc::load_group(const Range& range, uint32_t index) const {
 
 bool Disc::read(const std::vector<Range>& ranges, uint64_t offset, void* out, uint64_t size) const {
   if (fd_ < 0) return false;
-  if (!chunk_) return offset <= size_ && size <= size_ - offset && read_at(fd_, offset, out, size);
+  if (!chunk_) {
+    if (&ranges == &partition_) offset += partition_data_;
+    return offset <= size_ && size <= size_ - offset && read_at(fd_, offset, out, size);
+  }
   for (auto* to = static_cast<uint8_t*>(out); size;) {
     uint64_t n;
     if (&ranges == &disc_ && offset < kHeader) {

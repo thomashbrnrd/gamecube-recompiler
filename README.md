@@ -4,6 +4,7 @@ Projet personnel : un recompilateur statique général, qui prend un jeu GameCub
 un jeu natif jouable sur Mac (Apple Silicon), avec un runtime qui remplace la console (rendu moderne via Aurora, son
 recalculé, manettes via SDL3). But : faire mieux que Dolphin sur les plus gros jeux.
 Page de présentation : <https://thomashbrnrd.github.io/gamecube-recompiler/>.
+**[Jeu par jeu](https://thomashbrnrd.github.io/gamecube-recompiler/games.html)** : état, conformité de l'image, performances face à Dolphin.
 
 Ce dépôt ne contient et ne contiendra **aucun contenu du jeu**. Il faut fournir son propre dump ; la
 traduction du code se fait sur sa machine.
@@ -34,6 +35,7 @@ le reste est surtout des données au milieu du code.
 
 | | Fire Emblem (GFEP01) | Double Dash (GM4P01) | Mario Kart Wii (RMCP01) |
 |---|---|---|---|
+| Image conforme à Dolphin (parties fixes) | 98,0 % (2 écrans) | 93,5 % (8 écrans) | 98,3 % (9 écrans) |
 | Fonctions découvertes | 9 422 | 13 496 | 26 529 |
 | Couverture du code | 99,74 % | 99,77 % | 99,55 % |
 | Tables de `switch` résolues | 162 | 301 | 251 |
@@ -41,9 +43,14 @@ le reste est surtout des données au milieu du code.
 | Natif identique à l'interpréteur de référence | 1,5 M d'accès matériels | 300 000 | 300 000 |
 | Instructions par image, nous contre Dolphin | carte : 16,1 M contre 43,0 | titre : 5,0 M contre 7,3 ; course : 38,8 contre 43,3 | menu : 37,4 M contre 41,1 ; course : 42,0 contre 43,6 |
 | Temps CPU à 60 images/s (% d'un cœur) | carte : 34 contre 52 | titre : 21 contre 23 ; course : 48 contre 39 (Dolphin devant) | menu : 37 contre 39 ; course : 46 contre 41 (Dolphin devant) |
+| Régularité : 99 % des images en moins de (ms), nous contre Dolphin | carte : 17,7 contre 17,8 | titre : 17,7 contre 19,5 ; course : 17,3 contre 20,2 | menu : 17,5 contre 17,5 ; course : 17,6 contre 17,6 |
 
-Mesures du 24 (GameCube) et du 25 décembre 2026 (Wii), dans `docs/benchmarks/`. La sémantique, commune aux trois jeux, est comparée
+Instructions et CPU : mesures du 24 (GameCube) et du 25 décembre 2026 (Wii) ; image et régularité : un passage le 25 décembre. Tout est dans `docs/benchmarks/`. La sémantique, commune aux trois jeux, est comparée
 à Dolphin instruction par instruction : 139 instructions, 3 552 cas, aucun écart inexpliqué (`tests/test_dolphin.cpp`).
+
+« Image conforme » : part des pixels fixes semblables à ceux de Dolphin (écart d'au plus 16 sur 255 par couleur, en 640×480), en moyenne
+sur les écrans de `tests/routes/<ID>/images.txt`. Ce qui est animé est écarté (jamais au même instant des deux côtés) ; le son et le
+reste du jeu ne sont pas notés. Les écarts restants sont surtout de fins contours, décalés d'environ un pixel. À refaire par `python3 tools/compare_images.py <ID> --card CARTE --save`, qui met à jour la page.
 
 Détails et méthode : `docs/comparaison.md` ; pistes d'optimisation : `docs/optimisations.md`.
 

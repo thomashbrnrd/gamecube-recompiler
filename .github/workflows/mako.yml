@@ -44,7 +44,7 @@ jobs:
             echo "version=${next#v}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           fi
           cliff --unreleased --tag "$next" | tee notes.md
-          printf '\n**[How to install, on a Mac or on Windows](https://thomashbrnrd.github.io/gamecube-recompiler/install.html)**\n' >> notes.md
+          printf '\n**[How to install, on a Mac or on Windows](https://thomashbrnrd.github.io/mako/install.html)**\n' >> notes.md
       - uses: actions/upload-artifact@v5
         with:
           name: notes

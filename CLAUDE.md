@@ -343,7 +343,7 @@ l'avertissement, dont une part d'interpréteur : `ppc::execute`). DolRecomp est 
 - Build optimisé : LTO toujours actif ; profil de jeu par `python3 tools/record_profile.py <ID>` (~5 min, règle
   `PPC_PROFILE`), à refaire après un gros changement du code généré. Émetteur : registres locaux dans
   `recomp/src/locals.*`, effets des instructions dans `recomp/src/effects.*` (table unique, testée).
-- Dépôt distant **public** : <https://github.com/thomashbrnrd/gamecube-recompiler>. L'utilisateur veut des commits et des
+- Dépôt distant **public** : <https://github.com/thomashbrnrd/mako>. L'utilisateur veut des commits et des
   push réguliers, à chaque étape validée (2026-12-24).
 - Ce que le code généré exige du compilateur (alias, options de clang) et ce qui a été gagné : `docs/optimisations.md`.
 

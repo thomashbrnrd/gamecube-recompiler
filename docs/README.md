@@ -2,7 +2,7 @@
 
 Play your GameCube and Wii games on your Mac or PC, the way you remember them: plug it into the TV, pick up a controller, choose a game.
 
-**[Download the beta](https://thomashbrnrd.github.io/gamecube-recompiler/install.html)**
+**[Download the beta](https://thomashbrnrd.github.io/mako/install.html)**
 
 *A personal experiment, in beta, for Apple silicon Macs and Windows 11. For now, the download runs every game with Dolphin, which you install too.*
 
@@ -52,7 +52,7 @@ Last measured on 25 December 2026. Mako needs fewer instructions in 5 of these 5
 
 <!-- /measures -->
 
-Each game is measured in its heaviest scene, on an Apple M4, at three times the original resolution. And Dolphin runs far more games, far more completely. [All the measurements](https://github.com/thomashbrnrd/gamecube-recompiler/tree/main/docs/benchmarks)
+Each game is measured in its heaviest scene, on an Apple M4, at three times the original resolution. And Dolphin runs far more games, far more completely. [All the measurements](https://github.com/thomashbrnrd/mako/tree/main/docs/benchmarks)
 
 ## Which GameCube and Wii games run on the Mac today
 
@@ -81,7 +81,7 @@ Each game is measured in its heaviest scene, on an Apple M4, at three times the 
 
 <!-- /games -->
 
-**[Game by game: what works, and what does not yet](https://thomashbrnrd.github.io/gamecube-recompiler/games.html)**
+**[Game by game: what works, and what does not yet](https://thomashbrnrd.github.io/mako/games.html)**
 
 ## A personal project, and a big thank you to Dolphin
 
@@ -91,7 +91,7 @@ I have always been a big fan of [Dolphin](https://dolphin-emu.org) and the work 
 
 ## Try it
 
-**[Install Mako, step by step](https://thomashbrnrd.github.io/gamecube-recompiler/install.html)**
+**[Install Mako, step by step](https://thomashbrnrd.github.io/mako/install.html)**
 
 To build it yourself on a Mac, with Xcode's command line tools and Homebrew:
 
@@ -101,7 +101,7 @@ launcher/build.sh
 open build/launcher/Mako.app
 ```
 
-More, in French: [the launcher](https://github.com/thomashbrnrd/gamecube-recompiler/blob/main/docs/lanceur.md), [building a native game](https://github.com/thomashbrnrd/gamecube-recompiler/blob/main/docs/construire.md).
+More, in French: [the launcher](https://github.com/thomashbrnrd/mako/blob/main/docs/lanceur.md), [building a native game](https://github.com/thomashbrnrd/mako/blob/main/docs/construire.md).
 
 Mako contains no game, and never will: no disc image, no artwork, no translated code. You need your own copy.
 

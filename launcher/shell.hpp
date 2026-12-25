@@ -1,0 +1,30 @@
+// What differs from one system to another: the window with the web page in it, and a few services. shell_mac.mm for macOS.
+#pragma once
+
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace shell {
+
+struct Page {
+  std::function<std::filesystem::path(const std::string&)> file;  // of an address of the page; empty: none
+  std::function<void(const std::string&)> message;                // sent by the page
+  std::function<double()> tick;                                   // returns the seconds until the next one
+};
+
+struct Box {
+  double x, y, width, height;
+};  // from 0 to 1, y down
+
+void run(const Page& page, bool fullscreen);  // until the player quits
+void quit();
+void script(const std::string& code);      // runs it in the page
+void on_main(std::function<void()> work);  // the only one to call from another thread
+void set_fullscreen(bool on);
+void bring_to_front(int64_t process);                                    // 0: the launcher
+std::string dolphin();                                                   // its executable; empty if it is not installed
+std::vector<Box> writing(const std::filesystem::path& cover, Box part);  // where letters are; none if the system cannot tell
+
+}  // namespace shell

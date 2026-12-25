@@ -1,22 +1,19 @@
-// What the launcher shows of a disc image, for Swift (C interface over the project's own disc reader).
+// What the launcher shows of a disc image.
 #pragma once
 
-#include <stdbool.h>
-#include <stdint.h>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
 
-enum { kBannerWidth = 96, kBannerHeight = 32 };
+struct DiscInfo {
+  std::string id;
+  std::string title;   // from the banner; empty when it cannot be read (enciphered Wii image)
+  std::string header;  // the title in the disc's header, often in capitals
+  bool wii = false;
+  bool native_readable = false;  // false: only Dolphin opens this image
+  std::vector<uint32_t> banner;  // 96 x 32, RGBA; GameCube only: Wii banners are animated scenes, not read yet
+};
 
-typedef struct {
-  char id[7];
-  char title[256];         // UTF-8, from the banner; empty when it cannot be read (enciphered Wii image)
-  char header_title[65];   // from the disc's header, often in capitals
-  bool wii;
-  bool native_readable;    // false: only Dolphin opens this image
-  bool has_banner;         // GameCube only: Wii banners are animated scenes, not read yet
-} DiscInfo;
-
-#ifdef __cplusplus
-extern "C"
-#endif
-// False if it is not a GameCube or Wii disc. banner: kBannerWidth * kBannerHeight pixels, RGBA.
-bool read_disc_info(const char* path, DiscInfo* info, uint8_t* banner);
+// Nothing if it is not a GameCube or Wii disc.
+std::optional<DiscInfo> read_disc_info(const std::string& path);

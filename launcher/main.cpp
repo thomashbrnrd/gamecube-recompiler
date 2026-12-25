@@ -1,0 +1,369 @@
+// The launcher's side of the page in web/: discs, pictures, controllers, and the games' processes.
+// The page sends "word argument", and gets objects through receive().
+#include <SDL3/SDL.h>
+#include <curl/curl.h>
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <thread>
+
+#include "disc.h"
+#include "shell.hpp"
+
+namespace fs = std::filesystem;
+
+static fs::path data, resources;
+
+// ---- Messages to the page
+
+static std::string json(const std::string& s) {
+  std::string out = "\"";
+  for (const char c : s) {
+    char code[8];
+    if (c == '"' || c == '\\')
+      out += {'\\', c};
+    else if (uint8_t(c) < 0x20)
+      std::snprintf(code, sizeof code, "\\u%04x", c), out += code;
+    else
+      out += c;
+  }
+  return out + '"';
+}
+
+static void send(const std::string& fields) { shell::script("receive({" + fields + "})"); }
+
+// ---- Settings: one "key value" per line
+
+static std::map<std::string, std::string> settings;
+static std::vector<std::string> folders;
+
+static void load_settings() {
+  std::ifstream file(data / "settings.txt");
+  for (std::string key, value; file >> key && std::getline(file >> std::ws, value);)
+    if (key == "folder")
+      folders.push_back(value);
+    else
+      settings[key] = value;
+  if (folders.empty()) folders.push_back(std::string(SDL_GetUserFolder(SDL_FOLDER_HOME)) + "roms");
+}
+
+static void save_settings() {
+  std::ofstream file(data / "settings.txt");
+  for (const auto& f : folders) file << "folder " << f << '\n';
+  for (const auto& [key, value] : settings) file << key << ' ' << value << '\n';
+}
+
+static void send_settings() {
+  std::string list, home = SDL_GetUserFolder(SDL_FOLDER_HOME);
+  for (const auto& f : folders) list += (list.empty() ? "" : ", ") + (f.starts_with(home) ? "~/" + f.substr(home.size()) : f);
+  std::string fields = "folders:" + json(list);
+  for (const auto& [key, value] : settings) fields += "," + json(key) + ":" + json(value);
+  send("settings:{" + fields + "}");
+}
+
+// ---- Pictures, kept in Art/
+
+static fs::path art(const std::string& name) { return data / "Art" / name; }
+
+static std::string read_file(const fs::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(file), {}};
+}
+
+static bool download_png(const std::string& address, const fs::path& to) {
+  std::string body;
+  CURL* curl = curl_easy_init();
+  curl_easy_setopt(curl, CURLOPT_URL, address.c_str());
+  curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
+  curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
+  curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
+  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
+  curl_easy_setopt(
+      curl, CURLOPT_WRITEFUNCTION, +[](char* part, size_t, size_t size, void* to) {
+        static_cast<std::string*>(to)->append(part, size);
+        return size;
+      });
+  const bool ok = curl_easy_perform(curl) == CURLE_OK && body.size() > 24 && body.starts_with("\x89PNG");
+  curl_easy_cleanup(curl);
+  if (!ok) return false;
+  std::error_code error;
+  fs::create_directories(to.parent_path(), error);
+  return bool(std::ofstream(to, std::ios::binary) << body);
+}
+
+// A cover is the whole sleeve, unfolded: back, spine, front. The logo goes over a part of the front, so the printed title
+// must stay out of it: of all heights, the one with the least writing, or near the middle. Returned as CSS counts it.
+static double choose_part(const fs::path& cover) {
+  const std::string png = read_file(cover);
+  const auto size = [&](int at) { return double(uint8_t(png[at + 2]) << 8 | uint8_t(png[at + 3])); };
+  const double part = 0.42 * size(16) / 1.6 / size(20);
+  const auto writing = shell::writing(cover, {0.555, 0, 0.42, 1});
+  double best = 0.47, least = 1e9;
+  for (double top = 0.1; top < 0.57; top += 0.02) {
+    double cost = std::abs(top - 0.47) * 0.02;
+    for (const auto& b : writing) cost += b.width * std::max(0.0, std::min(top + part, b.y + b.height) - std::max(top, b.y));
+    if (cost < least) least = cost, best = top;
+  }
+  return 100 * best / (1 - part);
+}
+
+static void save_picture(const std::string& name, const std::string& address) {
+  std::thread([=] {
+    std::string answer = download_png(address, art(name)) ? "true" : "false";
+    if (answer == "true" && name.ends_with("-cover.png")) {
+      answer = std::to_string(choose_part(art(name)));
+      std::ofstream(art(name.substr(0, 6) + "-cover.txt")) << answer;
+    }
+    shell::on_main([=] { send("saved:" + json(name) + ",result:" + answer); });
+  }).detach();
+}
+
+// ---- Games
+
+struct Game {
+  DiscInfo info;
+  fs::path disc;
+  bool native_readable;
+};
+static std::map<std::string, Game> games;
+
+static std::map<std::string, Game> scan(const std::vector<std::string>& folders) {
+  std::map<std::string, Game> found;
+  std::error_code error;
+  for (const auto& folder : folders)
+    for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, error), end; it != end;
+         it.increment(error)) {
+      const fs::path path = it->path();
+      if (path.filename().string().starts_with('.')) {
+        it.disable_recursion_pending();
+        continue;
+      }
+      std::string kind = path.extension().string();
+      for (char& c : kind) c = char(std::tolower(c));
+      if (kind != ".iso" && kind != ".gcm" && kind != ".rvz" && kind != ".wbfs") continue;
+      auto info = read_disc_info(path.string());
+      if (!info) continue;
+      const bool readable = info->native_readable;
+      if (!readable)  // the image kept for the native build, if any, tells more
+        if (auto other = read_disc_info((data / "Native" / info->id / "disc").string())) info = other;
+      const auto known = found.find(info->id);
+      if (known == found.end() || (readable && !known->second.native_readable)) found[info->id] = {*info, path, readable};
+    }
+  return found;
+}
+
+static std::string base64(const std::vector<uint32_t>& pixels) {
+  static const char* digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const auto* p = reinterpret_cast<const uint8_t*>(pixels.data());
+  std::string out;
+  for (size_t i = 0; i + 2 < pixels.size() * 4; i += 3) {  // 96 x 32 pixels: a multiple of 3 bytes
+    const uint32_t v = p[i] << 16 | p[i + 1] << 8 | p[i + 2];
+    for (int shift = 18; shift >= 0; shift -= 6) out += digits[v >> shift & 63];
+  }
+  return out;
+}
+
+static void send_games() {
+  std::string list;
+  for (const auto& [id, game] : games) {
+    const std::string part = read_file(art(id + "-cover.txt"));
+    list += "{id:" + json(id) + ",title:" + json(game.info.title) + ",header:" + json(game.info.header) +
+            ",file:" + json(game.disc.stem().string()) + ",wii:" + (game.info.wii ? "true" : "false") +
+            ",banner:" + json(base64(game.info.banner)) + ",cover:" + (part.empty() ? "null" : part) +
+            ",logo:" + (fs::exists(art(id + "-logo.png")) ? "true" : "false") + "},";
+  }
+  send("games:[" + list + "]");
+}
+
+static void reload() {
+  std::thread([folders = folders] {
+    auto found = scan(folders);
+    shell::on_main([found = std::move(found)] {
+      games = found;
+      send_games();
+    });
+  }).detach();
+}
+
+static void add_folder() {
+  SDL_ShowOpenFolderDialog(
+      [](void*, const char* const* chosen, int) {
+        if (!chosen || !*chosen) return;
+        shell::on_main([folder = std::string(*chosen)] {
+          if (std::find(folders.begin(), folders.end(), folder) == folders.end()) folders.push_back(folder);
+          save_settings();
+          send_settings();
+          reload();
+        });
+      },
+      nullptr, nullptr, nullptr, false);
+}
+
+// ---- The game that runs: its native build when there is one, Dolphin otherwise. The player is not told which.
+
+static SDL_Process* process;
+static uint64_t stop_asked;
+
+// Builds are found in Native/<ID>: "game", the executable, and possibly "disc", an image it can read (register_native.py).
+static std::vector<std::string> command(const std::string& id, const Game& game) {
+  const fs::path native = data / "Native" / id;
+  if (fs::exists(native / "game") && (fs::exists(native / "disc") || game.native_readable)) {
+    const fs::path disc = fs::exists(native / "disc") ? fs::canonical(native / "disc") : game.disc;
+    return {fs::canonical(native / "game").string(), "--disc", disc.string(), "--render", "--fullscreen"};
+  }
+  const std::string dolphin = shell::dolphin();
+  if (dolphin.empty()) return {};
+  // The player's own Dolphin, with its saves and controllers; only these settings change, for this launch.
+  // It opens on the screen where its window was last: no option changes that.
+  return {dolphin, "-b",
+          "-C",    "Dolphin.Display.Fullscreen=True",
+          "-C",    "Dolphin.Interface.ConfirmStop=False",
+          "-C",    "Graphics.Settings.ShowFPS=False",
+          "-e",    game.disc.string()};
+}
+
+static void play(const std::string& id) {
+  const auto game = games.find(id);
+  if (process || game == games.end()) return;
+  const auto words = command(id, game->second);
+  if (words.empty()) return send("problem:'This game needs Dolphin, which is not installed. Get it at dolphin-emu.org.'");
+  std::vector<const char*> arguments;
+  for (const auto& word : words) arguments.push_back(word.c_str());
+  arguments.push_back(nullptr);
+  const SDL_PropertiesID how = SDL_CreateProperties();
+  SDL_SetPointerProperty(how, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, arguments.data());
+  SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_NULL);
+  SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+  process = SDL_CreateProcessWithProperties(how);
+  SDL_DestroyProperties(how);
+  if (!process) return send("problem:" + json(std::string("The game could not start: ") + SDL_GetError()));
+  stop_asked = 0;
+  send("playing:" + json(id));
+  shell::bring_to_front(SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0));
+}
+
+// Asks the game to quit, as closing its window does, so that it finishes writing its save.
+static void stop() {
+  if (!process || stop_asked) return;
+  stop_asked = SDL_GetTicks();
+  SDL_KillProcess(process, false);
+}
+
+static void watch_game() {
+  int code = 0;
+  if (stop_asked && SDL_GetTicks() - stop_asked > 10'000) SDL_KillProcess(process, true);
+  if (!SDL_WaitProcess(process, false, &code)) return;
+  SDL_DestroyProcess(process);
+  process = nullptr;
+  send(code && !stop_asked ? "playing:null,crashed:true" : "playing:null");
+  shell::bring_to_front(0);
+}
+
+// ---- Controllers. The page reads them in the menu; behind a game it no longer can, so the way back is watched here.
+
+static std::vector<SDL_Gamepad*> pads;
+
+static void send_controllers() {
+  std::string list;
+  for (SDL_Gamepad* pad : pads) {
+    int battery = -1;
+    if (SDL_GetGamepadPowerInfo(pad, &battery) <= SDL_POWERSTATE_UNKNOWN) battery = -1;  // always so on macOS
+    list += "{name:" + json(SDL_GetGamepadName(pad) ?: "Controller") + ",battery:" + std::to_string(battery) + "},";
+  }
+  send("controllers:[" + list + "]");
+}
+
+static bool asks_for_menu(SDL_Gamepad* pad) {
+  const auto down = [&](SDL_GamepadButton button) { return SDL_GetGamepadButton(pad, button); };
+  return down(SDL_GAMEPAD_BUTTON_START) &&
+         (down(SDL_GAMEPAD_BUTTON_BACK) || (down(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) && down(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)));
+}
+
+static double tick() {
+  for (SDL_Event event; SDL_PollEvent(&event);) {
+    if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
+      if (SDL_Gamepad* pad = SDL_OpenGamepad(event.gdevice.which)) pads.push_back(pad);
+    } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
+      std::erase_if(pads, [&](SDL_Gamepad* pad) {
+        const bool gone = SDL_GetGamepadID(pad) == event.gdevice.which;
+        if (gone) SDL_CloseGamepad(pad);
+        return gone;
+      });
+    } else {
+      if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !process) {
+        const auto by =
+            std::find_if(pads.begin(), pads.end(), [&](SDL_Gamepad* pad) { return SDL_GetGamepadID(pad) == event.gbutton.which; });
+        send("pressed:" + std::to_string(by - pads.begin()));
+      }
+      continue;
+    }
+    send_controllers();
+  }
+  static uint64_t asked_since;
+  const uint64_t now = SDL_GetTicks();
+  if (!process || std::none_of(pads.begin(), pads.end(), asks_for_menu)) asked_since = now;
+  if (!process) return 0.1;
+  if (now - asked_since >= 1000) stop();
+  watch_game();
+  return 0.1;
+}
+
+// ----
+
+static void on_message(const std::string& message) {
+  const size_t space = message.find(' ');
+  const std::string word = message.substr(0, space), rest = space == std::string::npos ? "" : message.substr(space + 1);
+  const size_t second = rest.find(' ');
+  const std::string first = rest.substr(0, second), last = second == std::string::npos ? "" : rest.substr(second + 1);
+  if (word == "ready") {
+    send_settings();
+    send_controllers();
+    reload();
+  } else if (word == "controllers")
+    send_controllers();
+  else if (word == "reload")
+    reload();
+  else if (word == "add-folder")
+    add_folder();
+  else if (word == "forget-pictures") {
+    std::error_code error;
+    fs::remove_all(data / "Art", error);
+    reload();
+  } else if (word == "save-picture" && first.find('/') == std::string::npos)
+    save_picture(first, last);
+  else if (word == "set") {
+    settings[first] = last;
+    save_settings();
+    if (first == "fullscreen") shell::set_fullscreen(last == "On");
+  } else if (word == "play")
+    play(rest);
+  else if (word == "stop")
+    stop();
+  else if (word == "quit")
+    shell::quit();
+}
+
+static fs::path file_of(const std::string& address) {
+  if (address.find("..") != std::string::npos) return {};
+  return address.starts_with("/art/") ? art(address.substr(5)) : resources / "web" / address.substr(std::min<size_t>(1, address.size()));
+}
+
+int main(int count, char** arguments) {
+  SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+  SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");  // the way back works with the game in front
+#ifdef __APPLE__
+  SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");  // through the system: it leaves the controller free for the game, and takes no screenshots
+#endif
+  SDL_Init(SDL_INIT_GAMEPAD);
+  curl_global_init(CURL_GLOBAL_DEFAULT);
+  char* folder = SDL_GetPrefPath(nullptr, "Mako");
+  data = folder;
+  SDL_free(folder);
+  resources = SDL_GetBasePath();
+  load_settings();
+  const bool windowed = count > 1 && !std::strcmp(arguments[1], "--windowed");  // to work on it
+  shell::run({file_of, on_message, tick}, !windowed && settings["fullscreen"] != "Off");
+}

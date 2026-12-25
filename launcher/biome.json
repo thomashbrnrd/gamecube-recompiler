@@ -1,0 +1,7 @@
+{
+  "files": { "includes": ["web/**"] },
+  "formatter": { "indentStyle": "space", "lineWidth": 140 },
+  "linter": { "rules": { "style": { "noDescendingSpecificity": "off" }, "complexity": { "noImportantStyles": "off" } } },
+  "javascript": { "formatter": { "quoteStyle": "single", "arrowParentheses": "asNeeded" } },
+  "css": { "formatter": { "quoteStyle": "double" } }
+}

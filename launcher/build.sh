@@ -1,20 +1,32 @@
 #!/bin/sh
-# Builds the launcher: build/launcher/Mako.app. Needs Xcode's command line tools and Homebrew's zstd.
+# Builds the launcher: build/launcher/Mako.app. Needs Xcode's command line tools and Homebrew's zstd and sdl3.
 set -e
 cd "$(dirname "$0")"
 root=$(cd .. && pwd)
 out=$root/build/launcher
 app=$out/Mako.app
 zstd=$(brew --prefix zstd)
+sdl=$(brew --prefix sdl3)
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-for source in disc.cpp ../recomp/src/disc.cpp ../runtime/banner.cpp; do
+jobs=
+for source in main.cpp shell_mac.mm disc.cpp ../recomp/src/disc.cpp ../runtime/banner.cpp; do
   object=$out/$(echo "$source" | tr '/.' '__').o
-  clang++ -std=c++20 -O2 -mmacosx-version-min=15.0 -I. -I../recomp/src -I../runtime -I../ppc -I"$zstd/include" -c "$source" -o "$object"
+  clang++ -std=c++20 -fobjc-arc -O2 -Wall -mmacosx-version-min=15.0 -I. -I../recomp/src -I../runtime -I../ppc -I"$zstd/include" -I"$sdl/include" \
+    -c "$source" -o "$object" &
+  jobs="$jobs $!"
   set -- "$@" "$object"
 done
-swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macosx15.0 -import-objc-header disc.h \
-  App.swift MenuView.swift Library.swift Artwork.swift Player.swift Gamepad.swift "$@" "$zstd/lib/libzstd.a" -lc++ -Xlinker -w -o "$app/Contents/MacOS/Mako"
+for job in $jobs; do wait "$job"; done
+clang++ -mmacosx-version-min=15.0 "$@" "$zstd/lib/libzstd.a" "$sdl/lib/libSDL3.0.dylib" -lcurl -framework Cocoa -framework WebKit -framework Vision \
+  -Wl,-w,-headerpad_max_install_names,-rpath,@executable_path/../Frameworks -o "$app/Contents/MacOS/Mako"
+rm -rf "$app/Contents/Resources/web" "$app/Contents/Frameworks"
+cp -R web "$app/Contents/Resources/"
+mkdir "$app/Contents/Frameworks"
+cp "$sdl/lib/libSDL3.0.dylib" "$app/Contents/Frameworks/"
+install_name_tool -change "$sdl/lib/libSDL3.0.dylib" @rpath/libSDL3.0.dylib "$app/Contents/MacOS/Mako"
+install_name_tool -id @rpath/libSDL3.0.dylib "$app/Contents/Frameworks/libSDL3.0.dylib" 2>/dev/null
+codesign --force --sign - "$app/Contents/Frameworks/libSDL3.0.dylib"
 
 if [ ! -f "$app/Contents/Resources/Mako.icns" ]; then
   set="$out/Mako.iconset"

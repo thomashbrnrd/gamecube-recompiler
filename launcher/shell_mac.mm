@@ -1,0 +1,157 @@
+#include "shell.hpp"
+
+#import <Cocoa/Cocoa.h>
+#import <Vision/Vision.h>
+#import <WebKit/WebKit.h>
+
+#include <mutex>
+
+static NSString* text(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
+
+static shell::Page page;
+static NSWindow* window;
+static WKWebView* web;
+
+@interface Host : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKURLSchemeHandler>
+@end
+
+@implementation Host
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app {
+  return YES;
+}
+
+- (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message {
+  if ([message.body isKindOfClass:NSString.class]) page.message([message.body UTF8String]);
+}
+
+- (void)webView:(WKWebView*)view startURLSchemeTask:(id<WKURLSchemeTask>)task {
+  NSURL* url = task.request.URL;
+  const auto file = page.file(url.path.UTF8String ?: "");
+  NSData* data = file.empty() ? nil : [NSData dataWithContentsOfFile:text(file.string())];
+  NSDictionary* types = @{@"html" : @"text/html; charset=utf-8", @"css" : @"text/css", @"js" : @"text/javascript", @"png" : @"image/png"};
+  NSDictionary* headers = @{@"Content-Type" : types[url.pathExtension] ?: @"application/octet-stream", @"Cache-Control" : @"no-store"};
+  [task didReceiveResponse:[[NSHTTPURLResponse alloc] initWithURL:url statusCode:data ? 200 : 404 HTTPVersion:nil headerFields:headers]];
+  if (data) [task didReceiveData:data];
+  [task didFinish];
+}
+
+- (void)webView:(WKWebView*)view stopURLSchemeTask:(id<WKURLSchemeTask>)task {
+}
+@end
+
+static void tick_after(double seconds) {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    tick_after(page.tick());
+  });
+}
+
+void shell::run(const Page& the_page, bool fullscreen) {
+  page = the_page;
+  NSApplication* app = NSApplication.sharedApplication;
+  app.activationPolicy = NSApplicationActivationPolicyRegular;
+  static Host* host = [Host new];
+  app.delegate = host;
+  NSMenu* menu = [NSMenu new];
+  [menu addItemWithTitle:@"Hide Mako" action:@selector(hide:) keyEquivalent:@"h"];
+  [menu addItemWithTitle:@"Quit Mako" action:@selector(terminate:) keyEquivalent:@"q"];
+  app.mainMenu = [NSMenu new];
+  [app.mainMenu addItemWithTitle:@"Mako" action:nil keyEquivalent:@""].submenu = menu;
+
+  WKWebViewConfiguration* setup = [WKWebViewConfiguration new];
+  setup.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;  // the music does not wait for a click
+  [setup setURLSchemeHandler:host forURLScheme:@"mako"];
+  [setup.userContentController addScriptMessageHandler:host name:@"mako"];
+  window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 800)
+                                       styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
+                                                 NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
+                                         backing:NSBackingStoreBuffered
+                                           defer:NO];
+  window.title = @"Mako";
+  window.titleVisibility = NSWindowTitleHidden;
+  window.titlebarAppearsTransparent = YES;
+  window.contentMinSize = NSMakeSize(800, 500);
+  window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+  window.releasedWhenClosed = NO;
+  web = [[WKWebView alloc] initWithFrame:window.contentView.bounds configuration:setup];
+  window.contentView = web;
+  [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"mako://app/index.html"]]];
+  [window center];
+  [window makeKeyAndOrderFront:nil];
+  [window makeFirstResponder:web];
+  // Hidden behind a game, the launcher still has to see the buttons that lead back to it.
+  static id awake = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                                                                 reason:@"Watching the controller"];
+  (void)awake;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [app activate];
+    if (fullscreen) set_fullscreen(true);
+  });
+  tick_after(0);
+  [app run];
+}
+
+void shell::quit() { [NSApp terminate:nil]; }
+
+void shell::script(const std::string& code) { [web evaluateJavaScript:text(code) completionHandler:nil]; }
+
+void shell::on_main(std::function<void()> work) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    work();
+  });
+}
+
+void shell::set_fullscreen(bool on) {
+  if (bool(window.styleMask & NSWindowStyleMaskFullScreen) != on) [window toggleFullScreen:nil];
+}
+
+static int64_t in_front;
+
+// macOS leaves the launcher in front until it gives its place up, and a game takes a moment to be an app.
+static void yield_to(int64_t process, int tries) {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4), dispatch_get_main_queue(), ^{
+    if (in_front != process || !tries) return;
+    NSRunningApplication* game = [NSRunningApplication runningApplicationWithProcessIdentifier:pid_t(process)];
+    if (game.active) return;
+    if (game.finishedLaunching) {
+      [NSApp yieldActivationToApplication:game];
+      [game activateWithOptions:0];
+    }
+    yield_to(process, tries - 1);
+  });
+}
+
+void shell::bring_to_front(int64_t process) {
+  in_front = process;
+  if (process)
+    yield_to(process, 40);
+  else
+    [NSApp activateIgnoringOtherApps:YES];  // a plain request may be refused: the game had the front, not the launcher
+}
+
+std::string shell::dolphin() {
+  NSURL* app = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"org.dolphin-emu.dolphin"];
+  return app ? [app URLByAppendingPathComponent:@"Contents/MacOS/Dolphin"].path.UTF8String : "";
+}
+
+std::vector<shell::Box> shell::writing(const std::filesystem::path& cover, Box part) {
+  static std::mutex one_at_a_time;  // side by side, Vision's requests wait for each other forever
+  std::lock_guard lock(one_at_a_time);
+  std::vector<Box> found;
+  @autoreleasepool {
+    NSData* data = [NSData dataWithContentsOfFile:text(cover.string())];
+    CGImageRef whole = [NSBitmapImageRep imageRepWithData:data].CGImage;
+    if (!whole) return found;
+    const double w = CGImageGetWidth(whole), h = CGImageGetHeight(whole);
+    CGImageRef image = CGImageCreateWithImageInRect(whole, CGRectMake(part.x * w, part.y * h, part.width * w, part.height * h));
+    VNRecognizeTextRequest* words = [VNRecognizeTextRequest new];
+    VNDetectTextRectanglesRequest* shapes = [VNDetectTextRectanglesRequest new];  // sees fancier lettering
+    [[[VNImageRequestHandler alloc] initWithCGImage:image options:@{}] performRequests:@[ words, shapes ] error:nil];
+    CGImageRelease(image);
+    for (NSArray* results in @[ words.results ?: @[], shapes.results ?: @[] ])
+      for (VNDetectedObjectObservation* seen in results) {
+        const CGRect b = seen.boundingBox;
+        found.push_back({b.origin.x, 1 - b.origin.y - b.size.height, b.size.width, b.size.height});
+      }
+  }
+  return found;
+}

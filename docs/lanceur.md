@@ -1,23 +1,34 @@
 # Lanceur Mako
 
-Commencé le 2026-12-25. App SwiftUI dans `launcher/`, séparée du recompilateur : une discussion Claude s'occupe du lanceur, une autre du
+Commencé le 2026-12-25. App dans `launcher/`, séparée du recompilateur : une discussion Claude s'occupe du lanceur, une autre du
 recompilateur. Interface en anglais.
 
 ```sh
 launcher/build.sh             # build/launcher/Mako.app
 launcher/register_native.py   # quels jeux partent en natif
-open build/launcher/Mako.app  # « --args -windowed YES » : en fenêtre
+open build/launcher/Mako.app  # « --args --windowed » : en fenêtre
+launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corrige
 ```
 
-- **Jeux** : `~/roms` et ses sous-dossiers (`.iso`, `.gcm`, `.rvz`, `.wbfs`), ou les dossiers ajoutés (⌘O). Un jeu présent deux fois
+- **Architecture** (décidée avec l'utilisateur le 2026-12-25, à la place de SwiftUI) : tout ce qui se voit et s'entend est une page HTML/CSS/JS sans
+  bibliothèque (`launcher/web/`), pour Windows, Linux et une mise en ligne plus tard. `main.cpp` (portable, SDL3 et libcurl) lit les disques, télécharge,
+  lance les jeux ; `shell.hpp` liste ce qui dépend du système, `shell_mac.mm` le fait pour macOS (WebKit). Un autre système = un autre `shell_*`.
+  La page envoie « mot argument », l'app répond par `receive({…})`. Ouverte seule dans un navigateur, la page montre des jeux inventés (`demo`).
+- **Manettes** : dans le menu, la page les lit (Gamepad API). `main.cpp` (SDL3) donne leur liste et guette le retour au menu, car une page cachée par un
+  jeu ne reçoit plus rien. L'ordre J1 à J4 affiché est celui des branchements ; il n'est pas encore transmis aux jeux.
+- **Son** (`web/sound.js`) : musique et bruitages originaux, calculés sur place ; rien de Nintendo. Se coupe pendant un jeu ; réglage « Sound ».
+- **Fluidité** : un effet coûteux (fond rayé, flou, ombres) sur un grand élément qui bouge fait perdre des images dans WebKit : calque à part, ou s'en
+  passer.
+
+- **Jeux** : `~/roms` et ses sous-dossiers (`.iso`, `.gcm`, `.rvz`, `.wbfs`), ou les dossiers ajoutés (Réglages). Un jeu présent deux fois
   n'apparaît qu'une fois. `disc.cpp` réutilise `recomp/src/disc.cpp` et `runtime/banner.cpp`.
 - **Moteur** : natif si `~/Library/Application Support/Mako/Native/<ID>/` contient `game` (le binaire) et un disque qu'il sait lire
   (`disc`, sinon celui de la bibliothèque) ; sinon Dolphin. `register_native.py` y met des liens pour les jeux « Playable » de `docs/games.json` :
   à relancer quand un état change. Le lanceur ne dit pas au joueur quel moteur tourne.
 - **Dolphin** : celui de l'utilisateur, avec ses sauvegardes et ses manettes ; trois réglages passés par `-C`, sans toucher à ses fichiers.
-- **Vignettes** (`Artwork.swift`) : logo de libretro-thumbnails (GitHub, trouvé par le nom) sur l'illustration de la jaquette de GameTDB (par
+- **Vignettes** (`fetchPictures` dans `app.js`) : logo de libretro-thumbnails (GitHub, trouvé par le nom) sur l'illustration de la jaquette de GameTDB (par
   identifiant de disque). Téléchargées une fois dans `~/Library/Application Support/Mako/Art` ; elles appartiennent aux éditeurs : jamais dans le
-  dépôt ni dans l'app. L'illustration est la hauteur de la jaquette où Vision voit le moins de texte, pour ne pas doubler le logo. Vision en
+  dépôt ni dans l'app. L'illustration (`choose_part`) est la hauteur de la jaquette où Vision voit le moins de texte, pour ne pas doubler le logo. Vision en
   série : ses requêtes parallèles s'attendent sans fin. Sans image : bannière du disque, sinon titre.
 - **Style** proche du menu de la Wii (demande de l'utilisateur), dessiné par nous, sans logo ni son de Nintendo. Clair par défaut. Barre du bas :
   Réglages à gauche, heure au centre, Quitter à droite ; on y descend depuis la dernière rangée.
@@ -26,12 +37,13 @@ open build/launcher/Mako.app  # « --args -windowed YES » : en fenêtre
 
 ## Limites connues
 
-- Pas encore essayé avec une vraie manette : ni la navigation, ni le retour au menu.
+- Pas encore vérifié avec une vraie manette : navigation, retour au menu, carte qui s'allume dans l'écran des manettes.
 - Deux écrans : Dolphin rouvre sa fenêtre sur l'écran où elle était la dernière fois (`RenderWindowXPos` sans effet), le natif sur le principal.
 - Les sauvegardes du natif et de Dolphin sont séparées : un jeu qui passe de l'un à l'autre repart sans les siennes.
-- L'écran d'un jeu agrandit une illustration de 430 pixels de large : elle y est floutée exprès.
+- La batterie des manettes n'est pas donnée par SDL sur macOS : rien ne s'affiche.
 
 ## Ensuite
 
-1. Vignettes animées et jingles des disques Wii (`opening.bnr` ; ceux de GameCube n'ont qu'une image fixe de 96×32, sans son).
-2. Jeu en ligne : voir `docs/wii.md`.
+1. Choisir qui est J1, J2… et le transmettre aux jeux (natif et Dolphin).
+2. Vignettes animées et jingles des disques Wii (`opening.bnr` ; ceux de GameCube n'ont qu'une image fixe de 96×32, sans son).
+3. Jeu en ligne : voir `docs/wii.md`.

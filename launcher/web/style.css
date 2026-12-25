@@ -1,0 +1,439 @@
+/* 1rem is a hundredth of the width, so that everything grows with the screen. */
+:root {
+  font:
+    500 min(1vw, 1.6vh) / 1.25 ui-rounded,
+    "SF Pro Rounded",
+    system-ui,
+    sans-serif;
+  color-scheme: light;
+  --focus: light-dark(#35b8e6, #4cc8f2);
+  --text: light-dark(#4d5157, #d3d6db);
+  --soft: light-dark(#74787f, #989da5);
+  --edge: light-dark(#b9bdc3, #565b63);
+  --raised: linear-gradient(light-dark(#f7f8f9, #3a3d43), light-dark(#dcdee1, #2c2f34));
+  --backdrop:
+    repeating-linear-gradient(light-dark(#0000000a, #ffffff08) 0 0.13rem, transparent 0.13rem 0.33rem),
+    linear-gradient(light-dark(#fff, #2b2e33), light-dark(#e9ebed, #1b1d21));
+}
+:root[data-appearance="Dark"] {
+  color-scheme: dark;
+}
+:root[data-appearance="Automatic"] {
+  color-scheme: light dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  height: 100vh;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 1.3rem;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+/* On a layer of its own: its fine lines are slow to paint, and would be again at each step of a page's slide */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: var(--backdrop);
+  will-change: transform;
+}
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  background: none;
+  outline: none;
+}
+
+/* The grid: pages side by side, one in view */
+#menu {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+#pages {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  transition: transform 0.45s cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+.page {
+  flex: 0 0 100%;
+  display: grid;
+  place-content: center;
+  gap: 1.8rem;
+  grid-template-columns: repeat(4, 20.2rem);
+  grid-template-rows: repeat(3, 12.6rem);
+}
+.tile {
+  position: relative;
+  border-radius: 1.7rem;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 0.2rem var(--edge);
+  transition: transform 0.18s ease-out;
+}
+.tile .picture {
+  border-radius: inherit;
+  box-shadow: 0 0.25rem 0.6rem #0004;
+}
+.tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0.2rem var(--edge);
+}
+.tile:focus {
+  transform: scale(1.05);
+  z-index: 1;
+}
+.tile:focus::after {
+  inset: -0.45rem;
+  border-radius: 2.1rem;
+  box-shadow: inset 0 0 0 0.4rem var(--focus);
+}
+.add {
+  color: var(--soft);
+}
+.add b {
+  display: block;
+  font-size: 3.2rem;
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+/* A game's picture: its logo on a part of its cover; failing that its disc's banner, or its title */
+.picture {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  place-content: center;
+  gap: 1rem;
+  container-type: size;
+}
+.cover {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100cqw, 160cqh);
+  aspect-ratio: 1.6;
+  translate: -50% -50%;
+  background:
+    linear-gradient(rgb(0 0 0 / var(--dim, 0.2)) 0 0),
+    var(--image) 95.7% var(--part) / 238.1% auto;
+}
+.logo {
+  position: relative;
+  width: 78cqw;
+  height: 68cqh;
+  object-fit: contain;
+  filter: drop-shadow(0 0 0.5rem #000c);
+}
+.banner {
+  position: relative;
+  width: 84cqw;
+  border-radius: 0.5rem;
+}
+.name {
+  position: relative;
+  max-width: 86cqw;
+  color: #fff;
+  font-size: 2rem;
+  font-weight: 700;
+  text-align: center;
+  text-shadow: 0 0.1rem 0.3rem #0008;
+}
+
+.arrow {
+  position: absolute;
+  top: 0;
+  bottom: 11.4rem;
+  width: 5rem;
+}
+.arrow::before {
+  content: "";
+  display: inline-block;
+  border: solid transparent;
+  border-width: 1.4rem 0 1.4rem 2.2rem;
+  border-left-color: var(--focus);
+  opacity: 0.8;
+}
+#previous {
+  left: 0;
+}
+#previous::before {
+  rotate: 180deg;
+}
+#next {
+  right: 0;
+}
+
+/* The bar */
+footer {
+  position: relative;
+  height: 11.4rem;
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 3rem;
+  gap: 1.7rem;
+  color: var(--soft);
+}
+footer > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 -0.1rem 0.5rem #0003);
+}
+.top {
+  stop-color: light-dark(#dfe1e5, #3a3e45);
+}
+.bottom {
+  stop-color: light-dark(#c3c6cc, #24272c);
+}
+.line {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 0.2rem;
+  vector-effect: non-scaling-stroke;
+}
+.round {
+  position: relative;
+  width: 6.4rem;
+  height: 6.4rem;
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow:
+    0 0 0 0.2rem color-mix(in srgb, var(--focus) 70%, transparent),
+    0 0.2rem 0.5rem #0005;
+  transition: transform 0.18s ease-out;
+}
+.round svg {
+  width: 2.7rem;
+  height: 2.7rem;
+  display: block;
+  margin: auto;
+}
+.round:focus {
+  transform: scale(1.08);
+  color: var(--focus);
+  box-shadow:
+    0 0 0 0.4rem var(--focus),
+    0 0.2rem 0.5rem #0005;
+}
+#quit-button {
+  margin-left: auto;
+}
+#controllers-button b {
+  position: absolute;
+  top: -0.3rem;
+  right: -0.3rem;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  background: var(--focus);
+  color: #fff;
+  font-size: 1.4rem;
+  line-height: 2.2rem;
+}
+#clock {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 24rem;
+  text-align: center;
+  pointer-events: none;
+}
+#clock time {
+  display: block;
+  height: 5rem;
+  font-size: 3.4rem;
+  line-height: 5rem;
+  font-variant-numeric: tabular-nums;
+}
+#clock span {
+  display: block;
+  padding-top: 1.1rem;
+  font-size: 1.7rem;
+  font-weight: 600;
+}
+
+/* The other screens */
+#game {
+  will-change: transform;
+}
+section {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+#game .picture {
+  gap: 2rem;
+  padding-bottom: 6rem;
+}
+#game .cover {
+  --dim: 0.45;
+}
+#game .logo {
+  width: 42cqw;
+  height: 45cqh;
+}
+#game .banner {
+  width: 50cqw;
+  border-radius: 1rem;
+}
+#game .name {
+  font-size: 3.5rem;
+}
+.choices {
+  position: absolute;
+  inset: auto 0 4.7rem;
+  display: flex;
+  justify-content: center;
+  gap: 1.9rem;
+}
+.choice {
+  width: 18rem;
+  height: 4.6rem;
+  border-radius: 9rem;
+  background: #0006;
+  color: #fff;
+  font-size: 1.75rem;
+  font-weight: 600;
+  transition: transform 0.18s ease-out;
+}
+.choice:focus {
+  background: #fff;
+  color: #000;
+  transform: scale(1.06);
+}
+
+.sheet {
+  background: var(--backdrop);
+  display: grid;
+  place-content: center;
+  grid-template-columns: 52rem;
+  gap: 0.8rem;
+}
+.sheet h1 {
+  font-size: 2.7rem;
+  margin-bottom: 0.9rem;
+}
+#controllers {
+  grid-template-columns: 74rem;
+  justify-items: center;
+  gap: 2.2rem;
+  text-align: center;
+}
+.players {
+  display: grid;
+  grid-template-columns: repeat(4, 17rem);
+  gap: 2rem;
+}
+.player {
+  height: 20rem;
+  padding: 1.6rem;
+  border-radius: 1.7rem;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 0.2rem var(--edge);
+  color: var(--soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  transition:
+    box-shadow 0.4s,
+    scale 0.4s;
+}
+.player b {
+  font-size: 2.2rem;
+}
+.player svg {
+  width: 6rem;
+  height: 6rem;
+}
+.player.absent > * {
+  opacity: 0.35;
+}
+.player:not(.absent) :is(b, svg) {
+  color: var(--focus);
+}
+.player.pressed {
+  box-shadow: inset 0 0 0 0.4rem var(--focus);
+  scale: 1.05;
+  transition: none;
+}
+.sheet .choice {
+  background: light-dark(#00000014, #ffffff14);
+  color: inherit;
+}
+.sheet .choice:focus {
+  background: var(--focus);
+  color: #fff;
+}
+
+.setting {
+  display: flex;
+  gap: 2rem;
+  align-items: center;
+  justify-content: space-between;
+  height: 4.4rem;
+  padding: 0 1.9rem;
+  border-radius: 1.1rem;
+  background: light-dark(#00000012, #ffffff12);
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+.setting span {
+  color: var(--soft);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setting:focus {
+  box-shadow: 0 0 0 0.27rem var(--focus);
+}
+
+.dark-screen {
+  background: #000;
+  color: #fff;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.8rem;
+  text-align: center;
+}
+.dark-screen h1 {
+  font-size: 2.7rem;
+}
+.dark-screen p {
+  opacity: 0.75;
+  font-size: 1.5rem;
+  max-width: 60rem;
+}
+#problem {
+  background: #000b;
+  z-index: 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

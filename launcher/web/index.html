@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mako</title>
+<link rel="stylesheet" href="style.css">
+<svg hidden aria-hidden="true">
+  <symbol id="gear" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+    <circle cx="12" cy="12" r="5.6" stroke-width="4.4"/>
+    <circle cx="12" cy="12" r="9" stroke-width="3.2" pathLength="16" stroke-dasharray="1" stroke-dashoffset=".5"/>
+  </symbol>
+  <symbol id="power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+    <path d="M12 3v8M7 5.6a8.2 8.2 0 1 0 10 0"/>
+  </symbol>
+  <symbol id="pad" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M7 6h10c3 0 4.3 3 5 7.5.4 3-.4 4.5-1.9 4.5-1.7 0-2.600-1.5-3.9-3H7.800c-1.300 1.500-2.200 3-3.900 3C2.400 18 1.600 16.500 2 13.500 2.700 9 4 6 7 6Z"/>
+  </symbol>
+</svg>
+
+<main id="menu">
+  <div id="pages"></div>
+  <button type="button" class="arrow" id="previous" aria-label="Previous page" tabindex="-1"></button>
+  <button type="button" class="arrow" id="next" aria-label="Next page" tabindex="-1"></button>
+  <footer>
+    <svg viewBox="0 0 1000 170" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="silver" x2="0" y2="1"><stop class="top"/><stop class="bottom" offset="1"/></linearGradient></defs>
+      <path fill="url(#silver)" d="M0 2H240C330 2 330 76 420 76H580C670 76 670 2 760 2H1000V170H0Z"/>
+      <path class="line" d="M0 2H240C330 2 330 76 420 76H580C670 76 670 2 760 2H1000"/>
+    </svg>
+    <button type="button" class="round" id="settings-button" aria-label="Settings"><svg aria-hidden="true"><use href="#gear"/></svg></button>
+    <button type="button" class="round" id="controllers-button" aria-label="Controllers"><svg aria-hidden="true"><use href="#pad"/></svg><b></b></button>
+    <p id="clock"><time></time><span></span></p>
+    <button type="button" class="round" id="quit-button" aria-label="Quit"><svg aria-hidden="true"><use href="#power"/></svg></button>
+  </footer>
+</main>
+<section id="game" hidden></section>
+<section id="settings" class="sheet" hidden></section>
+<section id="controllers" class="sheet" hidden></section>
+<section id="running" class="dark-screen" hidden></section>
+<section id="problem" class="dark-screen" hidden></section>
+<script type="module" src="app.js"></script>
+</html>

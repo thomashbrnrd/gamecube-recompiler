@@ -10,7 +10,7 @@ fait) ; installation par Homebrew, voire App Store ; un lanceur très simple, pi
 direct, ajout d'un disque, jaquettes, clair/sombre). Page de présentation : `docs/index.html` (GitHub Pages). Ensuite la **Wii,
 en commençant par Mario Kart Wii** : `docs/wii.md`. Autres jeux essayés : `docs/compatibilite.md` (`tools/try_game.py`), images
 comparées et notées face à Dolphin par `tools/compare_images.py <ID> --save`. Page « jeu par jeu » (`docs/games.html`) : ses chiffres viennent de
-`docs/games.json`, écrit par `--save` de cet outil et du banc ; l'état de chaque jeu s'y change à la main.
+`docs/games.json`, écrit par `--save` de cet outil et du banc ; l'état de chaque jeu s'y change à la main ; tableau compact, vignettes dessinées par nous (`ICONS` ; aucune jaquette : page publique).
 Deux jeux de référence, chacun avec son benchmark à maintenir (`tests/routes/<ID>/bench.txt`,
 `tools/bench_dolphin.py <ID>`, résultats versionnés) : Fire Emblem: Path of Radiance (`GFEP01`), Mario Kart: Double
 Dash!! (`GM4P01`). Mario Power Tennis (`GOME01`), retiré du banc le 2026-12-24, joue un match depuis le 2026-12-25 : à remettre. Tant que Dolphin est devant, l'optimisation continue, sauf gros
@@ -397,7 +397,8 @@ correctement. Notes, commandes de construction, pièges et défauts connus : **`
 build `build/cmake-rmc`, code généré dans `build/gen-rmc` avec `--module` (le jeu est surtout dans un `.rel`).
 
 ## Super Smash Bros. Brawl (RSBE01, USA Rev 2), commencé le 2026-12-25
-**Un combat se joue** à la manette GameCube, à 60 images/s ; modules `.rel` encore interprétés : **`docs/RSBE01.md`**. Jeu en ligne, voies
+**Un combat se joue** à la manette GameCube, à 60 images/s ; modules `.rel` encore interprétés, d'où 2,2 fois plus d'instructions que Dolphin en combat (banc du 2026-12-25) : **`docs/RSBE01.md`**. Carré = B et rond = X
+pour Melee et Brawl sur manette PlayStation. Jeu en ligne, voies
 étudiées : `docs/wii.md`. Dépôts dont s'inspirer, et ce que leurs licences permettent : `docs/references.md`.
 
 ## Reprendre le travail (mémo de continuité)

@@ -1,0 +1,43 @@
+# Benchmark (tools/bench_dolphin.py): main menu, then Zelda, left alone, against a level 3 Mario on Battlefield.
+# The storage must hold a save (tests/routes/RSBE01/save.txt).
+wait 1800
+press start
+wait 500
+measure menu 8
+press a
+wait 300
+press a
+wait 400
+press a
+wait 60
+stick 0 100 30
+wait 60
+press a
+wait 60
+stick 0 -100 30
+wait 30
+stick 100 0 15
+wait 60
+press a
+wait 60
+stick 100 0 33
+wait 30
+stick 0 100 25
+wait 30
+press a
+wait 60
+stick -100 0 45
+wait 30
+stick 0 100 16
+wait 30
+press a
+wait 60
+capture chosen
+press start
+wait 300
+stick 0 100 41
+wait 60
+capture stage
+press a
+wait 1200
+measure fight 20

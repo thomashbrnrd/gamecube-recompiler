@@ -46,14 +46,19 @@ section{padding:72px 0}
 table{border-collapse:collapse;width:100%;margin-top:18px}
 td,th{text-align:left;padding:11px 16px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
 footer{padding:36px 0 60px;color:var(--soft);font-size:15px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:26px 28px;margin-top:26px}
-.card header{align-items:flex-start;gap:20px;flex-wrap:wrap}
-.card h2{font-size:27px;margin:0 0 4px}
-.score{text-align:right}
-@media(max-width:640px){.score{text-align:left}}
-.score b{display:block;font-size:44px;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.card .scene{margin-top:22px}
-.card details{margin-top:18px;font-size:16px}
-summary{cursor:pointer;color:var(--accent)}
-.num{font-variant-numeric:tabular-nums}
 nav a{margin-right:18px}
+.games{font-size:15px;line-height:1.35;margin:6px 0 12px}
+.games th{font-size:13px;font-weight:600;color:var(--soft);vertical-align:bottom;white-space:nowrap}
+.games td,.games th{padding-right:14px}
+.games td{padding-block:9px;vertical-align:middle}
+.games small{display:block;font-size:13px;color:var(--soft)}
+.games .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.games .num b{font-size:17px}
+.games .ahead{color:var(--accent)}
+.title{display:flex;align-items:center;gap:13px}
+.icon{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:11px}
+.icon svg{width:26px;fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.state{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 11px;font-size:13px;white-space:nowrap}
+.state.playable{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+.small{font-size:14px}
+@media(max-width:700px){.games td:first-child,.games th:first-child{position:sticky;left:0;background:var(--bg)}.title{width:170px}.title small{display:none}}

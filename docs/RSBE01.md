@@ -18,3 +18,10 @@ personnage et du décor, combat contre l'ordinateur. Essayé par script seulemen
   manette GameCube : pour Melee et Brawl, sur manette PlayStation, carré donne B et rond X (`runtime/render.cpp`). Ailleurs, rond reste B, comme
   le montrent les icônes de Fire Emblem. Un joueur 2 piloté par le tube n'arrive pas encore à rejoindre l'écran des personnages.
 - **Partie de l'utilisateur** (2026-12-25, 10,6 min) : « très jouable », aucun plantage, 99 % des images en moins de 18,0 ms.
+  Relue avec le build suivant, les quatre pauses d'environ 0,5 s (images 30900, 31445, 32526, 37017) n'existent plus aux trois premières (la
+  relecture s'arrête avant la dernière) : elles ne viennent pas d'un calcul du jeu. Cause non trouvée. Les pauses de 60 à 200 ms, elles, reviennent aux mêmes images.
+- **Banc** : `tests/routes/RSBE01/bench.txt` (Zelda immobile contre Mario niveau 3, Battlefield). Sauvegarde prête :
+  `~/Library/Application Support/ppcrecomp/RSBE01/test-cards/save`, produite par `save.txt --nand`. Brawl sauvegarde dans `title/00010000`, Mario
+  Kart Wii dans `title/00010004`.
+  Résultat (`docs/benchmarks/RSBE01.md`) : en combat, 66,9 M d'instructions par image contre 30,1 M pour Dolphin, et 43,9 % d'un cœur contre 33,7 % :
+  les modules interprétés nous coûtent plus du double. En revanche plus régulier (p99 17,2 ms contre 18,6). Dans le menu, à égalité ou un peu devant.

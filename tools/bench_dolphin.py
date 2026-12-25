@@ -223,7 +223,8 @@ class Dolphin(Side):
             (user / d).mkdir(parents=True, exist_ok=True)
         if is_wii(game):
             shutil.rmtree(user / "Wii", ignore_errors=True)
-            copy_save(card / "title" / "00010004", user / "Wii" / "title" / "00010004")  # it makes its own settings
+            for kind in ("00010000", "00010004"):  # discs, discs with a channel; it makes its own settings
+                copy_save(card / "title" / kind, user / "Wii" / "title" / kind)
         else:
             copy_save(card, user / f"card.{'USA' if game[3] == 'E' else 'EUR'}.raw")  # Dolphin adds the disc's region
         pipe = user / "Pipes" / "p1"
@@ -234,7 +235,7 @@ class Dolphin(Side):
         config = user / "Config"
         (config / "Dolphin.ini").write_text(
             f"[Core]\nGFXBackend = Metal\nPrecisionFrameTiming = {precise}\nSIDevice0 = 6\nSlotA = 1\n"
-            f"MemcardAPath = {user / 'card.raw'}\n[DSP]\nVolume = 0\n[Input]\nBackgroundInput = True\n[Interface]\nConfirmStop = False\nUsePanicHandlers = False\n"
+            f"MemcardAPath = {user / 'card.raw'}\n[DSP]\nVolume = 0\n[Input]\nBackgroundInput = True\n[Interface]\nConfirmStop = False\nUsePanicHandlers = False\nSkipNKitWarning = True\n"
             "[General]\nHotkeysRequireFocus = False\n[Analytics]\nPermissionAsked = True\nEnabled = False\n"
             "[Display]\nRenderWindowWidth = {}\nRenderWindowHeight = {}\n".format(*window_size(game)))
         (config / "WiimoteNew.ini").write_text("[Wiimote1]\nSource = 0\n")  # the GameCube controller plays
@@ -265,7 +266,7 @@ class Dolphin(Side):
             self.sleep_fields(6)
             self.pipe.write(f"RELEASE {words[1].upper()}\n")
         elif words[0] == "stick":
-            x, y = (0.5 + int(v) / 256 for v in words[1:3])
+            x, y = (min(1, max(0, 0.5 + int(v) / 208)) for v in words[1:3])  # Dolphin's full tilt is a real stick's: 104
             self.pipe.write(f"SET MAIN {x} {y}\n")
             self.sleep_fields(int(words[3]))
             self.pipe.write("SET MAIN 0.5 0.5\n")

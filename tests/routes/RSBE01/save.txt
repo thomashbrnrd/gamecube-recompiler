@@ -1,0 +1,10 @@
+# A new save, to keep with --nand (test-cards/save): the other routes and the benchmark start from it.
+game RSBE01
+wait 1200
+press a
+wait 600
+press a
+wait 600
+press start
+wait 500
+capture menu

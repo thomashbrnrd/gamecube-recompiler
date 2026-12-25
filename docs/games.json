@@ -382,8 +382,77 @@
  "RSBE01": {
   "name": "Super Smash Bros. Brawl",
   "console": "Wii",
-  "state": "In game",
-  "note": "With a GameCube controller: menus and a fight against the computer."
+  "state": "Playable",
+  "note": "With a GameCube controller: menus and fights.",
+  "speed": {
+   "date": "2026-12-25",
+   "values": {
+    "menu": {
+     "dolphin": {
+      "runs": 2,
+      "instructions_per_frame": 13.8,
+      "cycles_per_frame": 9.6,
+      "fps": 60.0,
+      "p50_ms": 16.7,
+      "p99_ms": 18.2,
+      "worst_ms": 22.2,
+      "cpu_percent": 37.3,
+      "cpu_ms_per_frame": 6.2,
+      "cpu_mj_per_frame": 0.8,
+      "gpu_ms_per_frame": 4.4,
+      "memory_mb": 856.5,
+      "load": 2.0
+     },
+     "ours": {
+      "runs": 3,
+      "instructions_per_frame": 12.8,
+      "cycles_per_frame": 9.0,
+      "fps": 60.0,
+      "p50_ms": 16.7,
+      "p99_ms": 17.7,
+      "worst_ms": 20.3,
+      "cpu_percent": 36.5,
+      "cpu_ms_per_frame": 6.1,
+      "cpu_mj_per_frame": 0.7,
+      "gpu_ms_per_frame": 4.2,
+      "memory_mb": 1077.0,
+      "load": 2.1
+     }
+    },
+    "fight": {
+     "dolphin": {
+      "runs": 2,
+      "instructions_per_frame": 30.1,
+      "cycles_per_frame": 12.0,
+      "fps": 59.4,
+      "p50_ms": 16.7,
+      "p99_ms": 18.6,
+      "worst_ms": 280.2,
+      "cpu_percent": 33.7,
+      "cpu_ms_per_frame": 5.7,
+      "cpu_mj_per_frame": 6.0,
+      "gpu_ms_per_frame": 4.3,
+      "memory_mb": 1022.1,
+      "load": 1.8
+     },
+     "ours": {
+      "runs": 3,
+      "instructions_per_frame": 66.9,
+      "cycles_per_frame": 18.5,
+      "fps": 60.0,
+      "p50_ms": 16.7,
+      "p99_ms": 17.2,
+      "worst_ms": 17.7,
+      "cpu_percent": 43.9,
+      "cpu_ms_per_frame": 7.3,
+      "cpu_mj_per_frame": 13.1,
+      "gpu_ms_per_frame": 5.1,
+      "memory_mb": 1154.8,
+      "load": 2.1
+     }
+    }
+   }
+  }
  },
  "GOME01": {
   "name": "Mario Power Tennis",

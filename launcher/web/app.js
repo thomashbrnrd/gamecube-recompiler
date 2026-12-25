@@ -391,8 +391,7 @@ function receive(news) {
       '#running',
       element('h1', { textContent: state.playing.title }),
       element('p', {
-        textContent:
-          'To come back to the menu, hold both small middle buttons of the controller for a second, or press ' + (mac ? '⌘Q.' : 'Alt+F4.'),
+        textContent: `To come back to the menu, hold both small middle buttons of the controller for a second, or press ${mac ? '⌘Q' : 'Alt+F4'}.`,
       }),
       choice('Quit Game', () => host('stop')),
     );

@@ -27,7 +27,7 @@ jobs:
         run: |
           mkdir -p Mako/Licenses
           cp -r build/Release/Mako.exe launcher/web Mako/
-          for name in curl sdl3 webview2 zlib zstd; do cp build/vcpkg_installed/x64-windows-static/share/$name/copyright Mako/Licenses/$name.txt; done
+          for name in curl sdl3 webview2-sdk zlib zstd; do cp build/vcpkg_installed/x64-windows-static/share/$name/copyright Mako/Licenses/$name.txt; done
           cp launcher/windows/release.md "Mako/Read Me First.txt"
           ls -la Mako Mako/Licenses
       - uses: actions/upload-artifact@v4

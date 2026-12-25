@@ -401,6 +401,10 @@ build `build/cmake-rmc`, code généré dans `build/gen-rmc` avec `--module` (le
 pour Melee et Brawl sur manette PlayStation. Jeu en ligne, voies
 étudiées : `docs/wii.md`. Dépôts dont s'inspirer, et ce que leurs licences permettent : `docs/references.md`.
 
+## Lanceur (commencé le 2026-12-25)
+`launcher/` : grille de jeux à la manette, natif quand un build est prêt, sinon le Dolphin de l'utilisateur. Suivi dans une discussion à part :
+**`docs/lanceur.md`**.
+
 ## Reprendre le travail (mémo de continuité)
 Ce fichier et `docs/*.md` portent tout l'état du projet : les tenir à jour à chaque étape (demande de
 l'utilisateur, 2026-12-09), car la conversation peut être supprimée.

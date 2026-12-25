@@ -435,13 +435,13 @@ section {
   background: light-dark(#00000012, #ffffff12);
   font-size: 1.5rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 .setting span {
   color: var(--soft);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .setting:focus {
   box-shadow: 0 0 0 0.27rem var(--focus);

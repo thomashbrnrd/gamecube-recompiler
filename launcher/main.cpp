@@ -47,7 +47,7 @@ static void save_settings() {
 static void send_settings() {
   std::string list, home = SDL_GetUserFolder(SDL_FOLDER_HOME);
   for (const auto& f : folders) list += (list.empty() ? "" : ", ") + (f.starts_with(home) ? "~/" + f.substr(home.size()) : f);
-  std::string fields = "folders:" + json(list);
+  std::string fields = "version:" + json(MAKO_VERSION) + ",folders:" + json(list);
   for (const auto& [key, value] : settings) fields += "," + json(key) + ":" + json(value);
   send("settings:{" + fields + "}");
 }
@@ -172,12 +172,13 @@ static void send_games() {
   send("games:[" + list + "]");
 }
 
-static void reload() {
-  std::thread([folders = folders] {
+static void reload(bool folder_added = false) {
+  std::thread([folders = folders, folder_added] {
     auto found = scan(folders);
-    shell::on_main([found = std::move(found)] {
+    shell::on_main([found = std::move(found), folder_added] {
       games = found;
       send_games();
+      if (folder_added && games.empty()) send("problem:'No games found there. Mako reads .iso, .gcm, .rvz and .wbfs files.'");
     });
   }).detach();
 }
@@ -190,7 +191,7 @@ static void add_folder() {
           if (std::find(folders.begin(), folders.end(), folder) == folders.end()) folders.push_back(folder);
           save_settings();
           send_settings();
-          reload();
+          reload(true);
         });
       },
       nullptr, nullptr, nullptr, false);
@@ -301,7 +302,7 @@ static void play(const std::string& id) {
   const auto game = games.find(id);
   if (process || game == games.end()) return;
   const auto words = command(id, game->second);
-  if (words.empty()) return send("problem:'This game needs Dolphin, which is not installed. Get it at dolphin-emu.org.'");
+  if (words.empty()) return send("needsDolphin:true");
   std::vector<const char*> arguments;
   for (const auto& word : words) arguments.push_back(word.c_str());
   arguments.push_back(nullptr);
@@ -423,6 +424,8 @@ static void on_message(const std::string& message) {
     play(rest);
   else if (word == "bring-save")
     bring_save(rest);
+  else if (word == "get-dolphin")
+    SDL_OpenURL("https://dolphin-emu.org/download/");
   else if (word == "stop")
     stop();
   else if (word == "quit")

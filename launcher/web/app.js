@@ -84,7 +84,11 @@ function tile(game) {
 
 function drawGrid() {
   const add = element('button', { className: 'tile add', onclick: () => host('add-folder') });
-  add.append(...(state.games ? [element('b', { textContent: '+' }), 'Add games'] : ['Looking for games…']));
+  add.append(
+    ...(state.games
+      ? [element('b', { textContent: '+' }), state.games.length ? 'Add games' : 'Choose the folder with your games']
+      : ['Looking for games…']),
+  );
   const tiles = [...(state.games ?? []).map(tile), add];
   const at = Math.max(0, all().indexOf(lastTile));
   const pages = [];
@@ -260,6 +264,15 @@ function askForSave(game) {
   );
 }
 
+function askForDolphin() {
+  show(
+    '#problem',
+    element('h1', { textContent: 'This game needs Dolphin, a free app. Install it, open it once, then come back here.' }),
+    choice('Not Now', () => hide('#problem')),
+    choice('Get Dolphin', () => host('get-dolphin'), true),
+  );
+}
+
 async function closeGame() {
   await zoom(true);
   hide('#game');
@@ -282,7 +295,7 @@ function applySettings() {
 }
 
 function drawSettings() {
-  const { folders, appearance = 'Light', fullscreen = 'On' } = state.settings;
+  const { version, folders, appearance = 'Light', fullscreen = 'On' } = state.settings;
   const setting = (label, value, onclick) =>
     element('button', { className: 'setting', onclick }, label, element('span', { textContent: value }));
   show(
@@ -295,6 +308,7 @@ function drawSettings() {
     setting('Appearance', appearance, () => set('appearance', appearances[(appearances.indexOf(appearance) + 1) % 3])),
     setting('Full screen', fullscreen, () => set('fullscreen', fullscreen === 'On' ? 'Off' : 'On')),
     setting('Back to Menu', '', () => hide('#settings')),
+    element('p', { textContent: `Mako ${version}` }),
   );
 }
 
@@ -385,6 +399,7 @@ function receive(news) {
     state.playing = null;
   }
   if (news.problem) problem(news.problem);
+  if (news.needsDolphin) askForDolphin();
 }
 
 window.receive = receive; // called by the app
@@ -513,7 +528,7 @@ function demo(word, id) {
     'Night Library',
   ];
   if (word === 'ready') {
-    receive({ settings: { folders: 'Demonstration' }, controllers: [] });
+    receive({ settings: { version: 'demonstration', folders: 'Demonstration' }, controllers: [] });
     receive({
       games: names.map((title, i) => ({
         id: title.replace(' ', ''),

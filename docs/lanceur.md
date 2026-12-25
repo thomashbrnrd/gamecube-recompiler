@@ -8,6 +8,7 @@ launcher/build.sh             # build/launcher/Mako.app
 ditto build/launcher/Mako.app /Applications/Mako.app   # à refaire après chaque construction
 launcher/register_native.py   # quels jeux partent en natif
 open build/launcher/Mako.app  # « --args --windowed » : en fenêtre
+launcher/release.sh           # l'image disque à donner aux joueurs : build/launcher/Mako-<version>-beta.dmg
 launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corrige
 ```
 
@@ -52,6 +53,15 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
   Réglages à gauche, heure au centre, Quitter à droite ; on y descend depuis la dernière rangée.
 - **Retour au menu** : les deux petits boutons du milieu (Create + Options) tenus une seconde, ou L1 + R1 + Start sur une manette qui n'en a
   qu'un ; ⌘Q au clavier. Le jeu reçoit SIGTERM : les deux moteurs se ferment proprement.
+
+## Bêta (préparée le 2026-12-25, pas encore publiée)
+
+- Version dans `build.sh` (affichée dans les Réglages), guide du joueur dans `launcher/release.md` (copié dans l'image disque).
+- Contenu : Mako, SDL3 et zstd avec leurs licences. **Aucun jeu en natif** : la traduction demande encore des outils de développement, tout passe
+  donc par Dolphin, que le joueur installe lui-même.
+- Pas de compte développeur Apple : macOS bloque la première ouverture (« Open Anyway » dans les réglages). Signature et notarisation à faire ensuite.
+- Vérifié avec un dossier utilisateur vide et un profil Dolphin neuf : choix du dossier, message sans jeu, jaquettes, Double Dash affiché, retour
+  au menu, sauvegarde au bon endroit. Pas vérifié : un autre Mac, macOS 15 (zstd de Homebrew est construit pour macOS 27), un Mac sans Dolphin.
 
 ## Limites connues
 

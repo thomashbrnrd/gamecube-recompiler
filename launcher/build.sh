@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 root=$(cd .. && pwd)
 out=$root/build/launcher
 app=$out/Mako.app
+version=0.1
 zstd=$(brew --prefix zstd)
 sdl=$(brew --prefix sdl3)
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -13,6 +14,7 @@ jobs=
 for source in main.cpp players.cpp saves.cpp shell_mac.mm disc.cpp ../recomp/src/disc.cpp ../runtime/banner.cpp ../runtime/exi.cpp; do
   object=$out/$(echo "$source" | tr '/.' '__').o
   clang++ -std=c++20 -fobjc-arc -O2 -Wall -mmacosx-version-min=15.0 -I. -I../recomp/src -I../runtime -I../ppc -I"$zstd/include" -I"$sdl/include" \
+    -DMAKO_VERSION="\"$version beta\"" \
     -c "$source" -o "$object" &
   jobs="$jobs $!"
   set -- "$@" "$object"
@@ -22,6 +24,9 @@ clang++ -mmacosx-version-min=15.0 "$@" "$zstd/lib/libzstd.a" "$sdl/lib/libSDL3.0
   -Wl,-w,-headerpad_max_install_names,-rpath,@executable_path/../Frameworks -o "$app/Contents/MacOS/Mako"
 rm -rf "$app/Contents/Resources/web" "$app/Contents/Frameworks"
 cp -R web "$app/Contents/Resources/"
+mkdir -p "$app/Contents/Resources/Licenses"
+cp "$sdl/LICENSE.txt" "$app/Contents/Resources/Licenses/SDL3.txt"
+cp "$zstd/LICENSE" "$app/Contents/Resources/Licenses/zstd.txt"
 mkdir "$app/Contents/Frameworks"
 cp "$sdl/lib/libSDL3.0.dylib" "$app/Contents/Frameworks/"
 install_name_tool -change "$sdl/lib/libSDL3.0.dylib" @rpath/libSDL3.0.dylib "$app/Contents/MacOS/Mako"
@@ -48,7 +53,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>Mako</string>
   <key>CFBundleIconFile</key><string>Mako</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.games</string>

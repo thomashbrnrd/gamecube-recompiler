@@ -57,27 +57,13 @@
   <h2>The technical question: can it beat a JIT?</h2>
   <p>That is what I want to find out. Dolphin's just-in-time compiler (JIT) is excellent, after years of careful work. Translating ahead of time (AOT) leaves a compiler more time to optimise. Here is where it stands, better or worse.</p>
   <p class="soft">Millions of processor instructions per frame, on an Apple M4. Lower is better.</p>
-  <div class="scene"><h3>Fire Emblem: Path of Radiance, on a map</h3>
-    <div class="row mako"><span>Mako</span><div class="fill" style="width:35%">15.5</div></div>
-    <div class="row"><span>Dolphin</span><div class="fill" style="width:96%">42.9</div></div></div>
-  <div class="scene"><h3>Mario Kart: Double Dash!!, in a race</h3>
-    <div class="row mako"><span>Mako</span><div class="fill" style="width:84%">37.8</div></div>
-    <div class="row"><span>Dolphin</span><div class="fill" style="width:96%">43.2</div></div></div>
-  <div class="scene"><h3>Mario Kart Wii, in a race</h3>
-    <div class="row mako"><span>Mako</span><div class="fill" style="width:95%">42.7</div></div>
-    <div class="row"><span>Dolphin</span><div class="fill" style="width:100%">44.8</div></div></div>
-  <div class="scene"><h3>Super Smash Bros. Brawl, in a fight</h3>
-    <div class="row mako"><span>Mako</span><div class="fill" style="width:83%">37.3</div></div>
-    <div class="row"><span>Dolphin</span><div class="fill" style="width:67%">30.1</div></div></div>
-  <div class="scene"><h3>Fire Emblem: Radiant Dawn, in a battle</h3>
-    <div class="row mako"><span>Mako</span><div class="fill" style="width:90%">40.1</div></div>
-    <div class="row"><span>Dolphin</span><div class="fill" style="width:68%">30.3</div></div></div>
-  <p class="soft" style="margin-top:24px">Measured on 25 December 2026, in the heaviest scene of each game, at three times the original resolution. Fewer instructions do not always mean less processor time: in both Mario Kart races, Dolphin still used less. And Dolphin runs far more games, far more completely. <a href="https://github.com/thomashbrnrd/gamecube-recompiler/tree/main/docs/benchmarks">All the measurements</a></p>
+  <div id="scenes"></div>
+  <p class="soft" style="margin-top:24px"><span id="summary"></span> Each game is measured in its heaviest scene, at three times the original resolution. And Dolphin runs far more games, far more completely. <a href="https://github.com/thomashbrnrd/gamecube-recompiler/tree/main/docs/benchmarks">All the measurements</a></p>
 </div></section>
 
 <section class="deep"><div class="wrap">
   <h2>What runs today</h2>
-  <p>Sixteen games tried so far as native programs, on GameCube and Wii. Four are playable, eight more get into the game, and there are still flaws to fix.</p>
+  <p><span id="tried"></span> There are still flaws to fix.</p>
   <a class="cta" href="games.html">Game by game: what works, and what does not yet</a>
 </div></section>
 
@@ -92,14 +78,26 @@
   <p>An independent project, not affiliated with or endorsed by Nintendo. Game names belong to their owners.</p>
 </footer>
 
+<script src="site.js"></script>
 <script>
-const root = document.documentElement;
-const saved = localStorage.getItem('theme');
-if (saved) root.dataset.theme = saved;
-document.getElementById('theme').onclick = () => {
-  const dark = getComputedStyle(root).colorScheme === 'dark';
-  localStorage.setItem('theme', root.dataset.theme = dark ? 'light' : 'dark');
-};
+function bar(name, value, top) {
+  return el('div', {className: 'row ' + name.toLowerCase()}, el('span', {textContent: name}),
+            el('div', {className: 'fill', style: `width:${100 * value / top}%`, textContent: num(value)}));
+}
+const work = side => side.instructions_per_frame;
+
+fetch('games.json').then(r => r.json()).then(data => {
+  const games = Object.values(data), count = state => games.filter(g => g.state === state).length;
+  const measured = games.filter(heaviest).map(g => [g, ...heaviest(g)]);
+  const top = Math.max(...measured.flatMap(([, , s]) => [work(s.ours), work(s.dolphin)]));
+  scenes.append(...measured.map(([g, scene, s]) => el('div', {className: 'scene'},
+    el('h3', {textContent: `${g.name} (${scene.replaceAll('-', ' ')})`}), bar('Mako', work(s.ours), top), bar('Dolphin', work(s.dolphin), top))));
+  const fewer = measured.filter(([, , s]) => work(s.ours) < work(s.dolphin)).length;
+  const lighter = measured.filter(([, , s]) => s.ours.cpu_percent < s.dolphin.cpu_percent).length;
+  const date = new Date(measured.map(([g]) => g.speed.date).sort().at(-1)).toLocaleDateString('en-GB', {dateStyle: 'long', timeZone: 'UTC'});
+  summary.textContent = `Last measured on ${date}. Mako needs fewer instructions in ${fewer} of these ${measured.length} games, and less processor time in ${lighter}.`;
+  tried.textContent = `${games.length} games tried so far as native programs, on GameCube and Wii: ${count('Playable')} are playable, and ${count('In game')} more get into the game.`;
+}).catch(() => scenes.append(el('p', {textContent: 'The measurements could not be loaded. Reload the page to try again.'})));
 </script>
 </body>
 </html>

@@ -290,8 +290,14 @@ Build : `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake 
   registres), `--input TRAME:BOUTONS[:DURÉE],…` (appuis programmés, reproductibles : `0x100` = A, `0x1000` =
   Start), `--wav fichier` (enregistre le son) ; le journal contient l'horloge et les exceptions prises ; `PPC_TRACE_CONTEXTS=1` trace les
   reprises de contexte natives, `PPC_TRACE_GX=1` les commandes GX, `PPC_TRACE_TEX=1` les textures liées, `PPC_TRACE_AX=1` les listes AX. `ppcrecomp spinloops` liste les boucles d'attente.
-Points marqués « To validate » dans `ppc_sem.h` (division par zéro, `fres`/`frsqrte` exacts au lieu des
-tables d'estimation, FPSCR non tenu à jour, arrondi toujours au plus proche) : à confronter à Dolphin.
+- **Fidélité face à Dolphin, instruction par instruction** (2026-12-25) : `tools/dolphin_semantics.py` fabrique un petit
+  programme GameCube à nous, le fait tourner dans l'interpréteur de Dolphin et relit ses réponses par le port de débogage
+  (GDB, 4 s) → `tests/data/semantics.bin` (versionné) ; `tests/test_dolphin.cpp` (`ctest`) y compare notre sémantique, sans
+  Dolphin. 139 instructions, 3 552 cas (14 800 essayés), aucun écart hors de la liste en tête du test. Corrigé :
+  `fres`, `frsqrte`, `ps_res`, `ps_rsqrte` donnent les estimations de la console (`ppc/estimates.cpp`, droites ajustées
+  sur les réponses) et non des valeurs exactes. `--jit` interroge le recompilateur de Dolphin (il s'écarte bien plus : à
+  ne pas prendre pour référence). Non couverts : FPSCR (non tenu à jour), arrondi autre qu'au plus proche,
+  branchements, instructions système.
 - Cadence : avec `--render`, chaque trame vidéo attend le temps réel (`Hardware::pace`) → 60 images/s.
   **Face à Dolphin, son compris (180 s jusqu'à l'écran-titre en musique) : 66 s de CPU contre 99 s**, soit un
   tiers de moins ; **sur la carte du prologue : 33,5 % d'un cœur contre 47,5 % pour Dolphin**, même sauvegarde,

@@ -23,7 +23,7 @@ le reste est surtout des données au milieu du code.
 | Sauts indirects non résolus | 2 | 3 |
 | Fonctions qui atteignent un mot invalide (données probables) | 14 | 15 |
 | Natif identique à l'interpréteur de référence | oui, sur 1,5 M d'accès matériels | oui, sur 300 000 accès matériels |
-| Fidélité instruction par instruction face à Dolphin | pas encore mesurée | pas encore mesurée |
+| Fidélité instruction par instruction face à Dolphin | 139 instructions, 3 552 cas, aucun écart inexpliqué (`tests/test_dolphin.cpp` liste les écarts connus) | idem (sémantique commune) |
 | État | jouable : image, son, manette, sauvegardes | jouable : course complète à la manette, image et son |
 | Instructions par image face à Dolphin (`docs/benchmarks/`, 2026-12-24) | carte : 16,1 M contre 43,0 M | titre : 5,0 M contre 7,3 M ; course : 38,8 M contre 43,3 M |
 | Temps CPU à 60 images/s face à Dolphin | carte : 34 % contre 52 % d'un cœur | titre : 21 % contre 23 % ; course : 48 % contre 39 % (Dolphin devant) |

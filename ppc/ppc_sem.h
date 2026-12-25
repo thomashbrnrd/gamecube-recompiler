@@ -1,7 +1,7 @@
 /* Semantics of every Gekko instruction, written once and shared by the interpreter and generated code.
  * Each op is `ppc_op_<name>(PPCState*, uint32_t word)`. Generated code passes the word as a constant so
  * field extraction folds away. Branch ops write s->npc (the interpreter sets npc = pc + 4 beforehand).
- * Behaviour marked "to validate" still has to be checked against Dolphin's interpreter. */
+ * Checked against Dolphin's interpreter by tests/test_dolphin.cpp, which lists the known differences. */
 #pragma once
 
 #include <math.h>
@@ -180,7 +180,7 @@ PPC_SEM void ppc_op_mulhwu(PPCState* s, uint32_t w) {
   if (ppc_rc(w)) ppc_set_cr0(s, r);
 }
 
-/* Division by zero and INT_MIN / -1 are undefined by the architecture. To validate against Dolphin. */
+/* Division by zero and INT_MIN / -1 are undefined by the architecture; results as Dolphin gives them. */
 PPC_SEM void ppc_op_divw(PPCState* s, uint32_t w) {
   int32_t a = (int32_t)s->gpr[ppc_rA(w)], b = (int32_t)s->gpr[ppc_rB(w)];
   uint32_t r, ov = 0;
@@ -766,6 +766,35 @@ PPC_SEM double ppc_fc(PPCState* s, uint32_t w) { return s->ps[ppc_rC(w)][0]; }
   PPC_FS(name, ppc_##name##_expr(ppc_fa(s, w), ppc_fb(s, w), ppc_round_c(ppc_fc(s, w))))      \
   PPC_FS(name##_sc, ppc_##name##_expr(ppc_fa(s, w), ppc_fb(s, w), ppc_fc(s, w)))
 
+/* The hardware's estimates (estimates.cpp): games see these values, not exact ones. */
+typedef struct { uint32_t base, slope; } PPCEstimate;
+extern const PPCEstimate ppc_fres_table[32], ppc_frsqrte_table[32];
+
+PPC_SEM double ppc_estimate_reciprocal(double d) {
+  const uint64_t u = ppc_f64_bits(d), sign = u & 1ull << 63;
+  const uint32_t exponent = (u >> 52) & 0x7FF;
+  if (__builtin_expect(exponent - 0x37F >= 0x47D - 0x37F, 0)) {
+    if (d == 0 || d != d) return 1.0 / d;
+    return ppc_bits_f64(sign | (exponent < 0x37F ? 0x47EFFFFFE0000000ull : 0)); /* largest single, or zero */
+  }
+  const PPCEstimate e = ppc_fres_table[(u >> 47) & 31];
+  const uint32_t mantissa = e.base - ((e.slope * (uint32_t)((u >> 37) & 0x3FF) + 1) >> 1);
+  return ppc_bits_f64(sign | (uint64_t)(0x7FD - exponent) << 52 | (uint64_t)mantissa << 29);
+}
+
+PPC_SEM double ppc_estimate_rsqrt(double d) {
+  if (__builtin_expect(!(d >= 0x1p-1022 && d <= 0x1.fffffffffffffp1023), 0)) {
+    if (d < 0) return ppc_bits_f64(0x7FF8000000000000ull);
+    if (d == 0 || d != d) return 1.0 / d;
+    return 1.0 / sqrt(d); /* infinity, or a denormal double: no game gets there */
+  }
+  const uint64_t u = ppc_f64_bits(d);
+  const uint32_t exponent = (uint32_t)(u >> 52);
+  const PPCEstimate e = ppc_frsqrte_table[(~exponent & 1) << 4 | ((u >> 48) & 15)];
+  const uint32_t mantissa = e.base - e.slope * (uint32_t)((u >> 37) & 0x7FF);
+  return ppc_bits_f64((uint64_t)((3068 - exponent) >> 1) << 52 | (uint64_t)mantissa << 26);
+}
+
 PPC_SEM double ppc_negate_unless_nan(double d) { return isnan(d) ? d : -d; }
 
 PPC_FD(fadd, ppc_fa(s, w) + ppc_fb(s, w))
@@ -776,9 +805,8 @@ PPC_FD(fmul, ppc_fa(s, w) * ppc_fc(s, w))
 PPC_FSC(fmuls, a * c)
 PPC_FD(fdiv, ppc_fa(s, w) / ppc_fb(s, w))
 PPC_FS(fdivs, ppc_fa(s, w) / ppc_fb(s, w))
-/* Hardware uses estimate tables; these are exact results. To validate. */
-PPC_FS(fres, 1.0 / ppc_fb(s, w))
-PPC_FD(frsqrte, 1.0 / sqrt(ppc_fb(s, w)))
+PPC_FS(fres, ppc_estimate_reciprocal(ppc_fb(s, w)))
+PPC_FD(frsqrte, ppc_estimate_rsqrt(ppc_fb(s, w)))
 PPC_FD(fsel, ppc_fa(s, w) >= 0.0 ? ppc_fc(s, w) : ppc_fb(s, w))
 PPC_FD(fmadd, fma(ppc_fa(s, w), ppc_fc(s, w), ppc_fb(s, w)))
 PPC_FSC(fmadds, fma(a, c, b))
@@ -1061,9 +1089,8 @@ PPC_PSC(ps_muls0, ppc_dup(c, 0), a * c)
 PPC_PSC(ps_muls1, ppc_dup(c, 1), a * c)
 PPC_PS(ps_sum0, ((ppc_v2d){a[0] + b[1], c[1]}))
 PPC_PS(ps_sum1, ((ppc_v2d){c[0], a[0] + b[1]}))
-/* Hardware uses estimate tables; these are exact results. To validate. */
-PPC_PS(ps_res, 1.0 / b)
-PPC_PS(ps_rsqrte, ((ppc_v2d){1.0 / sqrt(b[0]), 1.0 / sqrt(b[1])}))
+PPC_PS(ps_res, ((ppc_v2d){ppc_estimate_reciprocal(b[0]), ppc_estimate_reciprocal(b[1])}))
+PPC_PS(ps_rsqrte, ((ppc_v2d){ppc_estimate_rsqrt(b[0]), ppc_estimate_rsqrt(b[1])}))
 #undef PPC_PS
 #undef PPC_PSC
 

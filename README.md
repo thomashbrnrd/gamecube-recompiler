@@ -34,6 +34,9 @@ jeu** : il faut fournir son propre dump, et la traduction se fait sur sa machine
 
 Mako est un projet **expérimental**, que je fais d'abord pour moi : retrouver mes jeux d'enfance, et apprendre en chemin.
 
+Il est développé **en grande partie avec de l'IA, sous supervision** : je fixe le cap, je tranche et j'essaie les jeux ; l'IA écrit l'essentiel du code.
+Des tests automatiques et la comparaison avec Dolphin servent de garde-fous.
+
 J'ai toujours été un grand fan de [Dolphin](https://dolphin-emu.org) et du travail de ses contributeurs. Depuis plus de vingt ans, ils font vivre les jeux
 GameCube et Wii avec un soin et une exigence remarquables. Mako leur doit beaucoup : Dolphin est la référence à laquelle je compare chaque image et
 chaque mesure, et c'est lui qui lance les jeux que Mako ne sait pas encore traduire. Si je me mesure à lui, c'est par admiration.

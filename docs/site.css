@@ -23,7 +23,8 @@ p:has(>img){max-width:none}
 .hero h1+p,.lead{font-size:21px;color:var(--soft);max-width:44ch}
 .soft,em{color:var(--soft);font-style:normal}
 .cta{display:inline-block;margin:14px 14px 0 0;padding:12px 24px;border-radius:99px;background:var(--accent);color:var(--on);text-decoration:none;font-weight:600}
-.cta.icon{padding:12px;vertical-align:-21px}
+.cta.icon{margin-right:0;padding:10px}
+p:has(>.cta){display:flex;align-items:center;gap:12px}p:has(>.cta)>strong{display:contents}
 .icon svg{display:block;width:30px;height:30px}
 .sea{position:absolute;inset:auto 0 0;width:100%;height:var(--sea)}
 .sea .fin{fill:var(--fin);animation:swim 16s ease-in-out infinite alternate}

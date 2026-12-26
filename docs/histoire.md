@@ -67,6 +67,10 @@ et le traduit à la construction suivante : 119 → 38,0 M d'instructions par im
   64 ne changeait rien à l'image : la piste était fausse. Masquer le sol, tracé par tracé, a fait réapparaître toutes les lignes et montré la vraie cause, une fonction de
   la console oubliée (les tracés coplanaires).
 - **Une trace de débogage a presque rempli le disque** (26 déc.) : une ligne par tracé, 760 Mo en trois minutes. Une trace ne vise plus qu'une image.
+- **Le blocage d'Astérix, une partie sur trois** (26 déc.) : la note accusait l'attente du GPU, à tort. Décaler les appuis de quelques images, au hasard mais avec
+  une graine fixe, a donné deux parties qui se figent à chaque fois ; le profil de la partie figée a montré la vraie boucle : « lecture finie ? », demandé à
+  travers un pointeur de fonction, que le recompilateur ne prenait pas pour une attente.
+- **Un profil qui ne s'enregistrait pas** (26 déc.) : pour cinq jeux, l'outil jouait la version normale au lieu de la version instrumentée.
 
 ## Des sujets faciles à montrer
 - Le même combat ou la même course côte à côte avec Dolphin, compteurs affichés.

@@ -402,6 +402,26 @@ bool waits_for_variable(const Dol& dol, uint32_t head, uint32_t branch) {
   return fixed && calls;
 }
 
+// while (object->busy()): asks through a pointer, and does nothing else, until the answer changes. The function called is
+// not known here: it may work, so time passes little by little.
+bool asks_through_pointer(const Dol& dol, uint32_t head, uint32_t branch) {
+  constexpr RegSet kKept = 0xFFFFC000;  // r14 to r31: what one pass could leave to the next
+  if (decode(*dol.read32(branch)) != Op::bc) return false;
+  bool calls = false;
+  for (uint32_t a = head; a <= branch; a += 4) {
+    const uint32_t w = *dol.read32(a);
+    const Op op = decode(w);
+    if (op == Op::mtspr && ppc_spr(w) == kSprCtr) continue;
+    if (op == Op::bcctr && ppc_lk(w)) {
+      calls = true;
+      continue;
+    }
+    RegSet reads, writes;
+    if (!may_busy_wait(op, w) || !register_effects(op, w, &reads, &writes) || (writes & kKept)) return false;
+  }
+  return calls;
+}
+
 // for (;;) work(): an idle thread, which only an interrupt can leave.
 bool never_ends(const Dol& dol, uint32_t head, uint32_t branch) {
   if (decode(*dol.read32(branch)) != Op::b) return false;
@@ -425,7 +445,8 @@ void find_wait_loops(const Dol& dol, Analysis& an) {
       if (t < f.start || !loops_back(a, t)) continue;
       if (IdleScan(dol).loop(t, a)) an.wait_loops[t] = PPC_WAIT_IDLE;
       else if (never_ends(dol, t, a)) an.wait_loops.emplace(t, PPC_WAIT_ENDLESS);
-      else if (waits_for_variable(dol, t, a)) an.wait_loops.emplace(t, PPC_WAIT_WORKING);
+      else if (waits_for_variable(dol, t, a) || asks_through_pointer(dol, t, a))
+        an.wait_loops.emplace(t, PPC_WAIT_WORKING);
     }
   }
 }

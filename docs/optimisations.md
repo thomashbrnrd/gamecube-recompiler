@@ -146,6 +146,8 @@ de Mario Kart Wii se figeaient ; avec 20 seulement, deux fils de Fire Emblem qui
 - **Trois sortes de boucles d'attente** (`PPC_WAIT_*`, `ppc/ppc_runtime.h`) : attente active (l'horloge saute au prochain événement) ;
   boucle sans fin d'un thread de repos (elle saute seulement si le tour précédent n'a croisé aucun autre point sûr, donc rien fait) ;
   boucle qui travaille jusqu'à ce qu'une variable change (jamais de saut).
+  Depuis le 2026-12-26, la troisième sorte comprend aussi les boucles qui demandent « fini ? » à travers un pointeur de fonction
+  (`asks_through_pointer`) : sans point sûr, l'interruption attendue n'arrivait jamais (Astérix se figeait 2 fois sur 10 ; 15 parties sur 15 passent).
 - **Erreur commise puis corrigée** : la première version sautait aussi dans la troisième sorte. Plus de 400 ms perdues par seconde
   émulée, combat à 30 images/s au lieu de 60. Les traces ne pouvaient pas le voir (natif et interpréteur partagent la règle) :
   après un changement de l'horloge, **lire les images/s du banc**, pas seulement les instructions par image.

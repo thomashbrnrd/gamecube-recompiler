@@ -73,7 +73,8 @@ def discs():
 def paths(game_id):
     """Returns (iso, dol, runtime directory) and the list of those that are missing."""
     if game_id not in GAMES:
-        iso, runtime = discs().get(game_id, ROMS / game_id), ROOT / "build" / "games" / game_id / "cmake" / "runtime"
+        iso = Path(os.environ.get(f"PPC_ISO_{game_id}") or discs().get(game_id, ROMS / game_id))
+        runtime = Path(os.environ.get(f"PPC_BUILD_{game_id}", ROOT / "build" / "games" / game_id / "cmake")) / "runtime"
         return iso, iso, runtime, [p for p in (iso, runtime / "ppcrun_native") if not p.exists()]
     g = GAMES[game_id]
     iso = Path(os.environ.get(f"PPC_ISO_{game_id}", g["iso"]))

@@ -389,7 +389,14 @@ function receive(news) {
   }
   if (news.stage) {
     if (news.stage === 'paused') play('select');
-    document.body.dataset.stage = state.stage = news.stage;
+    // The game's picture stays as it is while the window fades out.
+    const wait = state.stage === 'loading' && news.stage === 'playing' ? 500 : 0;
+    state.stage = news.stage;
+    const change = () => {
+      if (state.playing || !wait) document.body.dataset.stage = state.stage;
+    };
+    if (wait) setTimeout(change, wait);
+    else change();
     focusOn($('#running [autofocus]'));
   }
   if (news.playing) {

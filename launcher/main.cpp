@@ -398,11 +398,15 @@ static void stop() {
   shell::ask_to_quit(game_process());
 }
 
-// The game's first second is its window that opens, then grows.
 static void lift_curtain() {
+#ifdef __APPLE__
+  constexpr uint64_t settling = 0;  // macOS shows the window that grows, whatever is above it
+#else
+  constexpr uint64_t settling = 1000;
+#endif
   const uint64_t now = SDL_GetTicks();
   if (!shown && shell::fills_screen(game_process())) shown = now;
-  if (!(shown && now - shown > 1000) && now - started < 15'000) return;
+  if (!(shown && now - shown >= settling) && now - started < 15'000) return;
   curtain = false;
   shell::stand(shell::Layer::Behind);
   send("stage:'playing'");

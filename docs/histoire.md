@@ -25,7 +25,8 @@ Le reste de la console (image, son, disque, manettes) est refait autour, pour to
 | 25 déc., 15 h 50 | le menu Mako, à la manette | `2ab3cee` |
 | 25 déc., 17 h 19 | Radiant Dawn : première carte et combats | `9157a01` |
 | 25 déc., 21 h 23 | Mako sur Windows, chez un ami, manette Xbox reconnue | `launcher/shell_win.cpp` |
-| 26 déc., 4 h | menu HOME, puis des jeux qui s'ouvrent et se ferment derrière leur image (0.4.0) | `ad11fba` |
+| 25 déc., 22 h 22 | menu HOME : pause, reprise, retour au menu Mako | `0641044` |
+| 26 déc., 5 h 41 | les jeux s'ouvrent et se ferment derrière leur image (0.4.0) | `ad11fba` |
 | 26 déc., 6 h 30 | Dolphin dans la fenêtre de Mako, sans la sienne ; une seule sauvegarde pour les deux moteurs (branche d'essai) | `04381f4` |
 
 ## Les performances en une courbe

@@ -42,18 +42,18 @@ That is what I want to find out. Dolphin's just-in-time compiler (JIT) is excell
 
 | Mako / Dolphin | Instructions per frame (M) | Processor energy per frame (mJ) |
 |---|---|---|
-| Fire Emblem: Path of Radiance (map) | **15.5** / 42.9 | **0.8** / 7.4 |
-| Mario Kart: Double Dash!! (race) | **37.8** / 43.2 | **6.1** / 8.9 |
+| Fire Emblem: Path of Radiance (map) | **15.2** / 43.2 | **0.7** / 5.4 |
+| Mario Kart: Double Dash!! (race) | **36.7** / 43.6 | **5.2** / 6.6 |
 | Mario Kart Wii (race) | **42.7** / 44.8 | **6.2** / 10.1 |
-| Super Smash Bros. Brawl (fight) | **30.7** / 32.6 | **4.4** / 5.5 |
+| Super Smash Bros. Brawl (fight) | 32.7 / **30.7** | **4.0** / 4.4 |
 | Mario Power Tennis (match) | **38.0** / 45.3 | 7.3 / **6.7** |
-| Super Smash Bros. Melee (fight) | 31.7 / **25.3** | **3.0** / 5.1 |
-| Super Mario Strikers (match) | 40.1 / **34.4** | 9.6 / **6.1** |
-| Zelda: Four Swords Adventures (story) | **43.7** / 43.8 | **5.4** / 7.7 |
-| Zelda: Twilight Princess (scene) | 92.5 / **65.3** | 16.4 / **12.2** |
+| Super Smash Bros. Melee (fight) | 27.5 / **24.8** | **1.5** / 3.4 |
+| Super Mario Strikers (match) | 40.2 / **34.4** | 6.5 / **4.8** |
+| Zelda: Four Swords Adventures (story) | **40.6** / 43.6 | **2.2** / 6.5 |
+| Zelda: Twilight Princess (scene) | 72.9 / **65.4** | **4.4** / 9.2 |
 | Fire Emblem: Radiant Dawn (fight) | **25.2** / 30.8 | **3.0** / 5.8 |
 
-Last measured on 26 December 2026. Mako needs fewer instructions in 7 of these 10 games, and less energy in 7.
+Last measured on 26 December 2026. Mako needs fewer instructions in 6 of these 10 games, and less energy in 8.
 
 <!-- /measures -->
 

@@ -397,7 +397,7 @@ correctement. Notes, commandes de construction, pièges et défauts connus : **`
 build `build/cmake-rmc`, code généré dans `build/gen-rmc` avec `--module` (le jeu est surtout dans un `.rel`).
 
 ## Super Smash Bros. Brawl (RSBE01, USA Rev 2), commencé le 2026-12-25
-**Un combat se joue** à la manette GameCube, à 60 images/s ; module principal compilé, décors et personnages encore interprétés (30,7 M d'instructions par image en combat, à égalité avec Dolphin ; derrière sans limite de vitesse) : **`docs/RSBE01.md`**. Sur manette PlayStation, rond = B et carré = X
+**Un combat se joue** à la manette GameCube, à 60 images/s ; décors et personnages traduits depuis le 2026-12-26 (code chargé en jeu) ; à peu près à égalité avec Dolphin (32,7 M d'instructions par image contre 30,7, selon le combat ; derrière sans limite de vitesse) : **`docs/RSBE01.md`**. Sur manette PlayStation, rond = B et carré = X
 dans **tous** les jeux (décidé avec l'utilisateur le 2026-12-25 : pas d'exception pour Smash Bros.). Jeu en ligne, voies
 étudiées : `docs/wii.md`. Dépôts dont s'inspirer, et ce que leurs licences permettent : `docs/references.md`.
 

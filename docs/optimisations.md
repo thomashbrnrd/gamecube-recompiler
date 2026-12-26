@@ -180,10 +180,16 @@ invalide son cache d'instructions (`icbi`) là où du code vient d'être écrit 
 Limite : un module placé à une adresse jamais vue est interprété, jusqu'à la prochaine traduction. Pour qu'un nouveau jeu en profite : le jouer, puis `rebuild.py`.
 Aussi : les tables de `switch` de GCC (distances ajoutées à l'adresse de la table), que nous ne reconnaissions pas.
 
-### Où en sont les autres jeux (2026-12-26, un passage chacun, sans profil de jeu sauf Tennis)
-Instructions par image, nous / Dolphin : **Mario Tennis 119 → 38 / 45** (code chargé en jeu traduit, puis profil ; 3 passages), Twilight Princess 93 / 65, Strikers 40 / 34, Melee 32 / 25, Four Swords 44 / 44.
-Premier essai peu coûteux : leur enregistrer un profil (`tools/record_profile.py`). Écartés : Gauntlet et Mario Party (Dolphin n'y va pas à la même cadence que nous),
-Astérix (passage de Dolphin perturbé).
+### Où en sont les autres jeux (2026-12-26, un passage chacun ; Tennis et Brawl : trois)
+Instructions par image, nous / Dolphin : Tennis 38 / 45, Four Swords 44 → 41 / 44, Melee 32 → 28 / 25, Twilight Princess 93 → 73 / 65, Strikers 40 → 40 / 34.
+Énergie : devant partout sauf Strikers (6,5 mJ / 4,8). D'où vient le gain :
+- **Pipelines d'Aurora** (`g_readyPipelines`, `patches/aurora.patch`) : à chaque changement d'état, la description du pipeline était hachée deux fois et recopiée sous un
+  verrou, même déjà prêt. Une table des clés prêtes : −8 % sur Twilight Princess, −4 % sur Tennis.
+- **Profils de jeu** : `tools/record_profile.py` marche pour tout jeu qui a un banc (il joue le banc, puis bouge une minute). Avant, il jouait par erreur la version normale.
+- **Code chargé en jeu** : Twilight Princess 94 → 85, Mario Party 6 32 → 28.
+Écartés : Mario Party 6 (26 / 38, mais Dolphin y tourne à 50 images/s) et Gauntlet (autre cadence aussi), Astérix (passage de Dolphin perturbé).
+Combats et matchs ne sont pas les mêmes des deux côtés (hasard, adversaires) : Brawl passe de 30,7 à 32,7 parce que le combat a changé (personnage invoqué, caméra
+reculée) ; seuls des écarts nets, au-delà de 7 %, y veulent dire quelque chose.
 
 ## Pistes, par gain attendu
 

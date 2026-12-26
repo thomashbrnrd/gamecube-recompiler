@@ -163,7 +163,9 @@ static std::string dolphin() {
   return chosen != settings.end() && fs::exists(chosen->second) ? chosen->second : shell::dolphin();
 }
 
-static Saves saves() { return {shell::dolphin_data(dolphin()), data.parent_path().parent_path() / "ppcrecomp", data / "Old Saves"}; }
+static Saves saves() {
+  return {shell::dolphin_data(dolphin()), data.parent_path().parent_path() / "ppcrecomp", data / "Old Saves", data / "Same Saves"};
+}
 
 static void send_games() {
   std::string list;
@@ -171,10 +173,8 @@ static void send_games() {
     const std::string part = read_file(art(id + "-cover.txt"));
     list += "{id:" + json(id) + ",title:" + json(game.info.title) + ",header:" + json(game.info.header) +
             ",file:" + json(game.disc.stem().string()) + ",wii:" + (game.info.wii ? "true" : "false") +
-            ",native:" + (is_native(id, game) ? "true" : "false") +
-            ",dolphinSave:" + (is_native(id, game) && saves().in_dolphin(id, game.info.wii) ? "true" : "false") +
-            ",banner:" + json(base64(game.info.banner)) + ",cover:" + (part.empty() ? "null" : part) +
-            ",logo:" + (fs::exists(art(id + "-logo.png")) ? "true" : "false") + "},";
+            ",native:" + (is_native(id, game) ? "true" : "false") + ",banner:" + json(base64(game.info.banner)) +
+            ",cover:" + (part.empty() ? "null" : part) + ",logo:" + (fs::exists(art(id + "-logo.png")) ? "true" : "false") + "},";
   }
   send("games:[" + list + "]");
 }
@@ -301,6 +301,7 @@ static uint64_t stop_asked, freeze_at;  // 0: not asked
 static bool windowed;                   // whatever the settings say
 static bool paused, resuming;
 static bool curtain, inside;     // inside: it draws in our window
+static std::string playing;      // the game's ID
 static uint64_t started, shown;  // the game's process, then its window (0: not yet)
 
 static int64_t game_process() { return SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0); }
@@ -333,9 +334,19 @@ static std::vector<std::string> command(const std::string& id, const Game& game)
   return words;
 }
 
-static void play(const std::string& id) {
+// Before and after each game, so that a save made outside Mako is there too.
+static bool share_save(const std::string& id, Saves::Side keep = Saves::Side::None) {
+  const auto game = games.find(id);
+  return game == games.end() || !is_native(id, game->second) || saves().share(id, game->second.info.wii, keep);
+}
+
+static void play(const std::string& id, Saves::Side keep) {
   const auto game = games.find(id);
   if (process || game == games.end()) return;
+  const bool wii = game->second.info.wii;
+  if (!share_save(id, keep))
+    return send("twoSaves:{id:" + json(id) + ",dolphin:" + std::to_string(saves().date(id, wii, Saves::Side::Dolphin)) +
+                ",mako:" + std::to_string(saves().date(id, wii, Saves::Side::Ours)) + "}");
   const auto words = command(id, game->second);
   if (words.empty()) return send("needsDolphin:true");
   std::vector<const char*> arguments;
@@ -358,17 +369,11 @@ static void play(const std::string& id) {
   curtain = true;
   started = SDL_GetTicks();
   shown = 0;
+  playing = id;
   send("playing:" + json(id) + ",stage:'loading'");
   if (inside) return;
   shell::stand(shell::Layer::Curtain);
   shell::bring_to_front(game_process());
-}
-
-static void bring_save(const std::string& id) {
-  const auto game = games.find(id);
-  if (process || game == games.end() || !is_native(id, game->second)) return;
-  const std::string error = saves().bring(id, game->second.info.wii);
-  send("problem:" + json(error.empty() ? "Your Dolphin save is ready. Have fun!" : error));
 }
 
 // The game leaves the front before it is frozen: a full-screen window that no longer answers could keep the screen.
@@ -443,6 +448,7 @@ static void watch_game() {
   process = nullptr;
   paused = curtain = false;
   if (inside) shell::show_engine(0);
+  share_save(playing);
   set_native_players(native_ports(), {});  // a game started without the launcher takes any controller
   send(code && !stop_asked ? "playing:null,crashed:true" : "playing:null");
   shell::stand(shell::Layer::Normal);
@@ -537,9 +543,7 @@ static void on_message(const std::string& message) {
     save_settings();
     if (first == "fullscreen") shell::set_fullscreen(last == "On");
   } else if (word == "play")
-    play(rest);
-  else if (word == "bring-save")
-    bring_save(rest);
+    play(first, last == "dolphin" ? Saves::Side::Dolphin : last == "mako" ? Saves::Side::Ours : Saves::Side::None);
   else if (word == "get-dolphin")
     SDL_OpenURL("https://dolphin-emu.org/download/");
 #ifdef _WIN32

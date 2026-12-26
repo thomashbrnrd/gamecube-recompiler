@@ -1,13 +1,15 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
-// The saves of the player's own Dolphin, for our games. `dolphin` is its user folder, `ours` the one where our games save.
+// One save per game, whoever runs it: Dolphin (its user folder) or our games (`ours`, where they save).
 struct Saves {
-  std::filesystem::path dolphin, ours, aside;  // aside: where a replaced save is kept, under its date
+  enum class Side { None, Dolphin, Ours };
+  std::filesystem::path dolphin, ours, aside, known;  // aside: replaced saves, under their date; known: what both sides last had
 
-  bool in_dolphin(const std::string& id, bool wii) const;
-  // Copies Dolphin's save, which stays as it is. Returns what went wrong, or nothing.
-  std::string bring(const std::string& id, bool wii) const;
+  // Gives the newer save to the other side. False: each has its own, and the player has to say which one to keep.
+  bool share(const std::string& id, bool wii, Side keep = Side::None) const;
+  int64_t date(const std::string& id, bool wii, Side side) const;  // of the last change, in seconds since 1970
 };

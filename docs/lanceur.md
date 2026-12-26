@@ -29,9 +29,11 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
     Le fichier créé par Aurora n'active que le port 1 : sans ce passage, une deuxième manette est ignorée.
   - Dolphin : dossier utilisateur `Mako/Dolphin` (`-u`), fait de liens vers celui du joueur (sauvegardes, cache), sauf `Config`, recopié à chaque
     lancement et où seules les manettes changent. Les touches réglées par le joueur pour ce modèle sont gardées, sinon une disposition par défaut.
-- **Sauvegardes Dolphin** (`saves.cpp`, 2026-12-25) : « Get Dolphin Save », sur la page d'un jeu natif quand Dolphin en a une. GameCube : les `.gci` du
-  jeu vont dans une carte neuve ; Wii : le dossier `data` est copié tel quel. L'ancienne sauvegarde va dans `Mako/Old Saves/<ID> <date>`, celle
-  de Dolphin n'est jamais modifiée. Vérifié en jeu : Fire Emblem (chapitre 10), Mario Kart Wii (licence), Double Dash et Brawl (acceptées).
+- **Sauvegardes communes** (`saves.cpp`, 2026-12-26, demande de l'utilisateur) : une seule partie par jeu, que Dolphin ou le jeu recompilé tourne. Avant et après
+  chaque jeu natif, `Saves::share` donne la sauvegarde la plus récente à l'autre côté. GameCube : les `.gci` de Dolphin et notre carte mémoire se convertissent dans les
+  deux sens ; Wii : le dossier `data` est copié. `Mako/Same Saves/<ID>` garde l'empreinte de la dernière version commune, ce qui dit lequel des deux côtés a changé.
+  Une sauvegarde remplacée va dans `Mako/Old Saves/<ID> <date>` ; une carte vide ou abîmée n'en remplace jamais une. Si les deux ont changé (jeu déjà joué des deux
+  côtés avant le partage), Mako demande laquelle garder, une seule fois.
 - **Son** (`web/sound.js`) : musique et bruitages originaux, calculés sur place ; rien de Nintendo. Se coupe pendant un jeu ; réglage « Sound ».
 - **Fluidité** : un effet coûteux (fond rayé, flou, ombres) sur un grand élément qui bouge fait perdre des images dans WebKit : calque à part, ou s'en
   passer.
@@ -64,8 +66,7 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
   2. écrit `surface <numéro>` sur sa sortie, puis `picture` quand le jeu a dessiné sa première image ;
   3. lit lui-même les manettes, dans l'ordre des joueurs donné par Mako ;
   4. supporte d'être figé (SIGSTOP) et repris, enregistre et se ferme sur SIGTERM, et se ferme seul si Mako disparaît.
-  Dolphin le fait (branche `mako-engine`). À faire pour les jeux recompilés, côté runtime ; et pour passer de l'un à l'autre sans rien perdre, des sauvegardes communes
-  (aujourd'hui : copie à la demande, « Get Dolphin Save »).
+  Dolphin le fait (branche `mako-engine`). À faire pour les jeux recompilés, côté runtime. Les sauvegardes sont communes (ci-dessus).
 - **Cap (utilisateur, 2026-12-26)** : on ne partage que Mako. Mako est le recompilateur ; Dolphin n'est que le secours, pour les jeux pas encore recompilés, et doit s'installer
   tout seul, sans se voir. **Essai concluant sur Mac (2026-12-26)**, hors dépôt (GPL) : `~/dev/_ext/dolphin` (2609) sans interface, plus une plateforme qui dessine dans la
   fenêtre d'un autre programme (`CAContext` chez lui, `CALayerHost` chez nous, API privées d'Apple). 18 Mo et 14 Mo de données, rien à installer. Rustine, fenêtre d'essai et
@@ -95,8 +96,7 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
   est vérifié avec des manettes virtuelles SDL, jusque dans un jeu natif ; côté Dolphin, seulement les fichiers écrits.
 - Deux manettes du même modèle dans Dolphin : il ne les distingue que par un numéro d'ordre, qui peut être inversé. Le natif utilise le numéro de série.
 - Jeux Wii à la télécommande dans Dolphin : les touches sont celles que le joueur a réglées ; pas de disposition par défaut.
-- Les sauvegardes du natif et de Dolphin restent séparées après un import : ce qu'on joue ensuite d'un côté n'arrive pas de l'autre. Import
-  seulement depuis le dossier de fichiers `.gci` (réglage normal de Dolphin), pas depuis une image de carte `.raw`.
+- Sauvegardes communes : ne pas jouer au même jeu dans Mako et dans Dolphin en même temps (Dolphin réécrit la sienne en se fermant).
 - La batterie des manettes n'est pas donnée par SDL sur macOS : rien ne s'affiche.
 
 ## Ensuite

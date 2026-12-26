@@ -248,20 +248,26 @@ function open(game) {
       'div',
       { className: 'choices' },
       choice('Back to Menu', closeGame),
-      ...(game.dolphinSave ? [choice('Get Dolphin Save', () => askForSave(game))] : []),
       choice('Play', () => launch(game), true),
     ),
   );
   zoom(false);
 }
 
-function askForSave(game) {
+// Only when the game was already played on both sides, before they shared one save.
+function askForSave({ id, ...dates }) {
+  const day = side => new Date(dates[side] * 1000).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' });
+  const keep = side => () => {
+    hide('#problem');
+    host('play', id, side);
+  };
+  const newest = dates.dolphin > dates.mako ? 'dolphin' : 'mako';
   play('open');
   show(
     '#problem',
-    element('h1', { textContent: 'Play with your Dolphin save? The one you have here will be kept aside.' }),
-    choice('Cancel', () => hide('#problem'), true),
-    choice('Continue', () => host('bring-save', game.id)),
+    element('h1', { textContent: 'You have two saves for this game. Which one do you want to play? The other one will be kept aside.' }),
+    choice(`From Dolphin, ${day('dolphin')}`, keep('dolphin'), newest === 'dolphin'),
+    choice(`From Mako, ${day('mako')}`, keep('mako'), newest === 'mako'),
   );
 }
 
@@ -418,6 +424,7 @@ function receive(news) {
   }
   if (news.problem) problem(news.problem);
   if (news.needsDolphin) askForDolphin();
+  if (news.twoSaves) askForSave(news.twoSaves);
 }
 
 window.receive = receive; // called by the app

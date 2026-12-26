@@ -411,6 +411,7 @@ function receive(news) {
     );
   } else if (news.playing === null) {
     delete document.body.dataset.stage;
+    state.stage = null;
     hide('#running');
     if (news.crashed) problem(`${state.playing.title} stopped unexpectedly.`);
     state.playing = null;
@@ -433,6 +434,10 @@ const problem = text =>
 const steps = { left: -1, up: -1, right: 1, down: 1 };
 
 function act(action) {
+  if (state.stage === 'inside') {
+    if (action === 'back') host('pause'); // Escape: the controller goes to the game
+    return;
+  }
   const before = document.activeElement;
   const page = state.page;
   perform(action);

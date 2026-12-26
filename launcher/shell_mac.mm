@@ -11,6 +11,7 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
 static shell::Page page;
 static NSWindow* window;
 static WKWebView* web;
+static NSSize drawn;
 static NSView* game;  // under the page: the picture that an engine draws from its own process
 static shell::Layer layer;
 
@@ -38,6 +39,9 @@ static shell::Layer layer;
 
 - (void)applicationDidChangeScreenParameters:(NSNotification*)note {  // a TV is plugged in, or off
   if (window.styleMask == NSWindowStyleMaskBorderless) [window setFrame:window.screen.frame display:YES];
+  CALayer* picture = game.layer.sublayers.firstObject;  // the engine keeps the size it had
+  if (picture)
+    picture.affineTransform = CGAffineTransformMakeScale(game.bounds.size.width / drawn.width, game.bounds.size.height / drawn.height);
 }
 
 // The HOME menu must not stay above the app that the player goes to.
@@ -197,7 +201,7 @@ void shell::stand(Layer wanted) {
 }
 
 std::string shell::surface() {
-  const NSSize size = window.screen.frame.size;
+  const NSSize size = drawn = window.screen.frame.size;
   return std::to_string(int(size.width)) + "x" + std::to_string(int(size.height)) + "@" + std::to_string(window.backingScaleFactor);
 }
 

@@ -4,7 +4,7 @@
 #include <curl/curl.h>
 
 #include <algorithm>
-#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -376,7 +376,7 @@ static void pause() {
   curtain = false;
   paused = true;
   resuming = false;
-  freeze_at = SDL_GetTicks() + 400;
+  freeze_at = SDL_GetTicks() + (inside ? 0 : 400);
   send_held();  // first, so that a button still down does not choose anything
   send("stage:'paused'");
   if (inside) return;
@@ -407,24 +407,17 @@ static void stop() {
   shell::ask_to_quit(game_process());
 }
 
-// The engine says where its picture is, then takes a moment to draw in it.
-static void show_engine() {
+// The engine says where its picture is ("surface <number>"), then that the game has drawn ("picture").
+static void listen_to_engine() {
   static std::string heard;
-  const uint64_t now = SDL_GetTicks();
-  if (!shown) {
-    char some[256];
-    SDL_IOStream* output = SDL_GetProcessOutput(process);
-    for (size_t n; (n = SDL_ReadIO(output, some, sizeof some));) heard.append(some, n);
-    unsigned picture = 0;
-    const size_t at = heard.find("surface ");
-    if (at == std::string::npos || heard.find('\n', at) == std::string::npos) return;
-    std::sscanf(heard.c_str() + at, "surface %u", &picture);
-    heard.clear();
-    shell::show_engine(picture);
-    shown = now;
-  } else if (now - shown > 1500) {
-    curtain = false;
-    send("stage:'inside'");
+  static SDL_Process* speaker;
+  if (speaker != process) heard.clear(), speaker = process;
+  char some[256];
+  for (size_t n; (n = SDL_ReadIO(SDL_GetProcessOutput(process), some, sizeof some));) heard.append(some, n);
+  for (size_t end; (end = heard.find('\n')) != std::string::npos; heard.erase(0, end + 1)) {
+    const std::string line = heard.substr(0, end);
+    if (line.starts_with("surface ")) shell::show_engine(uint32_t(std::strtoul(line.c_str() + 8, nullptr, 10)));
+    if (line == "picture" && curtain) curtain = false, send("stage:'inside'");
   }
 }
 
@@ -503,7 +496,10 @@ static double tick() {
     // once the button that chose it is up: the game would take it for its own
     if (resuming && !asked && std::all_of(pads.begin(), pads.end(), [](SDL_Gamepad* pad) { return held_on(pad).empty(); })) resume();
   }
-  if (curtain) inside ? show_engine() : lift_curtain();
+  if (inside)
+    listen_to_engine();
+  else if (curtain)
+    lift_curtain();
   watch_game();
   return paused ? 1 / 60. : 0.1;
 }
@@ -552,6 +548,8 @@ static void on_message(const std::string& message) {
 #endif
   else if (word == "resume" && process)
     paused ? void(resuming = true) : resume();
+  else if (word == "pause" && process && inside && !paused)
+    pause();
   else if (word == "stop")
     stop();
   else if (word == "quit")

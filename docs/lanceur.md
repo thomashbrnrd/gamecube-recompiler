@@ -59,6 +59,13 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
   écran d'une autre app. Sur Windows, la page reçoit une photo de l'écran. Si le joueur va vers une autre app pendant la pause, Mako ne reste pas au-dessus.
 - **Plein écran de Mako sur Mac** : une fenêtre sans cadre qui couvre l'écran, pas le plein écran de macOS (un bureau à part). Sinon Dolphin s'ouvre en fenêtre :
   macOS quitte ce bureau au moment où Dolphin veut passer en plein écran, et l'oublie. La 0.2.0 a ce défaut.
+- **Deux moteurs interchangeables** (demande de l'utilisateur, 2026-12-26) : jeu recompilé ou Dolphin, Mako les traite pareil. Un moteur est un programme sans fenêtre qui :
+  1. reçoit `MAKO_SURFACE=<largeur>x<hauteur>@<échelle>` et dessine à cette taille dans un calque partagé (`CAContext`) ;
+  2. écrit `surface <numéro>` sur sa sortie, puis `picture` quand le jeu a dessiné sa première image ;
+  3. lit lui-même les manettes, dans l'ordre des joueurs donné par Mako ;
+  4. supporte d'être figé (SIGSTOP) et repris, enregistre et se ferme sur SIGTERM, et se ferme seul si Mako disparaît.
+  Dolphin le fait (branche `mako-engine`). À faire pour les jeux recompilés, côté runtime ; et pour passer de l'un à l'autre sans rien perdre, des sauvegardes communes
+  (aujourd'hui : copie à la demande, « Get Dolphin Save »).
 - **Cap (utilisateur, 2026-12-26)** : on ne partage que Mako. Mako est le recompilateur ; Dolphin n'est que le secours, pour les jeux pas encore recompilés, et doit s'installer
   tout seul, sans se voir. **Essai concluant sur Mac (2026-12-26)**, hors dépôt (GPL) : `~/dev/_ext/dolphin` (2609) sans interface, plus une plateforme qui dessine dans la
   fenêtre d'un autre programme (`CAContext` chez lui, `CALayerHost` chez nous, API privées d'Apple). 18 Mo et 14 Mo de données, rien à installer. Rustine, fenêtre d'essai et

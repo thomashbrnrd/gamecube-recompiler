@@ -101,6 +101,13 @@ await until(
 );
 check('the page has the focus', await page('document.hasFocus()'));
 picture('1-menu');
+await page('window.kept = true');
+powershell(`Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{F5}')`);
+await wait(1500);
+check('F5 does not reload it', (await page('window.kept')) === true);
+const second = spawn(join(mako, 'Mako.exe'));
+await until('opened twice, the second one leaves', 10, () => second.exitCode !== null);
+check('and the first one is in front', front() === 'Mako' && app.exitCode === null, front());
 const pad = spawn('python', [join(import.meta.dirname, 'pad.py')], { stdio: ['pipe', 'inherit', 'inherit'] });
 const hold = async (time, ...buttons) => {
   pad.stdin.write(buttons.map(b => `down ${b}\n`).join(''));

@@ -86,6 +86,8 @@ static HRESULT open_page(HRESULT, ICoreWebView2Controller* made) {
   settings->put_AreDefaultContextMenusEnabled(FALSE);
   settings->put_IsStatusBarEnabled(FALSE);
   settings->put_IsZoomControlEnabled(FALSE);
+  ComPtr<ICoreWebView2Settings3> more;
+  if (SUCCEEDED(settings.As(&more))) more->put_AreBrowserAcceleratorKeysEnabled(FALSE);  // F5 would forget the game that runs
   web->add_WebMessageReceived(
       Callback<ICoreWebView2WebMessageReceivedEventHandler>([](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* e) {
         PWSTR text = nullptr;
@@ -141,6 +143,14 @@ static LRESULT CALLBACK on_event(HWND w, UINT event, WPARAM a, LPARAM b) {
 
 void shell::run(const Page& the_page, bool fullscreen) {
   page = the_page;
+  CreateMutexW(nullptr, FALSE, L"MakoLauncher");  // held until the process ends
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {   // opened twice: show the first one, or both would follow the controller
+    if (const HWND first = FindWindowW(L"Mako", L"Mako")) {
+      if (IsIconic(first)) ShowWindow(first, SW_RESTORE);
+      SetForegroundWindow(first);
+    }
+    return;
+  }
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   WNDCLASSW kind = {};
   kind.lpfnWndProc = on_event;

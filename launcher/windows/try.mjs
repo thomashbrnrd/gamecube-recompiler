@@ -1,5 +1,5 @@
 // Tries Mako on a fresh Windows, as a new player would: no Dolphin, then a real one, with a PS4 controller
-// (virtual, by ViGEm; Windows Server has no driver for an Xbox one) and a tiny disc of ours that only waits.
+// (virtual, by ViGEm; Windows Server has no driver for an Xbox one) and a tiny disc of ours that only shows a plain colour.
 // node try.mjs <folder with Mako.exe> <folder with Dolphin> <folder for the pictures>
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -29,11 +29,14 @@ const running = name => powershell(`(Get-Process ${name} -ErrorAction SilentlyCo
 const front = () =>
   powershell(`Add-Type -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);'
     $p = 0; [void][N.W]::GetWindowThreadProcessId([N.W]::GetForegroundWindow(), [ref]$p); (Get-Process -Id $p).ProcessName`);
-const picture = name =>
+const picture = (
+  name,
+  bright = 0.5, // returns how many points are
+) =>
   powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
     [System.Drawing.Graphics]::FromImage($b).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size); $b.Save('${join(pictures, name)}.png')
-    $lit = 0; for ($x = 0; $x -lt $r.Width; $x += 8) { for ($y = 0; $y -lt $r.Height; $y += 8) { if ($b.GetPixel($x, $y).GetBrightness() -gt 0.5) { $lit++ } } }; $lit`);
+    $lit = 0; for ($x = 0; $x -lt $r.Width; $x += 8) { for ($y = 0; $y -lt $r.Height; $y += 8) { if ($b.GetPixel($x, $y).GetBrightness() -gt ${bright}) { $lit++ } } }; $lit`);
 
 function makeDisc(file) {
   const disc = Buffer.alloc(4 << 20);
@@ -41,13 +44,30 @@ function makeDisc(file) {
   disc.writeUInt32BE(0xc2339f3d, 0x1c);
   disc.write('Mako test disc', 0x20);
   disc.writeUInt32BE(0x81200000, 0x2450); // the loader: its start, then its size
-  disc.writeUInt32BE(0x100, 0x2454);
+  disc.writeUInt32BE(0x400, 0x2454);
   const code = {
     0: [0x3cc08120, 0x60c70040, 0x90e30000, 0x60c70044, 0x90e40000, 0x60c7004c, 0x90e50000, 0x4e800020], // gives its three functions
     64: [0x4e800020], // begin
     68: [0x38600000, 0x4e800020], // nothing to load
     76: [0x3c608120, 0x60630060, 0x4e800020], // where the program starts
-    96: [0x48000000], // the program: wait forever
+    96: [
+      ...[0x3c808010, 0x3884fffc, 0x3ca0eba0, 0x60a5eb80, 0x3cc00002, 0x60c65800, 0x7cc903a6], // the program: the colour,
+      ...[0x94a40004, 0x4200fffc], // in 640x480 points of memory,
+      0x3ce0cc00,
+      ...Object.entries({
+        8196: 0x476901ad,
+        8200: 0x02ea5140,
+        8204: 0x00030018,
+        8208: 0x00020019,
+        8212: 0x410c410c,
+        8216: 0x40ed40ed,
+        8220: 0x00100000,
+        8228: 0x00100000,
+        8264: 0x28500100,
+        8192: 0x0f060001,
+      }).flatMap(([register, value]) => [0x3d000000 + (value >>> 16), 0x61080000 + (value & 0xffff), 0x91070000 + Number(register)]), // on the TV,
+      0x48000000, // and wait forever
+    ],
   };
   for (const [at, words] of Object.entries(code))
     for (const [i, word] of words.entries()) disc.writeUInt32BE(word, 0x2460 + Number(at) + 4 * i);
@@ -140,7 +160,8 @@ check('behind its picture', (await stage()) === 'loading', await stage());
 picture('4-curtain');
 await until('then the picture leaves', 20, async () => (await stage()) === 'playing');
 await wait(9000);
-picture('5-playing');
+const colour = Number(picture('5-playing'));
+check('the game is on the screen', colour > 6000, `${colour} bright points`);
 check('Dolphin is in front', front() === 'Dolphin', front());
 console.log(powershell(`(Get-CimInstance Win32_Process -Filter "Name='Dolphin.exe'").CommandLine`));
 console.log(powershell(`Get-Process Dolphin | Select -Expand MainWindowTitle`));
@@ -169,8 +190,10 @@ const works = async () => {
 await hold(1300, 'SHARE', 'OPTIONS');
 await until('held, the two middle buttons bring the menu to the front', 5, () => front() === 'Mako');
 await wait(1000);
-const lit = Number(picture('6-home'));
-check('and it can be seen', lit > 20, `${lit} bright points`);
+const lit = Number(picture('6-home')),
+  dim = Number(picture('6-home', 0.15));
+check('and it can be seen', lit > 20 && lit < 3000, `${lit} bright points`);
+check('with the game behind it', dim > 6000, `${dim} dim ones`);
 let done = await works();
 check('the game is frozen', done === 0, `${done} ms of work`);
 await hold(150, 'CIRCLE');

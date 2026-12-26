@@ -304,7 +304,9 @@ function drawSettings() {
     '#settings',
     element('h1', { textContent: 'Settings' }),
     setting('Add a games folder', folders, () => host('add-folder')),
-    setting('Look for new games', state.games ? `${state.games.length} games` : 'Looking…', () => reload('reload')),
+    setting('Look for new games', state.games ? `${state.games.length} ${state.games.length === 1 ? 'game' : 'games'}` : 'Looking…', () =>
+      reload('reload'),
+    ),
     setting('Download the pictures again', '', () => reload('forget-pictures')),
     setting('Sound', soundChoice(), () => set('sound', soundChoices[(soundChoices.indexOf(soundChoice()) + 1) % 3])),
     setting('Appearance', appearance, () => set('appearance', appearances[(appearances.indexOf(appearance) + 1) % 3])),

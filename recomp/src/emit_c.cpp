@@ -32,12 +32,13 @@ void put(std::string& out, const char* fmt, ...) {
 // changed behind the compiler's back: `s` is then `g` itself.
 class FunctionEmitter {
  public:
-  FunctionEmitter(const Dol& dol, const Analysis& an, const Function& f, EmitStats& stats, std::string& out)
-      : dol_(dol), an_(an), f_(f), stats_(stats), out_(out), local_(!saves_context()),
+  // `fixed`: the functions always in memory, which can be called by name.
+  FunctionEmitter(const Dol& dol, const Analysis& an, const Analysis& fixed, const Function& f, EmitStats& stats, std::string& out)
+      : dol_(dol), an_(an), fixed_(fixed), f_(f), stats_(stats), out_(out), local_(!saves_context()),
         blocks_(analyse_blocks(dol, f, an.wait_loops, local_)) {}
 
-  void run() {
-    put(out_, "void f_%08X(PPCState*%s g) {\n", f_.start, local_ ? " restrict" : "");
+  void run(const std::string& name) {
+    put(out_, "void %s(PPCState*%s g) {\n", name.c_str(), local_ ? " restrict" : "");
     // Where the function returns to. A jump out of its middle (unresolved bctr, branch to unknown code) is handed
     // to the interpreter until the function returns there; LR itself may by then hold an inner call's return.
     put(out_, "  const uint32_t lr0 = g->lr;\n  (void)lr0;\n");
@@ -115,11 +116,11 @@ class FunctionEmitter {
   void transfer(uint32_t target, const char* ret) {
     if (an_.os.loads(target)) {
       put(out_, "  ppc_load_context(g, 0x%08Xu);\n", target);
-    } else if (an_.functions.count(target)) {
+    } else if (fixed_.functions.count(target)) {
       put(out_, "  f_%08X(g);\n", target);
     } else {
       ++stats_.dynamic_transfers;
-      put(out_, "  ppc_call(g, 0x%08Xu, %s);\n", target, ret);
+      put(out_, "  ppc_call_indirect(g, 0x%08Xu, %s);\n", target, ret);
     }
   }
 
@@ -284,6 +285,7 @@ class FunctionEmitter {
 
   const Dol& dol_;
   const Analysis& an_;
+  const Analysis& fixed_;
   const Function& f_;
   EmitStats& stats_;
   std::string& out_;
@@ -308,7 +310,8 @@ bool write_file(const std::filesystem::path& path, const std::string& text, std:
 
 }  // namespace
 
-bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStats* stats, std::string* error) {
+bool emit_c(const Dol& dol, const Analysis& an, const std::vector<Section>& loaded, const std::string& dir, EmitStats* stats,
+            std::string* error) {
   namespace fs = std::filesystem;
   std::error_code ec;
   fs::create_directories(dir, ec);
@@ -332,13 +335,41 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
     return ok;
   };
 
-  for (const auto& [start, f] : an.functions) {
-    put(funcs, "void f_%08X(PPC_NOESCAPE PPCState* s);\n", start);
-    put(table, "  {0x%08Xu, f_%08X},\n", start, start);
-    FunctionEmitter(dol, an, f, *stats, chunk).run();
-    ++stats->functions;
+  auto emit = [&](const Dol& code, const Analysis& a, const Function& f, const std::string& name) {
+    put(funcs, "void %s(PPC_NOESCAPE PPCState* s);\n", name.c_str());
+    FunctionEmitter(code, a, an, f, *stats, chunk).run(name);
     in_chunk += (f.end - f.start) / 4;
-    if (in_chunk >= kInstructionsPerFile && !flush()) return false;
+    return in_chunk < kInstructionsPerFile || flush();
+  };
+
+  for (const auto& [start, f] : an.functions) {
+    char name[32];
+    std::snprintf(name, sizeof name, "f_%08X", start);
+    put(table, "  {0x%08Xu, %s},\n", start, name);
+    ++stats->functions;
+    if (!emit(dol, an, f, name)) return false;
+  }
+  if (!flush()) return false;
+
+  // The same function often comes back in several of them, unchanged.
+  std::string loaded_table;
+  std::set<std::pair<uint32_t, uint64_t>> done;
+  for (const Section& section : loaded) {
+    Dol with = dol;
+    with.sections.push_back(section);
+    Analysis a = analyze(with);
+    a.os = an.os;
+    for (auto it = a.functions.lower_bound(section.address); it != a.functions.end() && section.contains(it->first); ++it) {
+      const Function& f = it->second;
+      const uint32_t size = f.end - f.start;
+      const uint64_t hash = ppc_code_hash(section.bytes.data() + (f.start - section.address), size);
+      if (f.hit_invalid || !done.emplace(f.start, hash).second) continue;
+      char name[48];
+      std::snprintf(name, sizeof name, "f_%08X_%016llX", f.start, (unsigned long long)hash);
+      put(loaded_table, "  {0x%08Xu, %u, 0x%016llXu, %s},\n", f.start, size, (unsigned long long)hash, name);
+      ++stats->loaded_functions;
+      if (!emit(with, a, f, name)) return false;
+    }
   }
   if (!flush()) return false;
   put(table, "};\nconst size_t ppc_gen_function_count = %zu;\n\nconst PPCWaitLoop ppc_gen_wait_loops[] = {\n",
@@ -348,6 +379,8 @@ bool emit_c(const Dol& dol, const Analysis& an, const std::string& dir, EmitStat
   put(table, "const PPCContextFunctions ppc_gen_contexts = {0x%08Xu, 0x%08Xu, 0x%08Xu, 0x%08Xu};\n", an.os.save_context,
       an.os.load_context, an.os.save_jump, an.os.load_jump);
   put(table, "const uint32_t ppc_gen_entry = 0x%08Xu;\n", dol.entry);
+  table += "const PPCLoadedFunction ppc_gen_loaded[] = {\n" + loaded_table;
+  put(table, "};\nconst size_t ppc_gen_loaded_count = %zu;\n", stats->loaded_functions);
   old.erase("table.c");
   for (const auto& name : old) fs::remove(fs::path(dir) / name, ec);
   return write_file(fs::path(dir) / "funcs.h", funcs, error) && write_file(fs::path(dir) / "table.c", table, error) &&

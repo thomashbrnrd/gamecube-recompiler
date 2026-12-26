@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from games import GAMES, ROOT, discs, paths  # noqa: E402
+from games import GAMES, ROOT, discs, loaded_code, paths  # noqa: E402
 
 AURORA = Path(os.environ.get("AURORA_DIR", Path.home() / "dev" / "_ext" / "aurora"))
 PRESSES = ["press start 6", "wait 144", "press a 6", "wait 144"]  # 300 frames, 5 s
@@ -32,7 +32,7 @@ def run(*command, log):
 def build(game, home):
     disc = discs()[game]
     with open(home / "build.log", "w") as log:
-        run(ROOT / "build/cmake/recomp/ppcrecomp", "emit", disc, home / "gen", log=log)
+        run(ROOT / "build/cmake/recomp/ppcrecomp", "emit", disc, home / "gen", *loaded_code(game), log=log)
         run("cmake", "-S", ROOT, "-B", home / "cmake", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
             f"-DPPC_GEN_DIR={home / 'gen'}", f"-DAURORA_DIR={AURORA}", f"-DPPC_DISC={disc}", log=log)
         run("cmake", "--build", home / "cmake", "--target", "ppcrun_native", log=log)

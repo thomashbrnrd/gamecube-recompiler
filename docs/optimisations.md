@@ -168,6 +168,16 @@ Mesures successives sur la même scène (5 s, passages uniques, image vérifiée
 - **Sans effet, retiré** : sauter les chargements XF indexés redondants (un tiers d'entre eux) ; 36,4 contre 36,2 M.
 - **Profil périmé** : refait sous le même nom, il ne relançait aucune compilation. Le build dépend maintenant de son contenu (`CMakeLists.txt`).
 
+### Code chargé en cours de partie (2026-12-26)
+Beaucoup de jeux chargent du code pendant la partie : modules `.rel`, ou blocs compressés à leur façon (Mario Tennis). Il restait interprété. La console exige qu'on
+invalide son cache d'instructions (`icbi`) là où du code vient d'être écrit : ce signal suffit, sans rien connaître du jeu.
+1. En jouant (`--render`), un bloc inconnu dont le code s'exécute est gardé dans `~/Library/Application Support/ppcrecomp/<ID>/code/` (contenu du jeu : jamais dans le dépôt).
+2. `ppcrecomp emit … --loaded <ce dossier>` (fait par `tools/rebuild.py`) traduit ses fonctions pour l'adresse où il était.
+3. À chaque `icbi`, une fonction est mise en service si la mémoire contient exactement ses instructions, retirée sinon. Une erreur ne peut donc que ralentir.
+
+Limite : un module placé à une adresse jamais vue est interprété, jusqu'à la prochaine traduction. Pour qu'un nouveau jeu en profite : le jouer, puis `rebuild.py`.
+Aussi : les tables de `switch` de GCC (distances ajoutées à l'adresse de la table), que nous ne reconnaissions pas.
+
 ### Où en sont les autres jeux (2026-12-25, un passage chacun, sans profil de jeu)
 Instructions par image, nous / Dolphin : Mario Tennis 119 / 45 (le plus gros retard), Twilight Princess 93 / 65, Strikers 40 / 34, Melee 32 / 25, Four Swords 44 / 44.
 Premier essai peu coûteux : leur enregistrer un profil (`tools/record_profile.py`). Écartés : Gauntlet et Mario Party (Dolphin n'y va pas à la même cadence que nous),

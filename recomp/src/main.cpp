@@ -1,8 +1,13 @@
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "analysis.hpp"
 #include "dol.hpp"
@@ -14,7 +19,8 @@ namespace {
 int usage() {
   std::fprintf(stderr,
                "usage (a disc image does for file.dol; with one, any command may end with --module PATH@BASE,BSS,\n"
-               "for each .rel module and the addresses where the game loads it):\n"
+               "for each .rel module and the addresses where the game loads it, and --loaded DIR, for the code that the runtime\n"
+               "saw the game load, kept in DIR):\n"
                "       ppcrecomp opcodes <file.dol>              opcode histogram of the text sections\n"
                "       ppcrecomp disasm <file.dol>               one line per text word: address word op\n"
                "       ppcrecomp functions <file.dol> [out.tsv]  discover functions\n"
@@ -80,16 +86,34 @@ int cmd_functions(const ppc::Dol& dol, const char* out_path) {
   return 0;
 }
 
-int cmd_emit(const ppc::Dol& dol, const char* dir) {
+// Files named ADDRESS-HASH (runtime/loaded_code.cpp). Those over the executable or its modules bring nothing.
+std::vector<ppc::Section> read_loaded(const ppc::Dol& dol, const char* dir) {
+  std::set<std::filesystem::path> paths;  // in a fixed order
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) paths.insert(entry.path());
+  std::vector<ppc::Section> out;
+  for (const auto& path : paths) {
+    std::ifstream in(path, std::ios::binary);
+    std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+    const uint32_t address = uint32_t(std::strtoul(path.filename().c_str(), nullptr, 16)), size = uint32_t(bytes.size());
+    const bool known = std::any_of(dol.sections.begin(), dol.sections.end(), [&](const ppc::Section& s) {
+      return address < s.address + s.size && s.address < address + size;
+    });
+    if (address && size && !known) out.push_back({true, 0, address, size, std::move(bytes)});
+  }
+  return out;
+}
+
+int cmd_emit(const ppc::Dol& dol, const std::vector<ppc::Section>& loaded, const char* dir) {
   const ppc::Analysis an = ppc::analyze(dol);
   ppc::EmitStats st;
   std::string error;
-  if (!ppc::emit_c(dol, an, dir, &st, &error)) {
+  if (!ppc::emit_c(dol, an, loaded, dir, &st, &error)) {
     std::fprintf(stderr, "error: %s\n", error.c_str());
     return 1;
   }
-  std::printf("%zu functions, %zu instructions in %zu files; %zu dynamic transfers\n", st.functions, st.instructions,
-              st.files, st.dynamic_transfers);
+  std::printf("%zu functions, %zu more loaded by the game, %zu instructions in %zu files; %zu dynamic transfers\n", st.functions,
+              st.loaded_functions, st.instructions, st.files, st.dynamic_transfers);
   return 0;
 }
 
@@ -118,7 +142,13 @@ int main(int argc, char** argv) {
   std::string error;
   auto dol = ppc::Dol::load(argv[2], &error);
   bool linked = dol.has_value();
-  for (; linked && argc > 4 && !std::strcmp(argv[argc - 2], "--module"); argc -= 2) {
+  const char* loaded = "";
+  for (; linked && argc > 4 && !std::strncmp(argv[argc - 2], "--", 2); argc -= 2) {
+    if (!std::strcmp(argv[argc - 2], "--loaded")) {
+      loaded = argv[argc - 1];
+      continue;
+    }
+    if (std::strcmp(argv[argc - 2], "--module")) return usage();
     ppc::Disc disc;
     linked = disc.open(argv[2], &error) && dol->add_module(disc, argv[argc - 1], &error);
   }
@@ -133,7 +163,7 @@ int main(int argc, char** argv) {
       std::printf("%08X%s\n", head, wait == PPC_WAIT_IDLE ? " idle" : wait == PPC_WAIT_ENDLESS ? " endless" : "");
     return 0;
   }
-  if (!std::strcmp(argv[1], "emit") && argc > 3) return cmd_emit(*dol, argv[3]);
+  if (!std::strcmp(argv[1], "emit") && argc > 3) return cmd_emit(*dol, read_loaded(*dol, loaded), argv[3]);
   if (!std::strcmp(argv[1], "functions")) return cmd_functions(*dol, argc > 3 ? argv[3] : nullptr);
   return usage();
 }

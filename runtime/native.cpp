@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "interp.hpp"
+#include "loaded_code.hpp"
 #include "ppc_runtime.h"
 #include "ppc_sem.h"
 #include "runtime.hpp"
@@ -288,6 +289,7 @@ extern "C" void ppc_call(PPC_NOESCAPE PPCState* s, uint32_t target, uint32_t ret
       after_rfi = true;
       continue;
     }
+    code_interpreted(s, s->pc);
     const uint32_t w = ppc_read32(s, s->pc);
     from = s->pc;
     if (!g_tail.empty()) g_tail[g_tail_next++ % g_tail.size()] = {s->pc, s->gpr[1], s->lr};

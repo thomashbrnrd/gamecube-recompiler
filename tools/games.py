@@ -86,6 +86,12 @@ def paths(game_id):
     return iso, dol, runtime, missing
 
 
+def loaded_code(game_id):
+    """The recompiler's arguments for the code the runtime saw this game load, if any (runtime/loaded_code.hpp)."""
+    directory = CARDS / game_id / "code"
+    return ["--loaded", directory] if directory.exists() else []
+
+
 def save_result(game_id, kind, value):
     """Records a measure in docs/games.json, which the site and the README show."""
     path = ROOT / "docs" / "games.json"

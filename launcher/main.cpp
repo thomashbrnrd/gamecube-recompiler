@@ -4,6 +4,7 @@
 #include <curl/curl.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -299,7 +300,7 @@ static SDL_Process* process;
 static uint64_t stop_asked, freeze_at;  // 0: not asked
 static bool windowed;                   // whatever the settings say
 static bool paused, resuming;
-static bool curtain;
+static bool curtain, inside;     // inside: it draws in our window
 static uint64_t started, shown;  // the game's process, then its window (0: not yet)
 
 static int64_t game_process() { return SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0); }
@@ -308,15 +309,19 @@ static fs::path native_ports() { return data.parent_path().parent_path() / "ppcr
 
 static std::vector<std::string> command(const std::string& id, const Game& game) {
   const fs::path native = data / "Native" / id;
+  inside = false;
   if (is_native(id, game)) {
     set_native_players(native_ports(), players());
     const fs::path disc = fs::exists(native / "disc") ? fs::canonical(native / "disc") : game.disc;
     return {fs::canonical(native / "game").string(), "--disc", disc.string(), "--render", "--fullscreen"};
   }
-  const std::string emulator = dolphin();
+  const fs::path engine = data / "Engine" / "Engine.app" / "Contents" / "MacOS" / "Engine";
+  inside = !shell::surface().empty() && fs::exists(engine);
+  const std::string emulator = inside ? engine.string() : dolphin();
   if (emulator.empty()) return {};
   // The player's own Dolphin, with its saves and settings, but for these, the controllers and the screen.
-  std::vector<std::string> words = {emulator, "-b"};
+  std::vector<std::string> words = {emulator};
+  if (!inside) words.push_back("-b");
   for (const auto& word : prepare_dolphin(data / "Dolphin", shell::dolphin_data(emulator), players(), shell::screen()))
     words.push_back(word);
   for (const char* setting : {"Dolphin.Display.Fullscreen=True", "Dolphin.Interface.ConfirmStop=False", "Graphics.Settings.ShowFPS=False",
@@ -338,11 +343,13 @@ static void play(const std::string& id) {
   arguments.push_back(nullptr);
   const SDL_PropertiesID how = SDL_CreateProperties();
   SDL_SetPointerProperty(how, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, arguments.data());
-  SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_NULL);
+  SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, inside ? SDL_PROCESS_STDIO_APP : SDL_PROCESS_STDIO_NULL);
   SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
   const shell::Screen screen = shell::screen();
   const std::string middle = std::to_string(screen.x + screen.width / 2) + "," + std::to_string(screen.y + screen.height / 2);
   SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "PPC_SCREEN", middle.c_str(), true);  // read by our games
+  shell::set_fullscreen(true);                                                           // first: the engine draws at the window's size
+  SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "MAKO_SURFACE", shell::surface().c_str(), true);
   process = SDL_CreateProcessWithProperties(how);
   SDL_DestroyProperties(how);
   if (!process) return send("problem:" + json(std::string("The game could not start: ") + SDL_GetError()));
@@ -352,7 +359,7 @@ static void play(const std::string& id) {
   started = SDL_GetTicks();
   shown = 0;
   send("playing:" + json(id) + ",stage:'loading'");
-  shell::set_fullscreen(true);
+  if (inside) return;
   shell::stand(shell::Layer::Curtain);
   shell::bring_to_front(game_process());
 }
@@ -372,6 +379,7 @@ static void pause() {
   freeze_at = SDL_GetTicks() + 400;
   send_held();  // first, so that a button still down does not choose anything
   send("stage:'paused'");
+  if (inside) return;
   shell::stand(shell::Layer::Over);
   shell::bring_to_front(0);
 }
@@ -383,7 +391,8 @@ static void unfreeze() {
 
 static void resume() {
   unfreeze();
-  send("stage:'playing'");
+  send(inside ? "stage:'inside'" : "stage:'playing'");
+  if (inside) return;
   shell::bring_to_front(game_process());
   shell::stand(shell::Layer::Behind);
 }
@@ -393,9 +402,30 @@ static void stop() {
   if (!process || stop_asked) return;
   stop_asked = SDL_GetTicks();
   send("stage:'closing'");
-  shell::stand(shell::Layer::Curtain);
+  if (!inside) shell::stand(shell::Layer::Curtain);
   unfreeze();
   shell::ask_to_quit(game_process());
+}
+
+// The engine says where its picture is, then takes a moment to draw in it.
+static void show_engine() {
+  static std::string heard;
+  const uint64_t now = SDL_GetTicks();
+  if (!shown) {
+    char some[256];
+    SDL_IOStream* output = SDL_GetProcessOutput(process);
+    for (size_t n; (n = SDL_ReadIO(output, some, sizeof some));) heard.append(some, n);
+    unsigned picture = 0;
+    const size_t at = heard.find("surface ");
+    if (at == std::string::npos || heard.find('\n', at) == std::string::npos) return;
+    std::sscanf(heard.c_str() + at, "surface %u", &picture);
+    heard.clear();
+    shell::show_engine(picture);
+    shown = now;
+  } else if (now - shown > 1500) {
+    curtain = false;
+    send("stage:'inside'");
+  }
 }
 
 static void lift_curtain() {
@@ -419,6 +449,7 @@ static void watch_game() {
   SDL_DestroyProcess(process);
   process = nullptr;
   paused = curtain = false;
+  if (inside) shell::show_engine(0);
   set_native_players(native_ports(), {});  // a game started without the launcher takes any controller
   send(code && !stop_asked ? "playing:null,crashed:true" : "playing:null");
   shell::stand(shell::Layer::Normal);
@@ -472,7 +503,7 @@ static double tick() {
     // once the button that chose it is up: the game would take it for its own
     if (resuming && !asked && std::all_of(pads.begin(), pads.end(), [](SDL_Gamepad* pad) { return held_on(pad).empty(); })) resume();
   }
-  if (curtain) lift_curtain();
+  if (curtain) inside ? show_engine() : lift_curtain();
   watch_game();
   return paused ? 1 / 60. : 0.1;
 }

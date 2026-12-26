@@ -11,6 +11,7 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
 static shell::Page page;
 static NSWindow* window;
 static WKWebView* web;
+static NSView* game;  // under the page: the picture that an engine draws from its own process
 static shell::Layer layer;
 
 // A window without a frame refuses the keyboard unless told otherwise.
@@ -20,6 +21,11 @@ static shell::Layer layer;
 - (BOOL)canBecomeKeyWindow {
   return YES;
 }
+@end
+
+// Private, but how browsers have shown pages drawn by other processes for years.
+@interface CALayerHost : CALayer
+@property uint32_t contextId;
 @end
 
 @interface Host : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKURLSchemeHandler>
@@ -97,7 +103,13 @@ void shell::run(const Page& the_page, bool fullscreen) {
   window.releasedWhenClosed = NO;
   web = [[WKWebView alloc] initWithFrame:window.contentView.bounds configuration:setup];
   [web setValue:@NO forKey:@"drawsBackground"];  // the page paints its own, but for the HOME menu
-  window.contentView = web;
+  NSView* all = [[NSView alloc] initWithFrame:web.frame];
+  game = [[NSView alloc] initWithFrame:web.frame];
+  for (NSView* view in @[ game, web ]) {
+    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [all addSubview:view];
+  }
+  window.contentView = all;
   [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"mako://app/index.html"]]];
   [window center];
   [window makeKeyAndOrderFront:nil];
@@ -182,6 +194,28 @@ void shell::stand(Layer wanted) {
     fade(1, nil);
   else
     window.alphaValue = 1;
+}
+
+std::string shell::surface() {
+  const NSSize size = window.screen.frame.size;
+  return std::to_string(int(size.width)) + "x" + std::to_string(int(size.height)) + "@" + std::to_string(window.backingScaleFactor);
+}
+
+void shell::show_engine(uint32_t picture) {
+  game.layer = nil;
+  game.wantsLayer = picture != 0;
+  static id awake;
+  if (awake) [NSProcessInfo.processInfo endActivity:awake];
+  awake = nil;
+  if (!picture) return;
+  awake = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated | NSActivityIdleDisplaySleepDisabled
+                                                       reason:@"Playing"];
+  CALayerHost* host = [NSClassFromString(@"CALayerHost") new];
+  host.contextId = picture;
+  host.anchorPoint = CGPointZero;
+  [game.layer addSublayer:host];
+  game.layer.backgroundColor = NSColor.blackColor.CGColor;
+  [NSCursor setHiddenUntilMouseMoves:YES];
 }
 
 bool shell::fills_screen(int64_t process) {

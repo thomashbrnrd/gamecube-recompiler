@@ -39,6 +39,8 @@ void set_fullscreen(bool on);
 Screen screen();                       // the one the launcher is on
 void bring_to_front(int64_t process);  // 0: the launcher
 void stand(Layer layer);
+std::string surface();               // for an engine that draws in our window: its size, given as MAKO_SURFACE; empty: not here
+void show_engine(uint32_t picture);  // under the page; 0: none
 bool fills_screen(int64_t process);  // has a window as large as the launcher's screen
 void freeze(int64_t process, bool frozen);
 void ask_to_quit(int64_t process);                               // as closing its window does

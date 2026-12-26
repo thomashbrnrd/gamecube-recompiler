@@ -470,7 +470,9 @@ section {
 }
 [data-stage] :is(#menu, .choices),
 [data-stage]::before,
-:is([data-stage="playing"], [data-stage="paused"]) :is(#game, .hint),
+:is([data-stage="playing"], [data-stage="paused"], [data-stage="inside"]) #game,
+:is([data-stage="playing"], [data-stage="paused"]) .hint,
+[data-stage="inside"] #running > *,
 :is([data-stage="loading"], [data-stage="closing"]) #running :not(.hint),
 [data-stage="closing"] .hint {
   display: none;
@@ -479,6 +481,9 @@ section {
   background: none;
   place-content: end center;
   padding-bottom: 6rem;
+}
+[data-stage="inside"] #running {
+  background: none;
 }
 #problem {
   background: #000d;

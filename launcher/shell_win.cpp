@@ -345,6 +345,9 @@ void shell::bring_to_front(int64_t process) {
   SetForegroundWindow(wanted);
 }
 
+std::string shell::surface() { return ""; }
+void shell::show_engine(uint32_t) {}
+
 bool shell::fills_screen(int64_t process) {
   RECT r;
   const HWND game = window_of(process);

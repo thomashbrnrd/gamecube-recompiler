@@ -36,7 +36,7 @@ jobs:
         run: |
           cliff() { npx --yes git-cliff@2 --config launcher/cliff.toml --include-path 'launcher/**' "$@"; }
           last=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
-          next=$(cliff --bumped-version)
+          next=$(cliff --unreleased --bumped-version)  # without it, a tag on a commit that leaves the launcher as it was is not seen
           if [ "${{ inputs.publish }}" = true ]; then
             [ "$next" != "$last" ] || { echo "::error::Nothing to publish since $last"; exit 1; }
             echo "version=${next#v}" >> "$GITHUB_OUTPUT"

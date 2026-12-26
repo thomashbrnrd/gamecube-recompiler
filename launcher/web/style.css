@@ -466,7 +466,7 @@ section {
 }
 /* While a game runs. It opens and closes behind its picture; the HOME menu lets it be seen. */
 #running {
-  background: #000a;
+  background: #000c;
 }
 [data-stage] :is(#menu, .choices),
 [data-stage]::before,

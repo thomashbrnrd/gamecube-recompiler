@@ -51,12 +51,16 @@ launcher/check.sh             # Biome (page) et clang-format (C++) ; --fix corri
   série : ses requêtes parallèles s'attendent sans fin. Sans image : bannière du disque, sinon titre.
 - **Style** proche du menu de la Wii (demande de l'utilisateur), dessiné par nous, sans logo ni son de Nintendo. Clair par défaut. Barre du bas :
   Réglages à gauche, heure au centre, Quitter à droite ; on y descend depuis la dernière rangée.
-- **Menu HOME** : bouton PS / Xbox, ou les deux petits boutons du milieu (Create + Options), ou L1 + R1 + Start, tenus une seconde. Mako passe devant, puis fige
-  le jeu (`shell::freeze` : SIGSTOP, `NtSuspendProcess`). « Continue » attend que le bouton soit relâché, sinon le jeu le prendrait pour lui. « Quit Game » le réveille et
+- **Menu HOME** : bouton PS / Xbox, ou les deux petits boutons du milieu (Create + Options), ou L1 + R1 + Start, tenus une seconde. Mako apparaît par-dessus le jeu, puis
+  le fige (`shell::freeze` : SIGSTOP, `NtSuspendProcess`). « Continue » attend que le bouton soit relâché, sinon le jeu le prendrait pour lui. « Quit Game » le réveille et
   lui demande de se fermer (SIGTERM, WM_CLOSE) ; ⌘Q au clavier. macOS se sert aussi du bouton PS (« Game Overlay »).
+- **Sans couture** (`shell::stand`) : `Curtain`, l'image du jeu cache sa fenêtre qui s'ouvre (jusqu'à une seconde après qu'elle remplit l'écran) ou se ferme ; `Over`, le menu HOME ;
+  `Behind`, fondu vers le jeu. Sur Mac la fenêtre est transparente ; il faut le mode « accessoire » (sans icône dans le Dock), sinon macOS ne la montre pas par-dessus le plein
+  écran d'une autre app. Sur Windows, la page reçoit une photo de l'écran. Si le joueur va vers une autre app pendant la pause, Mako ne reste pas au-dessus.
 - **Plein écran de Mako sur Mac** : une fenêtre sans cadre qui couvre l'écran, pas le plein écran de macOS (un bureau à part). Sinon Dolphin s'ouvre en fenêtre :
   macOS quitte ce bureau au moment où Dolphin veut passer en plein écran, et l'oublie. La 0.2.0 a ce défaut.
-- **Dolphin reste une app à part** (question de l'utilisateur, 2026-12-25) : l'intégrer mettrait Mako sous GPL et nous ferait livrer et suivre notre propre Dolphin.
+- **Cap (utilisateur, 2026-12-26)** : on ne partage que Mako. Mako est le recompilateur ; Dolphin n'est que le secours, pour les jeux pas encore recompilés, et doit s'installer
+  tout seul, sans se voir. Essai en cours, hors dépôt : un Dolphin sans fenêtre qui dessine dans celle de Mako (`CAContext` / `CALayerHost`).
 
 ## Versions (macOS et Windows, 2026-12-25)
 

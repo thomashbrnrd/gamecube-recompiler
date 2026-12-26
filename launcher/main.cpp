@@ -297,7 +297,10 @@ static std::vector<Player> players() {
 
 static SDL_Process* process;
 static uint64_t stop_asked, freeze_at;  // 0: not asked
+static bool windowed;                   // whatever the settings say
 static bool paused, resuming;
+static bool curtain;
+static uint64_t started, shown;  // the game's process, then its window (0: not yet)
 
 static int64_t game_process() { return SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0); }
 
@@ -345,7 +348,12 @@ static void play(const std::string& id) {
   if (!process) return send("problem:" + json(std::string("The game could not start: ") + SDL_GetError()));
   stop_asked = 0;
   paused = false;
-  send("playing:" + json(id));
+  curtain = true;
+  started = SDL_GetTicks();
+  shown = 0;
+  send("playing:" + json(id) + ",stage:'loading'");
+  shell::set_fullscreen(true);
+  shell::stand(shell::Layer::Curtain);
   shell::bring_to_front(game_process());
 }
 
@@ -358,11 +366,13 @@ static void bring_save(const std::string& id) {
 
 // The game leaves the front before it is frozen: a full-screen window that no longer answers could keep the screen.
 static void pause() {
+  curtain = false;
   paused = true;
   resuming = false;
   freeze_at = SDL_GetTicks() + 400;
   send_held();  // first, so that a button still down does not choose anything
-  send("paused:true");
+  send("stage:'paused'");
+  shell::stand(shell::Layer::Over);
   shell::bring_to_front(0);
 }
 
@@ -373,16 +383,29 @@ static void unfreeze() {
 
 static void resume() {
   unfreeze();
-  send("paused:false");
+  send("stage:'playing'");
   shell::bring_to_front(game_process());
+  shell::stand(shell::Layer::Behind);
 }
 
 // Asks the game to quit, as closing its window does, so that it finishes writing its save.
 static void stop() {
   if (!process || stop_asked) return;
   stop_asked = SDL_GetTicks();
+  send("stage:'closing'");
+  shell::stand(shell::Layer::Curtain);
   unfreeze();
   shell::ask_to_quit(game_process());
+}
+
+// The game's first second is its window that opens, then grows.
+static void lift_curtain() {
+  const uint64_t now = SDL_GetTicks();
+  if (!shown && shell::fills_screen(game_process())) shown = now;
+  if (!(shown && now - shown > 1000) && now - started < 15'000) return;
+  curtain = false;
+  shell::stand(shell::Layer::Behind);
+  send("stage:'playing'");
 }
 
 static void watch_game() {
@@ -391,9 +414,11 @@ static void watch_game() {
   if (!SDL_WaitProcess(process, false, &code)) return;
   SDL_DestroyProcess(process);
   process = nullptr;
-  paused = false;
+  paused = curtain = false;
   set_native_players(native_ports(), {});  // a game started without the launcher takes any controller
   send(code && !stop_asked ? "playing:null,crashed:true" : "playing:null");
+  shell::stand(shell::Layer::Normal);
+  shell::set_fullscreen(!windowed && settings["fullscreen"] != "Off");
   shell::bring_to_front(0);
 }
 
@@ -443,6 +468,7 @@ static double tick() {
     // once the button that chose it is up: the game would take it for its own
     if (resuming && !asked && std::all_of(pads.begin(), pads.end(), [](SDL_Gamepad* pad) { return held_on(pad).empty(); })) resume();
   }
+  if (curtain) lift_curtain();
   watch_game();
   return paused ? 1 / 60. : 0.1;
 }
@@ -512,8 +538,8 @@ int main(int count, char** arguments) {
   SDL_free(folder);
   resources = SDL_GetBasePath();
   load_settings();
-  set_native_players(native_ports(), {});                                       // in case the launcher was closed during a game
-  const bool windowed = count > 1 && !std::strcmp(arguments[1], "--windowed");  // to work on it
+  set_native_players(native_ports(), {});                            // in case the launcher was closed during a game
+  windowed = count > 1 && !std::strcmp(arguments[1], "--windowed");  // to work on it
   settings.try_emplace("fullscreen", "On");
   std::atexit(unfreeze);  // never leave a frozen game behind
   shell::run({file_of, on_message, tick}, !windowed && settings["fullscreen"] != "Off");

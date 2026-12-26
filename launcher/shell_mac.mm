@@ -86,6 +86,7 @@ void shell::run(const Page& the_page, bool fullscreen) {
   window.collectionBehavior = NSWindowCollectionBehaviorFullScreenNone;
   window.releasedWhenClosed = NO;
   web = [[WKWebView alloc] initWithFrame:window.contentView.bounds configuration:setup];
+  [web setValue:@NO forKey:@"drawsBackground"];  // the page paints its own, but for the HOME menu
   window.contentView = web;
   [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"mako://app/index.html"]]];
   [window center];
@@ -132,6 +133,57 @@ void shell::set_fullscreen(bool on) {
   window.hasShadow = !on;  // it draws a thin line around
   [window setFrame:on ? window.screen.frame : before display:YES];
   [window makeFirstResponder:web];
+}
+
+static void fade(double to, void (^then)()) {
+  [NSAnimationContext
+      runAnimationGroup:^(NSAnimationContext* how) {
+        how.duration = 0.25;
+        window.animator.alphaValue = to;
+      }
+      completionHandler:then];
+}
+
+void shell::stand(Layer layer) {
+  static Layer now;
+  now = layer;
+  const auto stand_above = [](bool above) {
+    // On every space at once: a game in full screen has its own.
+    window.collectionBehavior = above ? NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary |
+                                            NSWindowCollectionBehaviorStationary
+                                      : NSWindowCollectionBehaviorFullScreenNone;
+    window.level = above ? NSScreenSaverWindowLevel : NSNormalWindowLevel;
+  };
+  window.ignoresMouseEvents = layer == Layer::Curtain;
+  if (layer == Layer::Behind)
+    return fade(0, ^{
+      if (now != Layer::Behind) return;
+      stand_above(false);
+      window.alphaValue = 1;
+    });
+  if (layer == Layer::Over) {
+    window.opaque = NO;
+    window.backgroundColor = NSColor.clearColor;
+    window.alphaValue = 0;  // the page may still show what it did before the game
+  }
+  stand_above(layer != Layer::Normal);
+  if (layer == Layer::Over)
+    fade(1, nil);
+  else
+    window.alphaValue = 1;
+}
+
+bool shell::fills_screen(int64_t process) {
+  const NSSize size = window.screen.frame.size;
+  NSArray* all = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID));
+  for (NSDictionary* w in all) {
+    CGRect r;
+    if ([w[(id)kCGWindowOwnerPID] longLongValue] == process && [w[(id)kCGWindowLayer] intValue] == 0 &&
+        CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)w[(id)kCGWindowBounds], &r) && r.size.width >= size.width &&
+        r.size.height > 0.9 * size.height)  // macOS keeps a band beside the camera
+      return true;
+  }
+  return false;
 }
 
 static int64_t in_front;

@@ -5,6 +5,7 @@
 #include <wrl.h>
 
 #include <algorithm>
+#include <cstring>
 
 #include "shell.hpp"
 #include "text.h"
@@ -19,6 +20,8 @@ using Microsoft::WRL::ComPtr;
 
 static const std::wstring kHome = L"https://mako.localhost/";  // answered here, never asked to the network
 constexpr UINT kWork = WM_APP;
+constexpr UINT_PTR kFade = 2;      // a timer; 1 is the page's tick
+static std::string behind_a_game;  // a picture of the screen, a .bmp
 
 static shell::Page page;
 static HWND window;
@@ -57,8 +60,8 @@ static void answer(ICoreWebView2WebResourceRequestedEventArgs* asked) {
   const std::wstring address = uri;
   CoTaskMemFree(uri);
   const fs::path file = page.file(narrow(address.substr(kHome.size() - 1, address.find_first_of(L"?#") - (kHome.size() - 1))));
-  const bool found = !file.empty() && fs::is_regular_file(file);
-  const std::string content = found ? read_file(file) : "", kind = file.extension().string();
+  const bool picture = address.starts_with(kHome + L"behind.bmp"), found = picture || (!file.empty() && fs::is_regular_file(file));
+  const std::string content = picture ? behind_a_game : found ? read_file(file) : "", kind = file.extension().string();
   const wchar_t* type = kind == ".html"  ? L"text/html; charset=utf-8"
                         : kind == ".css" ? L"text/css"
                         : kind == ".js"  ? L"text/javascript"
@@ -69,6 +72,76 @@ static void answer(ICoreWebView2WebResourceRequestedEventArgs* asked) {
   environment->CreateWebResourceResponse(stream.Get(), found ? 200 : 404, found ? L"OK" : L"Not Found",
                                          (std::wstring(L"Cache-Control: no-store\r\nContent-Type: ") + type).c_str(), &response);
   asked->put_Response(response.Get());
+}
+
+// ---- Above a game. The page cannot be seen through here: the HOME menu gets a picture of the screen instead.
+
+static shell::Layer layer;
+static int seen = 255;  // from 0 to 255
+
+static void take_picture() {
+  const shell::Screen on = shell::screen();
+  MONITORINFO monitor = {sizeof monitor};
+  GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
+  const RECT r = monitor.rcMonitor;
+  const int width = std::min(int(r.right - r.left), 1920), height = width * on.height / on.width;
+  const HDC from = GetDC(nullptr), to = CreateCompatibleDC(from);
+  const HBITMAP picture = CreateCompatibleBitmap(from, width, height);
+  const HGDIOBJ old = SelectObject(to, picture);
+  SetStretchBltMode(to, HALFTONE);
+  StretchBlt(to, 0, 0, width, height, from, r.left, r.top, r.right - r.left, r.bottom - r.top, SRCCOPY);
+  SelectObject(to, old);
+  BITMAPINFOHEADER about = {sizeof about, width, height, 1, 32, BI_RGB};
+  const DWORD size = DWORD(width) * height * 4, start = sizeof(BITMAPFILEHEADER) + sizeof about;
+  const BITMAPFILEHEADER header = {0x4d42, start + size, 0, 0, start};
+  behind_a_game.assign(start + size, '\0');
+  std::memcpy(behind_a_game.data(), &header, sizeof header);
+  std::memcpy(behind_a_game.data() + sizeof header, &about, sizeof about);
+  GetDIBits(from, picture, 0, height, behind_a_game.data() + start, reinterpret_cast<BITMAPINFO*>(&about), DIB_RGB_COLORS);
+  DeleteObject(picture);
+  DeleteDC(to);
+  ReleaseDC(nullptr, from);
+}
+
+static void show_at(int opacity) {
+  seen = opacity;
+  const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+  SetWindowLongPtrW(window, GWL_EXSTYLE, opacity < 255 ? style | WS_EX_LAYERED : style & ~WS_EX_LAYERED);
+  if (opacity < 255) SetLayeredWindowAttributes(window, 0, BYTE(opacity), LWA_ALPHA);
+}
+
+static void stand_above(bool above) {
+  SetWindowPos(window, above ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+static void fade() {  // a step of it
+  const bool out = layer == shell::Layer::Behind;
+  show_at(std::clamp(seen + (out ? -20 : 20), 1, 255));
+  if (seen > 1 && seen < 255) return;
+  KillTimer(window, kFade);
+  if (!out) return;
+  stand_above(false);
+  if (const HWND game = GetForegroundWindow(); game != window)
+    SetWindowPos(window, game, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);  // under it
+  show_at(255);
+}
+
+void shell::stand(Layer wanted) {
+  layer = wanted;
+  KillTimer(window, kFade);
+  if (layer == Layer::Over) {
+    take_picture();
+    show_at(1);
+    // the page answers "seen" once it has the picture
+    script(
+        "{ const i = new Image(); i.src = 'behind.bmp?' + Date.now(); i.decode().finally(() => { "
+        "document.body.style.background = `url(${i.src}) center / 100% 100%`; chrome.webview.postMessage('seen'); }); }");
+  } else if (layer == Layer::Behind) {
+    SetTimer(window, kFade, 15, nullptr);
+  } else {
+    show_at(255);
+  }
+  if (layer != Layer::Behind) stand_above(layer != Layer::Normal);
 }
 
 static void fill_window() {
@@ -91,7 +164,11 @@ static HRESULT open_page(HRESULT, ICoreWebView2Controller* made) {
   web->add_WebMessageReceived(
       Callback<ICoreWebView2WebMessageReceivedEventHandler>([](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* e) {
         PWSTR text = nullptr;
-        if (SUCCEEDED(e->TryGetWebMessageAsString(&text))) page.message(narrow(text));
+        const std::string said = SUCCEEDED(e->TryGetWebMessageAsString(&text)) ? narrow(text) : "";
+        if (said != "seen")
+          page.message(said);
+        else if (layer == shell::Layer::Over)
+          SetTimer(window, kFade, 15, nullptr);
         CoTaskMemFree(text);
         return S_OK;
       }).Get(),
@@ -127,6 +204,7 @@ static LRESULT CALLBACK on_event(HWND w, UINT event, WPARAM a, LPARAM b) {
       if (controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
       return 0;
     case WM_TIMER:
+      if (a == kFade) return fade(), 0;
       SetTimer(w, 1, UINT(page.tick() * 1000), nullptr);
       return 0;
     case kWork: {
@@ -262,6 +340,16 @@ void shell::bring_to_front(int64_t process) {
   SendInput(1, &nothing, sizeof nothing);  // Windows only lets the app of the last input choose who is in front
   if (IsIconic(wanted)) ShowWindow(wanted, SW_RESTORE);
   SetForegroundWindow(wanted);
+}
+
+bool shell::fills_screen(int64_t process) {
+  RECT r;
+  const HWND game = window_of(process);
+  if (!game || !GetWindowRect(game, &r)) return false;
+  MONITORINFO monitor = {sizeof monitor};
+  GetMonitorInfoW(MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST), &monitor);
+  const RECT all = monitor.rcMonitor;
+  return r.left <= all.left && r.top <= all.top && r.right >= all.right && r.bottom >= all.bottom;
 }
 
 void shell::freeze(int64_t process, bool frozen) {

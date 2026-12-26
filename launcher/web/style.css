@@ -464,6 +464,22 @@ section {
   font-size: 1.5rem;
   max-width: 60rem;
 }
+/* While a game runs. It opens and closes behind its picture; the HOME menu lets it be seen. */
+#running {
+  background: #000a;
+}
+[data-stage] :is(#menu, .choices),
+[data-stage]::before,
+:is([data-stage="playing"], [data-stage="paused"]) :is(#game, .hint),
+:is([data-stage="loading"], [data-stage="closing"]) #running :not(.hint),
+[data-stage="closing"] .hint {
+  display: none;
+}
+:is([data-stage="loading"], [data-stage="closing"]) #running {
+  background: none;
+  place-content: end center;
+  padding-bottom: 6rem;
+}
 #problem {
   background: #000b;
   z-index: 3;

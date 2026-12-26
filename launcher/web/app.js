@@ -385,27 +385,26 @@ function receive(news) {
     applySettings();
     if (app) fetchPictures(state.games);
   }
+  if (news.stage) {
+    if (news.stage === 'paused') play('select');
+    document.body.dataset.stage = state.stage = news.stage;
+    focusOn($('#running [autofocus]'));
+  }
   if (news.playing) {
-    state.paused = false;
     state.playing = state.games.find(game => game.id === news.playing);
     show(
       '#running',
       element('h1', { textContent: state.playing.title }),
-      element('p', {
-        textContent: `Hold both small middle buttons of the controller for a second to pause the game and come back here. Save in the game before you quit it.`,
-      }),
+      element('p', { textContent: 'Save in the game before you quit it.' }),
       choice('Continue', () => host('resume'), true),
       choice('Quit Game', () => host('stop')),
+      element('p', { className: 'hint', textContent: 'To pause, hold both small middle buttons of the controller for a second.' }),
     );
   } else if (news.playing === null) {
+    delete document.body.dataset.stage;
     hide('#running');
     if (news.crashed) problem(`${state.playing.title} stopped unexpectedly.`);
     state.playing = null;
-  }
-  if ('paused' in news) {
-    state.paused = news.paused;
-    if (news.paused) play('select');
-    focusOn($('#running [autofocus]'));
   }
   if (news.problem) problem(news.problem);
   if (news.needsDolphin) askForDolphin();
@@ -501,7 +500,7 @@ let held = 'confirm',
   nextRepeat = Infinity; // a button still down from a game, or from another window, does not count
 function watchControllers(now) {
   requestAnimationFrame(watchControllers);
-  if ((state.playing && !state.paused) || !document.hasFocus()) {
+  if ((state.playing && state.stage !== 'paused') || !document.hasFocus()) {
     [held, nextRepeat] = ['confirm', Infinity];
     return;
   }
@@ -557,7 +556,7 @@ function demo(word, id) {
     for (const name of ['gamepadconnected', 'gamepaddisconnected']) addEventListener(name, list);
   }
   if (word === 'reload' || word === 'forget-pictures') demo('ready');
-  if (word === 'play') receive({ playing: id });
+  if (word === 'play') receive({ playing: id, stage: 'paused' });
   if (word === 'stop') receive({ playing: null });
   if (word === 'add-folder') problem('Mako for Mac finds the games on your computer. This page only shows its menu.');
 }

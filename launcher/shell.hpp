@@ -24,6 +24,13 @@ struct Screen {
   int x, y, width, height;  // among all screens; y down, from the top of the first one
 };
 
+enum class Layer {
+  Normal,   // a window as any other
+  Curtain,  // hides a game that opens or closes, and leaves it the keyboard
+  Over,     // the HOME menu: fades in, with the game seen through the page
+  Behind,   // fades out, and leaves the screen to the game
+};
+
 void run(const Page& page, bool fullscreen);  // until the player quits
 void quit();
 void script(const std::string& code);      // runs it in the page
@@ -31,6 +38,8 @@ void on_main(std::function<void()> work);  // the only one to call from another 
 void set_fullscreen(bool on);
 Screen screen();                       // the one the launcher is on
 void bring_to_front(int64_t process);  // 0: the launcher
+void stand(Layer layer);
+bool fills_screen(int64_t process);  // has a window as large as the launcher's screen
 void freeze(int64_t process, bool frozen);
 void ask_to_quit(int64_t process);                               // as closing its window does
 std::string dolphin();                                           // its executable; empty if it is not installed

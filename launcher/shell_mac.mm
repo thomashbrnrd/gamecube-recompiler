@@ -11,6 +11,7 @@ static NSString* text(const std::string& s) { return [NSString stringWithUTF8Str
 static shell::Page page;
 static NSWindow* window;
 static WKWebView* web;
+static shell::Layer layer;
 
 // A window without a frame refuses the keyboard unless told otherwise.
 @interface Window : NSWindow
@@ -31,6 +32,15 @@ static WKWebView* web;
 
 - (void)applicationDidChangeScreenParameters:(NSNotification*)note {  // a TV is plugged in, or off
   if (window.styleMask == NSWindowStyleMaskBorderless) [window setFrame:window.screen.frame display:YES];
+}
+
+// The HOME menu must not stay above the app that the player goes to.
+- (void)applicationDidResignActive:(NSNotification*)note {
+  if (layer == shell::Layer::Over) window.level = NSNormalWindowLevel;
+}
+
+- (void)applicationDidBecomeActive:(NSNotification*)note {
+  if (layer == shell::Layer::Over) window.level = NSScreenSaverWindowLevel;
 }
 
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message {
@@ -144,9 +154,10 @@ static void fade(double to, void (^then)()) {
       completionHandler:then];
 }
 
-void shell::stand(Layer layer) {
-  static Layer now;
-  now = layer;
+void shell::stand(Layer wanted) {
+  layer = wanted;
+  // The windows of an app with a Dock icon do not show over the full screen of another.
+  NSApp.activationPolicy = layer == Layer::Normal ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory;
   const auto stand_above = [](bool above) {
     // On every space at once: a game in full screen has its own.
     window.collectionBehavior = above ? NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary |
@@ -157,7 +168,7 @@ void shell::stand(Layer layer) {
   window.ignoresMouseEvents = layer == Layer::Curtain;
   if (layer == Layer::Behind)
     return fade(0, ^{
-      if (now != Layer::Behind) return;
+      if (layer != Layer::Behind) return;
       stand_above(false);
       window.alphaValue = 1;
     });

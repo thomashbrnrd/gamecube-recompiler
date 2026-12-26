@@ -200,6 +200,9 @@ static LRESULT CALLBACK on_event(HWND w, UINT event, WPARAM a, LPARAM b) {
     case WM_SIZE:
       fill_window();
       return 0;
+    case WM_ACTIVATEAPP:  // the HOME menu must not stay above the app that the player goes to
+      if (layer == shell::Layer::Over) stand_above(a);
+      return 0;
     case WM_SETFOCUS:  // the page reads the controllers only when it has the focus
       if (controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
       return 0;

@@ -1,6 +1,7 @@
 # Benchmark and screens compared with Dolphin, from a new card: the first level, left alone.
 wait 900
 capture language
+wait 180
 press a
 wait 900
 wait 900
@@ -9,6 +10,7 @@ wait 300
 press start
 wait 300
 capture main-menu
+wait 180
 press a
 wait 900
 press start

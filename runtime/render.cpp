@@ -527,8 +527,6 @@ class AuroraSink final : public GxSink {
 
 namespace {
 SDL_Window* g_window = nullptr;
-// Smash Bros. (Melee, Brawl) is played by where the buttons are: B, the special moves, is on the left of A.
-bool g_buttons_by_place = false;
 AuroraSink* g_sink = nullptr;
 }  // namespace
 
@@ -578,21 +576,12 @@ std::unique_ptr<GxSink> start_renderer(uint8_t* ram, const RenderOptions& option
   if (options.widescreen) VILockAspectRatio(16, 9);
   set_keep_aspect(options.settings.keep_aspect);
   PADInit();
-  g_buttons_by_place = !std::memcmp(ram, "GAL", 3) || !std::memcmp(ram, "RSB", 3);
   aurora_begin_frame();
   auto sink = std::make_unique<AuroraSink>(ram, options.frame_times);
   g_sink = sink.get();
   set_glyph_mode(options.settings.glyphs);
   return sink;
 }
-
-namespace {
-// Aurora gives B to circle and X to square, as Fire Emblem's PlayStation icons show.
-bool swaps_b_and_x(uint32_t port) {
-  const int32_t index = g_buttons_by_place ? PADGetIndexForPort(port) : -1;
-  return index >= 0 && is_playstation(SDL_GetGamepadType(PADGetSDLGamepadForIndex(uint32_t(index))));
-}
-}  // namespace
 
 void read_controller(uint32_t port, PadInput& pad) {
   PADStatus status[PAD_CHANMAX];
@@ -601,9 +590,6 @@ void read_controller(uint32_t port, PadInput& pad) {
   if (s.err != PAD_ERR_NONE) return;  // nothing plugged: neutral
   // The SDK reads buttons as the serial report's top 16 bits and subtracts the 0x80 origin from the sticks.
   pad.buttons = s.button;
-  if (swaps_b_and_x(port))
-    pad.buttons = uint16_t((s.button & ~(PAD_BUTTON_B | PAD_BUTTON_X)) | (s.button & PAD_BUTTON_B ? PAD_BUTTON_X : 0) |
-                           (s.button & PAD_BUTTON_X ? PAD_BUTTON_B : 0));
   pad.stick_x = uint8_t(s.stickX + 0x80);
   pad.stick_y = uint8_t(s.stickY + 0x80);
   pad.c_x = uint8_t(s.substickX + 0x80);

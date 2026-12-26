@@ -180,9 +180,11 @@ invalide son cache d'instructions (`icbi`) là où du code vient d'être écrit 
 Limite : un module placé à une adresse jamais vue est interprété, jusqu'à la prochaine traduction. Pour qu'un nouveau jeu en profite : le jouer, puis `rebuild.py`.
 Aussi : les tables de `switch` de GCC (distances ajoutées à l'adresse de la table), que nous ne reconnaissions pas.
 
-### Où en sont les autres jeux (2026-12-26, un passage chacun ; Tennis et Brawl : trois)
-Instructions par image, nous / Dolphin : Tennis 38 / 45, Four Swords 44 → 41 / 44, Melee 32 → 28 / 25, Twilight Princess 93 → 73 / 65, Strikers 40 → 40 / 34.
-Énergie : devant partout sauf Strikers (6,5 mJ / 4,8). D'où vient le gain :
+### Où en sont les autres jeux (2026-12-26, un passage chacun ; Tennis, Brawl et Strikers : trois)
+Instructions par image, nous / Dolphin : Tennis 38 / 45, Four Swords 44 → 41 / 44, Melee 32 → 28 / 25, Twilight Princess 93 → 73 / 65, Strikers 40 → 31 / 34 (trois passages).
+Énergie : devant partout, Strikers compris (3,1 mJ / 4,7). D'où vient le gain :
+- **Mémoire virtuelle du SDK** (`is_direct`, `ppc/memory.cpp`) : Strikers y garde beaucoup de ses données ; chaque octet passait par le chemin des registres matériels,
+  qui sauvegarde une quarantaine de registres. Elle est maintenant lue et écrite directement : −25 %. Essayé avant, sans aucun effet : la vue non cachée (`0xC0…`).
 - **Pipelines d'Aurora** (`g_readyPipelines`, `patches/aurora.patch`) : à chaque changement d'état, la description du pipeline était hachée deux fois et recopiée sous un
   verrou, même déjà prêt. Une table des clés prêtes : −8 % sur Twilight Princess, −4 % sur Tennis.
 - **Profils de jeu** : `tools/record_profile.py` marche pour tout jeu qui a un banc (il joue le banc, puis bouge une minute). Avant, il jouait par erreur la version normale.

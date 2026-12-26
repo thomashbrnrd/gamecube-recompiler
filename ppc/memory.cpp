@@ -66,8 +66,26 @@ extern "C" uint8_t* ppc_alloc_ram(uint8_t** l2c) {
 #define RARE_CALL_BODY(name) name
 #endif
 
-RARE_CALL_OVER(ppc_read_slow);
-extern "C" [[gnu::used]] uint32_t RARE_CALL_BODY(ppc_read_slow)(PPCState* s, uint32_t ea, int size) {
+namespace {
+
+// Whether `ea` can be reached from s->ram as it is: neither uncached nor a register.
+inline bool is_direct(uint32_t ea) {
+  return PPC_MIRRORED_RAM && (!(ea & 0x40000000) || ea >> 28 == PPC_L2C_BASE >> 28 ||
+                              (ea >= PPC_VM_BASE && ea < 0x80000000));
+}
+
+template <int kSize>
+inline uint32_t load_direct(const PPCState* s, uint32_t ea) {
+  uint32_t v = 0;
+  std::memcpy(&v, s->ram + ea, kSize);
+  return __builtin_bswap32(v) >> (32 - 8 * kSize);
+}
+
+}  // namespace
+
+extern "C" PPC_RARE_CALL uint32_t ppc_read_elsewhere(PPCState* s, uint32_t ea, int size);
+RARE_CALL_OVER(ppc_read_elsewhere);
+extern "C" [[gnu::used]] uint32_t RARE_CALL_BODY(ppc_read_elsewhere)(PPCState* s, uint32_t ea, int size) {
   uint8_t* p = ppc_ram_ptr(s, ea, (uint32_t)size);  // through its uncached view
   if (!p) p = ppc_other_ptr(s, ea, (uint32_t)size);
   if (p) {
@@ -76,6 +94,12 @@ extern "C" [[gnu::used]] uint32_t RARE_CALL_BODY(ppc_read_slow)(PPCState* s, uin
     return v;
   }
   return s->host && s->host->mmio_read ? s->host->mmio_read(s, ea, size) : 0;
+}
+
+// Some games keep much of their data in the SDK's virtual memory (Super Mario Strikers): no register saved for it.
+extern "C" PPC_RARE_CALL uint32_t ppc_read_slow(PPCState* s, uint32_t ea, int size) {
+  if (!is_direct(ea)) return ppc_read_elsewhere(s, ea, size);
+  return size == 1 ? load_direct<1>(s, ea) : size == 2 ? load_direct<2>(s, ea) : load_direct<4>(s, ea);
 }
 
 extern "C" PPC_RARE_CALL void ppc_write_elsewhere(PPCState* s, uint32_t ea, uint32_t v, int size);
@@ -96,24 +120,14 @@ extern "C" [[gnu::used]] void RARE_CALL_BODY(ppc_rare_pipe_burst)(PPCPipe* pipe)
 
 namespace {
 
-// Whether `ea` can be reached from s->ram as it is: neither uncached nor a register.
-inline bool is_direct(uint32_t ea) { return PPC_MIRRORED_RAM && (!(ea & 0x40000000) || ea >> 28 == PPC_L2C_BASE >> 28); }
-
-template <int kSize>
-inline uint32_t load_direct(const PPCState* s, uint32_t ea) {
-  uint32_t v = 0;
-  std::memcpy(&v, s->ram + ea, kSize);
-  return __builtin_bswap32(v) >> (32 - 8 * kSize);
-}
-
 template <int kSize>
 inline void store_direct(PPCState* s, uint32_t ea, uint32_t v) {
   v = __builtin_bswap32(v << (32 - 8 * kSize));
   std::memcpy(s->ram + ea, &v, kSize);
 }
 
-// Most writes only add to the GX pipe or, in video decoders, go to the locked cache: these paths call nothing, hence
-// save no register.
+// Most writes only add to the GX pipe, or go to the locked cache (video decoders) or virtual memory: these paths call
+// nothing, hence save no register.
 template <int kSize>
 inline PPC_RARE_CALL void write_slow(PPCState* s, uint32_t ea, uint32_t v) {
   if (is_direct(ea)) return store_direct<kSize>(s, ea, v);

@@ -20,7 +20,7 @@ bien la version GameCube : magie GameCube `C2339F3D`, ID `GOME01`).
   son tracé tombe sur un mot invalide (données qui se décodent par hasard). Avant : 12 794 fonctions dont 8 924
   finissant sur du code invalide ; après : 4 228 fonctions, 340 (venant de pointeurs vers des données). Fire Emblem
   et Mario Kart n'y perdent que 12 et 13 départs de trou, couverture inchangée.
-- 40 tables de saut, 50 sauts indirects non résolus, 108 boucles d'attente.
+- Compilé par GCC, pas par CodeWarrior : ses tables de `switch` contiennent des distances. 90 tables, aucun saut indirect non résolu.
 
 ## Affichage (2026-12-10)
 Avertissement, logo Dolby, logo Camelot (Waluigi en 3D) et écran-titre s'affichent, à 60 images/s. Il a fallu,
@@ -40,9 +40,10 @@ dans le runtime (générique, Fire Emblem et Mario Kart inchangés : traces, tes
   en boucle) ; pas les autres registres (lecture-écriture du contrôle, même raison que ci-dessus).
 
 ## Code chargé à l'exécution
-Des threads tournent dans du code en `0x806Dxxxx` (au-delà de l'exécutable) : du code décompressé ou chargé pendant
-la partie, exécuté par l'interpréteur (lent). Ce serait la majeure partie des 73 % de la section de code non
-atteints. Piste : le retrouver (fichier du disque ou bloc compressé du DOL) et le recompiler aussi.
+Le jeu décompresse du code en cours de partie : un gros bloc en `0x80400000` (menus, puis match) et des dizaines de petits modules (personnages, courts) dans
+son tas. Compressé sur le disque dans un format du studio, que nous ne lisons pas : le runtime le garde quand le jeu le charge, et il est traduit
+ensuite (`runtime/loaded_code.hpp`, `docs/optimisations.md`). Pendant un match, il représentait 80 % des instructions interprétées ; le reste venait des `switch`
+de GCC, eux aussi traduits depuis.
 
 ## Outils de diagnostic écrits pour ce jeu
 - `ppcrun --dump-ram FICHIER` : la RAM à l'arrêt ; `tools/os_threads.py FICHIER` : les threads de l'OS, leur état,

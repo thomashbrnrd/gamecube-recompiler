@@ -34,6 +34,7 @@ extern "C" const size_t ppc_gen_function_count;
 extern "C" const PPCWaitLoop ppc_gen_wait_loops[];
 extern "C" const size_t ppc_gen_wait_loop_count;
 extern "C" const uint32_t ppc_gen_entry;
+#include "loaded_code.hpp"
 #endif
 
 namespace {
@@ -582,6 +583,13 @@ int main(int argc, char** argv) {
     }
     g_run.hw->exi().attach(0, 0, std::move(card));
   }
+#ifdef PPC_NATIVE
+  std::string code_directory;  // playing: the code this game loads is kept, to be translated next time
+#ifdef PPC_RENDER
+  if (g_run.quiet) code_directory = user_data + "/" + std::string(reinterpret_cast<const char*>(ram), 6) + "/code";
+#endif
+  start_loaded_code(code_directory);
+#endif
 #ifdef PPC_RENDER
   std::unique_ptr<GxSink> renderer;
   if (g_run.quiet) {
@@ -651,7 +659,11 @@ int main(int argc, char** argv) {
                                .spr_read = host_spr_read,
                                .spr_written = host_spr_written,
                                .timebase = host_timebase,
-                               .trap = host_trap};
+                               .trap = host_trap,
+#ifdef PPC_NATIVE
+                               .icache_invalidate = code_invalidated,
+#endif
+  };
   auto s = std::make_unique<PPCState>();
   ppc_init_state(s.get());
   s->ram = ram;
@@ -697,7 +709,7 @@ int main(int argc, char** argv) {
 #ifdef PPC_NATIVE
   for (size_t i = 0; i < ppc_gen_wait_loop_count; ++i)
     g_run.wait_loops[ppc_gen_wait_loops[i].head] = ppc_gen_wait_loops[i].wait;
-  ppc_register_functions(ppc_gen_functions, ppc_gen_function_count);
+  ppc_register_functions(ppc_gen_functions, ppc_gen_function_count, ppc_gen_loaded, ppc_gen_loaded_count);
   ppc_enable_direct_calls(&ppc_gen_contexts);
   ppc_call(s.get(), dol->entry, 0);
   finish(s.get(), "entry point returned");

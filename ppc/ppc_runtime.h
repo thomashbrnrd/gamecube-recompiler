@@ -3,6 +3,7 @@
 
 #include <setjmp.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "ppc_state.h"
 
@@ -17,7 +18,28 @@ typedef struct PPCFuncEntry {
   PPCFunc fn;
 } PPCFuncEntry;
 
-void ppc_register_functions(const PPCFuncEntry* list, size_t count);
+/* A function of code that the game loads while it runs: valid while memory holds the same instructions. */
+typedef struct PPCLoadedFunction {
+  uint32_t addr, size;
+  uint64_t hash; /* ppc_code_hash of its instructions */
+  PPCFunc fn;
+} PPCLoadedFunction;
+extern const PPCLoadedFunction ppc_gen_loaded[];
+extern const size_t ppc_gen_loaded_count;
+
+static inline uint64_t ppc_code_hash(const uint8_t* code, size_t size) {
+  uint64_t h = 0xCBF29CE484222325u; /* FNV-1a, by words */
+  for (size_t i = 0; i + 4 <= size; i += 4) {
+    uint32_t w;
+    memcpy(&w, code + i, 4);
+    h = (h ^ w) * 0x100000001B3u;
+  }
+  return h;
+}
+
+/* The loaded ones only make room in the table: ppc_set_function adds and removes them. */
+void ppc_register_functions(const PPCFuncEntry* list, size_t count, const PPCLoadedFunction* loaded, size_t loaded_count);
+void ppc_set_function(uint32_t addr, PPCFunc fn);
 PPCFunc ppc_lookup(uint32_t addr);
 /* The functions that save where a thread is and continue one from there: the OS's, and setjmp and longjmp, on which
  * some games build threads of their own. 0 when absent. */

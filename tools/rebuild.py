@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from games import GAMES, ROOT, paths
+from games import GAMES, ROOT, loaded_code, paths
 
 RECOMPILER = ROOT / "build/cmake"
 
@@ -29,7 +29,7 @@ def rebuild(game):
     iso, dol, _, _ = paths(game)
     build, gen = translation(game)
     modules = [arg for m in GAMES.get(game, {}).get("modules", []) for arg in ("--module", m)]
-    subprocess.run([RECOMPILER / "recomp/ppcrecomp", "emit", iso if modules else dol, gen, *modules], check=True,
+    subprocess.run([RECOMPILER / "recomp/ppcrecomp", "emit", iso if modules else dol, gen, *modules, *loaded_code(game)], check=True,
                    stdout=subprocess.DEVNULL)
     subprocess.run(["cmake", "--build", build, "--target", "ppcrun", "ppcrun_native"], check=True, stdout=subprocess.DEVNULL)
 

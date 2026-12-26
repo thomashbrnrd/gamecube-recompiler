@@ -15,7 +15,7 @@ if(PPC_GEN_DIR)
   # macOS turns memcpy into __memcpy_chk, which hides from the compiler that guest RAM never aliases the registers.
   target_compile_definitions(ppcgen PRIVATE _FORTIFY_SOURCE=0)
 
-  add_executable(ppcrun_native main.cpp ax.cpp dsp.cpp dvd.cpp gx.cpp hw.cpp ios.cpp nand.cpp bluetooth.cpp si.cpp tape.cpp control.cpp exi.cpp dac.cpp dac_mixer.cpp native.cpp)
+  add_executable(ppcrun_native main.cpp ax.cpp dsp.cpp dvd.cpp gx.cpp hw.cpp ios.cpp nand.cpp bluetooth.cpp si.cpp tape.cpp control.cpp exi.cpp dac.cpp dac_mixer.cpp native.cpp loaded_code.cpp)
   target_compile_definitions(ppcrun_native PRIVATE PPC_NATIVE)
   target_link_libraries(ppcrun_native PRIVATE ppcrecomp_core ppcgen)
   if(AURORA_DIR)

@@ -58,6 +58,7 @@ std::optional<uint32_t> constant(const Dol& dol, int reg, uint32_t a, uint32_t f
 // MWCC switch pattern, in any instruction order:
 //   cmplwi rI, N ; bgt default ; rT = tbl ; slwi rO, rI, 2 ;
 //   lwzx rC, rT, rO ; mtctr rC ; bctr
+// GCC's tables hold distances from the table: add rC, rC, rT before mtctr.
 std::optional<JumpTable> find_jump_table(const Dol& dol, uint32_t bctr, uint32_t func_start) {
   constexpr int kWindow = 32;
   std::vector<uint32_t> back;  // back[0] is the instruction just before bctr
@@ -74,7 +75,12 @@ std::optional<JumpTable> find_jump_table(const Dol& dol, uint32_t bctr, uint32_t
   for (size_t i = 0; i < back.size() && !mtctr; ++i)
     if (decode(back[i]) == Op::mtspr && ppc_spr(back[i]) == kSprCtr) mtctr = i;
   if (!mtctr) return std::nullopt;
-  const auto load = def(int(ppc_rS(back[*mtctr])), *mtctr + 1);
+  auto load = def(int(ppc_rS(back[*mtctr])), *mtctr + 1);
+  const std::optional<size_t> add = load && decode(back[*load]) == Op::add ? load : std::nullopt;
+  if (add) {
+    load = def(int(ppc_rA(back[*add])), *add + 1);
+    if (!load || decode(back[*load]) != Op::lwzx) load = def(int(ppc_rB(back[*add])), *add + 1);
+  }
   if (!load || decode(back[*load]) != Op::lwzx) return std::nullopt;
 
   const int ra = int(ppc_rA(back[*load])), rb = int(ppc_rB(back[*load]));
@@ -93,7 +99,8 @@ std::optional<JumpTable> find_jump_table(const Dol& dol, uint32_t bctr, uint32_t
     JumpTable jt{bctr, *table, {}};
     bool ok = true;
     for (uint32_t i = 0; i <= *bound && ok; ++i) {
-      const auto t = dol.read32(jt.table + 4 * i);
+      auto t = dol.read32(jt.table + 4 * i);
+      if (t && add) *t += jt.table;
       ok = t && is_code(dol, *t);
       if (ok) jt.targets.push_back(*t);
     }

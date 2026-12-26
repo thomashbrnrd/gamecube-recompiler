@@ -73,5 +73,9 @@ chaque commande à Aurora (`aurora::gx::fifo::write_data`, en-tête interne), li
   les décalages TMEM étant ramenés à ses 20 emplacements ; contenu haché par Aurora (pas d'identifiant) ;
 - copies EFB : source, destination et format vers les commandes `GX_AURORA_LOAD_COPY_*` ;
 - scissor (BP `0x20`, `0x21`, `0x59`) : le matériel ajoute 342, Aurora attend des coordonnées brutes ;
-- viewport : biais 342 au lieu de 340, et plage de profondeur hors de [0, 1] refusée par WebGPU.
+- viewport : biais 342 au lieu de 340, et plage de profondeur hors de [0, 1] refusée par WebGPU ;
+- tracés coplanaires (`GXSetCoPlanar`, genMode bit 19, 2026-12-26) : l'adaptateur retient le dernier triangle tracé sans ce bit (souvent invisible, « cull
+  all »), en tire le plan de profondeur et l'envoie par `GX_AURORA_SET_DEPTH_PLANE` (ajoutée à Aurora) ; le shader écrit alors la profondeur du plan pour chaque
+  pixel. Remplacer la ligne de profondeur de la projection ne suffit pas : les arrondis diffèrent d'un modèle à l'autre et le sol masque encore les lignes.
+
 Premier écran correct : avertissement santé et sécurité.

@@ -15,8 +15,8 @@ personnage et du décor, combat contre l'ordinateur. Essayé par script seulemen
 - **126 modules `.rel`** (`module/`). Sept sont toujours chargés aux mêmes adresses (menu, deux décors, `peek 800030C8 4 … 0` suit leur liste) :
   `sora_melee` (4 Mo de code, tout le combat) en 8070A940, `sora_scene` 806BB480, `sora_menu_sel_stage` 806B08C0, `sora_menu_rule` 806A3A60,
   `sora_menu_sel_char` 80682800, `sora_menu_sel_char_access` 80680C40, `sora_menu_name` 80673FA0. `sora_melee` est recompilé avec le jeu ; ses 50
-  liens vers d'autres modules, inconnus d'avance, passent par l'interpréteur. Restent interprétés : les six autres, les décors et les personnages, dont
-  l'adresse change.
+  liens vers d'autres modules, inconnus d'avance, passent par l'interpréteur. Les six autres, les décors et les personnages, dont
+  l'adresse change, sont interprétés à la première partie, appris, puis traduits à la construction suivante (`docs/optimisations.md`).
 - 41 449 fonctions, dont 14 724 dans le DOL, 99,83 % couverts. Noms des fonctions : `doldecomp/brawl`, `config/RSBE01_02`.
 - **Touches** : écran « Controls » du jeu : A = attaque, B = coup spécial, X et Y = saut, Z = saisie, L et R = bouclier. Sur
   manette PlayStation, rond = B et carré = X, comme dans tous les jeux : l'exception essayée ici (carré = B) a été retirée le jour même, car elle inversait

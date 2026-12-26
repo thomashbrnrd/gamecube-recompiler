@@ -15,6 +15,8 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -54,11 +56,12 @@ class AuroraSink final : public GxSink {
       bp(be32(p + 1));
     }
     if (op == 0x10 && redundant_xf(p, size)) return;
-    if (op >= 0x20 && op < 0x40) forget_xf(be32(p + 1));
+    if (op >= 0x20 && op < 0x40) forget_xf(op, be32(p + 1));
     bool depth_replaced = false;
     if (op >= 0x80 && op < 0xC0) {
       size_arrays(p, size);
       depth_replaced = begin_draws(1);
+      keep_reference(p, size);
     }
     // Array bases are physical addresses: Aurora only takes them as host pointers.
     if (op == 0x08) {
@@ -103,6 +106,12 @@ class AuroraSink final : public GxSink {
     const size_t size = list.vertex_data.size() + 2 * list.triangles.size();
     size_arrays(list);
     const bool depth_replaced = begin_draws(list.draws);
+    if (references_wanted()) {
+      const uint16_t* last = list.triangles.data() + list.triangles.size() - 3;
+      const size_t vertex = list.vertex_data.size() / list.vertices;
+      set_reference(list.vat & 7, list.vertex_data.data() + last[0] * vertex, list.vertex_data.data() + last[1] * vertex,
+                    list.vertex_data.data() + last[2] * vertex);
+    }
     if ((bp_[0x00] >> 14 & 3) != 3) {  // "cull all": see command()
       aurora(GX_AURORA_DRAW_INDEXED);
       fifo::write_u8(list.vat);
@@ -122,6 +131,7 @@ class AuroraSink final : public GxSink {
     draws_ += count;
     frame_draws_ += count;
     frame_uniforms_ += kMaxDrawUniforms;
+    apply_reference();
     return replace_depth();
   }
 
@@ -138,9 +148,13 @@ class AuroraSink final : public GxSink {
   }
 
   // An indexed load fills XF memory from RAM: index << 16 | (count - 1) << 12 | address.
-  void forget_xf(uint32_t load) {
+  void forget_xf(uint8_t op, uint32_t load) {
     const uint32_t first = load & 0xFFF, count = ((load >> 12) & 0xF) + 1;
     for (uint32_t i = first; i < std::min(first + count, kXfWords); ++i) xf_known_[i] = false;
+    // Arrays 12-15 serve operations 0x20, 0x28, 0x30 and 0x38. Kept for the coplanar reference's matrix.
+    const uint32_t array = 12 + ((op - 0x20) >> 3);
+    const uint32_t from = physical(cp_[0xA0 + array] + (load >> 16) * (cp_[0xB0 + array] & 0xFF));
+    if (first + count <= kXfWords && room(from) >= 4 * count) std::memcpy(&xf_[first], ram_ + from, 4 * count);
   }
 
   bool split_frame(size_t size) {
@@ -226,6 +240,97 @@ class AuroraSink final : public GxSink {
     for (int i = 0; i < 6; ++i)
       for (int b = 0; b < 4; ++b) cmd[5 + 4 * i + b] = uint8_t(words[i] >> (24 - 8 * b));
     fifo::write_data(cmd, sizeof cmd);
+  }
+
+  // Coplanar draws (genMode bit 19, which Aurora ignores): they take their depth from the plane of the last triangle
+  // drawn without the bit, often an invisible one, so that lines and shadows laid on a ground never fight with it.
+  bool coplanar() const { return bp_[0x00] >> 19 & 1; }
+  bool references_wanted() {
+    coplanar_seen_ |= coplanar();
+    return !coplanar() && (coplanar_seen_ || (bp_[0x00] >> 14 & 3) == 3);
+  }
+
+  static float to_float(const uint32_t& big_endian) {
+    const uint32_t bits = be32(reinterpret_cast<const uint8_t*>(&big_endian));
+    float value;
+    std::memcpy(&value, &bits, 4);
+    return value;
+  }
+
+  void keep_reference(const uint8_t* p, size_t size) {
+    const uint32_t vertices = uint32_t(p[1]) << 8 | p[2], vertex = layout(p[0] & 7).size;
+    if (p[0] >= 0xA8 || vertices < 3 || !references_wanted() || 3 + size_t(vertices) * vertex > size) return;
+    const uint8_t* end = p + 3 + vertices * vertex;
+    const bool fan = (p[0] & 0xF8) == 0xA0;
+    set_reference(p[0] & 7, fan ? p + 3 : end - 3 * vertex, end - 2 * vertex, end - vertex);
+  }
+
+  // Position of a vertex in screen space, times its clip w (so that a point behind the eye still counts).
+  bool project(uint32_t vat, const uint8_t* vertex, double (&out)[4]) {
+    const uint32_t descriptor = cp_[0x50], format = cp_[0x70 + vat];
+    const Layout& l = layout(vat);
+    const uint32_t position = uint32_t(std::popcount(descriptor & 0x1FF));  // after the matrix indices
+    const uint32_t matrix = descriptor & 1 ? vertex[0] & 0x3F : cp_[0x30] & 0x3F;
+    if (position >= l.count) return false;
+    for (uint32_t a = 0; a < position; ++a) vertex += l.attrs[a].size;
+    if (l.attrs[position].array == 0) {
+      const uint32_t index = l.attrs[position].index_bytes == 1 ? vertex[0] : uint32_t(vertex[0]) << 8 | vertex[1];
+      vertex = static_cast<const uint8_t*>(host(cp_[0xA0] + index * (cp_[0xB0] & 0xFF)));
+    }
+    const uint32_t type = format >> 1 & 7, shift = format >> 4 & 0x1F;
+    float at[3] = {};
+    for (uint32_t i = 0; i < 2 + (format & 1); ++i) {
+      if (type < 2) at[i] = std::ldexp(float(type ? int8_t(vertex[i]) : vertex[i]), -int(shift));
+      else if (type < 4) {
+        const uint16_t raw = uint16_t(vertex[2 * i] << 8 | vertex[2 * i + 1]);
+        at[i] = std::ldexp(float(type == 3 ? int16_t(raw) : raw), -int(shift));
+      } else {
+        const uint32_t bits = be32(vertex + 4 * i);
+        std::memcpy(&at[i], &bits, 4);
+      }
+    }
+    double eye[3];
+    for (uint32_t r = 0; r < 3; ++r) {
+      const uint32_t* m = &xf_[4 * matrix + 4 * r];
+      eye[r] = double(to_float(m[0])) * at[0] + double(to_float(m[1])) * at[1] + double(to_float(m[2])) * at[2] +
+               to_float(m[3]);
+    }
+    const uint32_t *view = &xf_[0x101A], *proj = &xf_[0x1020];
+    const bool orthographic = be32(reinterpret_cast<const uint8_t*>(&proj[6])) != 0;
+    const double w = orthographic ? 1.0 : -eye[2], other = orthographic ? 1.0 : eye[2];
+    out[0] = to_float(view[0]) * (to_float(proj[0]) * eye[0] + to_float(proj[1]) * other) + to_float(view[3]) * w;
+    out[1] = to_float(view[1]) * (to_float(proj[2]) * eye[1] + to_float(proj[3]) * other) + to_float(view[4]) * w;
+    out[2] = w;
+    out[3] = to_float(view[2]) * (to_float(proj[4]) * eye[2] + to_float(proj[5])) + to_float(view[5]) * w;
+    return true;
+  }
+
+  // Finds the reference plane: depth = plane[0] * x + plane[1] * y + plane[2], in screen space.
+  void set_reference(uint32_t vat, const uint8_t* v0, const uint8_t* v1, const uint8_t* v2) {
+    double m[3][4];
+    if (!project(vat, v0, m[0]) || !project(vat, v1, m[1]) || !project(vat, v2, m[2])) return;
+    auto det = [&](int a, int b, int c) {
+      return m[0][a] * (m[1][b] * m[2][c] - m[1][c] * m[2][b]) - m[0][b] * (m[1][a] * m[2][c] - m[1][c] * m[2][a]) +
+             m[0][c] * (m[1][a] * m[2][b] - m[1][b] * m[2][a]);
+    };
+    const double d = det(0, 1, 2);
+    if (d == 0.0 || !std::isfinite(d)) return;  // seen edge on: the console keeps the plane before
+    plane_[0] = det(3, 1, 2) / d, plane_[1] = det(0, 3, 2) / d, plane_[2] = det(0, 1, 3) / d;
+    reference_known_ = true, reference_applied_ = false;
+  }
+
+  // Tells Aurora, before a draw, whether its depth comes from the plane.
+  void apply_reference() {
+    const bool wanted = coplanar() && reference_known_;
+    if (wanted == reference_sent_ && (!wanted || reference_applied_)) return;
+    aurora(GX_AURORA_SET_DEPTH_PLANE);
+    fifo::write_u8(wanted);
+    if (wanted) {
+      fifo::write_f32(float(plane_[0]));
+      fifo::write_f32(float(plane_[1]));
+      fifo::write_f32(float(plane_[2] + 342 * (plane_[0] + plane_[1])));  // the bias of viewport origins
+    }
+    reference_sent_ = reference_applied_ = wanted;
   }
 
   // Z textures (Aurora has none): with late depth, "replace" writes the last TEV stage's texel, plus a bias, as
@@ -502,6 +607,11 @@ class AuroraSink final : public GxSink {
   uint32_t xf_[kXfWords] = {};  // as sent by the game (big-endian)
   bool xf_known_[kXfWords] = {};
   uint32_t viewport_[6] = {};  // XF 0x101A-0x101F as sent to Aurora
+  double plane_[3] = {};            // of the coplanar reference
+  bool coplanar_seen_ = false;      // the game uses coplanar draws: every draw may be a reference
+  bool reference_known_ = false;
+  bool reference_applied_ = false;  // Aurora has the latest plane
+  bool reference_sent_ = false;     // Aurora draws with a plane
   bool pending_tex_[8] = {};
   std::unordered_map<uint64_t, uint32_t> texture_ids_;
   uint32_t texture_version_ = 1;  // changes when memory may have: invalidation or copy, the one to the screen included

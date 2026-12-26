@@ -38,6 +38,10 @@ Instructions par image (en millions), même scène des deux côtés ; Dolphin en
 | Radiant Dawn, carte | 40,8 → 25,2 (29,4) |
 | Radiant Dawn, combat | 40,1 → 25,2 (30,8) |
 
+## Le code que le jeu charge en jouant (26 déc.)
+Mario Tennis décompresse du code pendant la partie : il restait interprété, et Mako était 2,6 fois plus lourd que Dolphin. Mako retient désormais ce code en jouant,
+et le traduit à la construction suivante : 119 → 38,0 M d'instructions par image, contre 45,3 pour Dolphin. Le mécanisme vaut pour tous les jeux.
+
 ## Ce qui s'est mal passé, et ce qu'on en a appris
 - **Le premier essai réutilisait des outils existants** (DolRecomp, ModernGekko) : le jeu démarrait, mais coûtait plus de CPU que Dolphin (62 s
   contre 44 s sur 90 s). D'où notre propre recompilateur. `docs/essai-dolrecomp.md`
@@ -58,6 +62,11 @@ Instructions par image (en millions), même scène des deux côtés ; Dolphin en
   (idée de l'utilisateur).
 - **Des notes d'image trop basses** : quelques pixels de décalage entre les deux cadres suffisaient. Une fois calés, la plupart des jeux passent à 99 %, et les vrais
   défauts ressortent : des lignes absentes du court de Mario Tennis.
+
+- **La mauvaise piste du court de tennis** (26 déc.) : les lignes manquantes semblaient venir d'un décalage de profondeur perdu en route. Le multiplier par
+  64 ne changeait rien à l'image : la piste était fausse. Masquer le sol, tracé par tracé, a fait réapparaître toutes les lignes et montré la vraie cause, une fonction de
+  la console oubliée (les tracés coplanaires).
+- **Une trace de débogage a presque rempli le disque** (26 déc.) : une ligne par tracé, 760 Mo en trois minutes. Une trace ne vise plus qu'une image.
 
 ## Des sujets faciles à montrer
 - Le même combat ou la même course côte à côte avec Dolphin, compteurs affichés.

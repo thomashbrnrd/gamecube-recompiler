@@ -1,5 +1,5 @@
 diff --git a/include/dolphin/gx/GXAurora.h b/include/dolphin/gx/GXAurora.h
-index 60a64be..d926a3b 100644
+index 60a64be..071e92c 100644
 --- a/include/dolphin/gx/GXAurora.h
 +++ b/include/dolphin/gx/GXAurora.h
 @@ -99,6 +99,13 @@ extern "C" {
@@ -16,6 +16,20 @@ index 60a64be..d926a3b 100644
  /**
   * Draw pre-merged triangles with a prebuilt index buffer, as written by the display
   * list optimizer (aurora::gx::dl::optimize). Must be followed by a u8 draw opcode
+@@ -108,6 +115,13 @@ extern "C" {
+  */
+ #define GX_AURORA_DRAW_INDEXED 0x0041
+ 
++/**
++ * Coplanar draws (GXSetCoPlanar): the depth of each pixel comes from a plane, not from the triangles.
++ * Must be followed by a u8 boolean and, if set, three f32 a, b, c: depth = a x + b y + c, in EFB pixels and in the
++ * units of the viewport's registers (24 bits).
++ */
++#define GX_AURORA_SET_DEPTH_PLANE 0x0043
++
+ /** Sets whether subsequent draws wait for pipeline compilation. Followed by a u8 boolean. */
+ #define GX_AURORA_SET_DRAWS_BLOCKING 0x0042
+ 
 diff --git a/lib/dolphin/vi/vi.cpp b/lib/dolphin/vi/vi.cpp
 index 2f74fa1..7b2ce6b 100644
 --- a/lib/dolphin/vi/vi.cpp
@@ -247,7 +261,7 @@ index 8a56d78..f3be4b7 100644
  BoundedQueue g_queue{QueueCapacity};
  thread::Thread g_thread;
 diff --git a/lib/gx/command_processor.cpp b/lib/gx/command_processor.cpp
-index e846a89..fcfd8f3 100644
+index e846a89..dfc004c 100644
 --- a/lib/gx/command_processor.cpp
 +++ b/lib/gx/command_processor.cpp
 @@ -573,6 +573,43 @@ static void draw_prim(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, ByteReader&
@@ -294,17 +308,28 @@ index e846a89..fcfd8f3 100644
  static void handle_draw(u8 cmd, ByteReader& reader) noexcept {
    const auto fmt = static_cast<GXVtxFmt>(cmd & CP_VAT_MASK);
    const auto prim = static_cast<GXPrimitive>(cmd & CP_OPCODE_MASK);
-@@ -616,6 +653,8 @@ void handle_aurora(ByteReader& reader) noexcept {
+@@ -616,6 +653,19 @@ void handle_aurora(ByteReader& reader) noexcept {
        g_gxState.xfRegValid.reset(reg);
      }
      g_gxState.dirty |= DirtyUniform;
++  } else if (subCmd == GX_AURORA_SET_DEPTH_PLANE) {
++    const bool enabled = reader.read<u8>() != 0;
++    if (enabled) {
++      const f32 a = reader.read<f32>(), b = reader.read<f32>(), c = reader.read<f32>();
++      g_gxState.depthPlane = {a, b, c};
++      g_gxState.dirty |= DirtyUniform;
++    }
++    if (enabled != g_gxState.usesDepthPlane) {
++      g_gxState.usesDepthPlane = enabled;
++      g_gxState.dirty |= DirtyPipeline | DirtyUniform;
++    }
 +  } else if (subCmd == GX_AURORA_DRAW_INDEXED) {
 +    handle_draw_indexed(reader);
    } else if (subCmd >= GX_AURORA_LOAD_ARRAYBASE && subCmd <= (GX_AURORA_LOAD_ARRAYBASE | 0x0f)) {
      const u32 attrIdx = subCmd - GX_AURORA_LOAD_ARRAYBASE + GX_VA_POS;
      const u64 arrayAddr = reader.read<u64>();
 diff --git a/lib/gx/gx.cpp b/lib/gx/gx.cpp
-index 490de4c..723a2f8 100644
+index 490de4c..fb0a8e2 100644
 --- a/lib/gx/gx.cpp
 +++ b/lib/gx/gx.cpp
 @@ -11,6 +11,7 @@
@@ -407,7 +432,15 @@ index 490de4c..723a2f8 100644
        .vertex =
            {
                .module = shader,
-@@ -496,14 +507,10 @@ void populate_pipeline_config(PipelineConfig& config, GXPrimitive primitive, GXV
+@@ -382,6 +393,7 @@ void populate_pipeline_config(PipelineConfig& config, GXPrimitive primitive, GXV
+   config.shaderConfig = {};
+   config.shaderConfig.fogType = g_gxState.fog.type;
+   config.shaderConfig.fogRangeEnabled = g_gxState.fog.rangeEnabled;
++  config.shaderConfig.depthPlane = g_gxState.usesDepthPlane;
+   u8 vtxOffset = 0;
+   for (int i = GX_VA_PNMTXIDX; i <= GX_VA_TEX7; ++i) {
+     const auto attr = static_cast<GXAttr>(i);
+@@ -496,14 +508,10 @@ void populate_pipeline_config(PipelineConfig& config, GXPrimitive primitive, GXV
  GXBindGroups build_bind_groups(const ShaderInfo& info) noexcept {
    ZoneScoped;
  
@@ -424,7 +457,7 @@ index 490de4c..723a2f8 100644
      const auto& tex = g_gxState.textures[i];
      WGPUBindGroupEntry& textureEntry = textureEntries[i * 2];
      WGPUBindGroupEntry& samplerEntry = textureEntries[i * 2 + 1];
-@@ -519,8 +526,8 @@ GXBindGroups build_bind_groups(const ShaderInfo& info) noexcept {
+@@ -519,8 +527,8 @@ GXBindGroups build_bind_groups(const ShaderInfo& info) noexcept {
    }
    const WGPUBindGroupDescriptor textureBindGroupDescriptor{
        .label = {"GX Texture Bind Group", WGPU_STRLEN},
@@ -435,7 +468,7 @@ index 490de4c..723a2f8 100644
        .entries = textureEntries.data(),
    };
    return {
-@@ -547,12 +554,14 @@ void initialize() noexcept {
+@@ -547,12 +555,14 @@ void initialize() noexcept {
            .sampler = {.type = wgpu::SamplerBindingType::Filtering},
        };
      }
@@ -456,7 +489,7 @@ index 490de4c..723a2f8 100644
    }
    {
      constexpr wgpu::SamplerDescriptor descriptor{.label = "Empty sampler"};
-@@ -582,17 +591,17 @@ void initialize() noexcept {
+@@ -582,17 +592,17 @@ void initialize() noexcept {
      }
      const wgpu::BindGroupDescriptor desc{
          .label = "GX Empty Texture Bind Group",
@@ -477,7 +510,7 @@ index 490de4c..723a2f8 100644
      };
      const wgpu::PipelineLayoutDescriptor desc{
          .label = "GX Pipeline Layout",
-@@ -600,13 +609,14 @@ void initialize() noexcept {
+@@ -600,13 +610,14 @@ void initialize() noexcept {
          .bindGroupLayouts = layouts.data(),
          .immediateSize = sizeof(DrawImmediateData),
      };
@@ -494,6 +527,37 @@ index 490de4c..723a2f8 100644
    for (auto& item : g_gxState.textures) {
      item.ref.reset();
    }
+diff --git a/lib/gx/gx.hpp b/lib/gx/gx.hpp
+index 257f127..aa47c19 100644
+--- a/lib/gx/gx.hpp
++++ b/lib/gx/gx.hpp
+@@ -339,6 +339,8 @@ struct GXState {
+   Mat4x4<float> proj;
+   GXProjectionType projType; // for GXGetProjectionv
+   FogState fog;
++  bool usesDepthPlane = false;
++  Vec3<float> depthPlane; // see GX_AURORA_SET_DEPTH_PLANE
+   GXCullMode cullMode = GX_CULL_BACK;
+   u8 lineWidth = 0;
+   u8 pointSize = 0;
+@@ -504,7 +506,8 @@ struct ShaderConfig {
+   u8 vtxStride = 0;
+   u8 lineMode : 2 = 0; // 1 = GX_LINES, 2 = GX_LINESTRIP, 3 = GX_POINTS
+   u8 fogRangeEnabled : 1 = false;
+-  u8 pad1 : 5 = 0;
++  u8 depthPlane : 1 = false;
++  u8 pad1 : 4 = 0;
+   u8 pad2 = 0;
+   std::array<AttrConfig, MaxVtxAttr> attrs;
+   std::array<TevSwap, MaxTevSwap> tevSwapTable;
+@@ -541,6 +544,7 @@ struct ShaderInfo {
+   std::bitset<MaxIndTexMtxs> usedIndTexMtxs;
+   u32 uniformSize = 0;
+   bool usesFog : 1 = false;
++  bool usesDepthPlane : 1 = false;
+   bool lightingEnabled : 1 = false;
+   u8 lineMode : 2 = 0;
+ };
 diff --git a/lib/gx/pipeline.cpp b/lib/gx/pipeline.cpp
 index aaf7c60..ef78699 100644
 --- a/lib/gx/pipeline.cpp
@@ -622,7 +686,7 @@ index 8c53e79..5db9462 100644
      }
      return true;
 diff --git a/lib/gx/shader.cpp b/lib/gx/shader.cpp
-index 2d10095..94ae230 100644
+index 2d10095..61da837 100644
 --- a/lib/gx/shader.cpp
 +++ b/lib/gx/shader.cpp
 @@ -568,6 +568,9 @@ std::string vtx_attr(const ShaderConfig& config, GXAttr attr) {
@@ -635,6 +699,72 @@ index 2d10095..94ae230 100644
      UNLIKELY FATAL("unmapped vtx attr {}", underlying(attr));
    }
    if (attr == GX_VA_POS) {
+@@ -1543,6 +1546,9 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+     }
+     fragmentFn += "\n    prev = vec4f(mix(prev.rgb, ubuf.fog.color.rgb, clamp(fogZ, 0.0, 1.0)), prev.a);";
+   }
++  if (config.depthPlane) {
++    uniBufAttrs += "\n    depth_plane: vec4f,";
++  }
+   uniBufAttrs += fmt::format("\n    texcoord_scale: array<vec4f, {}>,", MaxTexCoord);
+   if (info.usedIndTexMtxs.any()) {
+     uniBufAttrs += fmt::format("\n    ind_mtx: array<mat2x4f, {}>,", MaxIndTexMtxs);
+@@ -1636,6 +1642,21 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
+     fragmentOutputType = "FragmentOutput"sv;
+     fragmentReturn = "\n    return FragmentOutput(vec4f(prev.rgb, 1.0), prev);";
+   }
++  if (config.depthPlane) {
++    // Computed per pixel, as the console does: draws that share a plane get the very same depths.
++    if (fragmentOutput.empty()) {
++      fragmentOutput = "\nstruct FragmentOutput {\n    @location(0) color: vec4f,\n};\n";
++      fragmentOutputType = "FragmentOutput"sv;
++      fragmentReturn = "\n    return FragmentOutput(prev);";
++    }
++    fragmentOutput.insert(fragmentOutput.rfind('}'), "    @builtin(frag_depth) depth: f32,\n");
++    constexpr std::string_view depth = "dot(vec3f(in.pos.xy, 1.0), ubuf.depth_plane.xyz)";
++    if (fragmentReturn.find("return FragmentOutput(") != std::string::npos) {
++      fragmentReturn.insert(fragmentReturn.rfind(')'), fmt::format(", {}", depth));
++    } else {
++      fragmentReturn.insert(fragmentReturn.rfind("\n    return out;"), fmt::format("\n    out.depth = {};", depth));
++    }
++  }
+ 
+   auto shaderSource =
+       fmt::format(R"""(
+diff --git a/lib/gx/shader_info.cpp b/lib/gx/shader_info.cpp
+index bccde64..064af76 100644
+--- a/lib/gx/shader_info.cpp
++++ b/lib/gx/shader_info.cpp
+@@ -388,6 +388,10 @@ ShaderInfo build_shader_info(const ShaderConfig& config) noexcept {
+     info.usesFog = true;
+     info.uniformSize += sizeof(Fog);
+   }
++  if (config.depthPlane) {
++    info.usesDepthPlane = true;
++    info.uniformSize += sizeof(Vec4<float>);
++  }
+   info.uniformSize += MaxTexCoord * sizeof(Vec4<float>);
+   if (info.usedIndTexMtxs.any()) {
+     info.uniformSize += MaxIndTexMtxs * sizeof(Mat2x4<float>);
+@@ -575,6 +579,18 @@ static void fill_uniform(ByteBuffer& buf, const ShaderInfo& info) noexcept {
+     fog.rangeK[2][3] = fog.rangeK[2][1];
+     buf.append(fog);
+   }
++  if (info.usesDepthPlane) {
++    // From EFB pixels and 24-bit depths to pixels of the target and its depths.
++    const auto& logical = g_gxState.logicalViewport;
++    const auto& render = g_gxState.renderViewport;
++    const float scaleX = logical.width / std::max(render.width, 1.f);
++    const float scaleY = logical.height / std::max(render.height, 1.f);
++    const auto& plane = g_gxState.depthPlane;
++    const float a = plane.x * scaleX, b = plane.y * scaleY;
++    const float c = plane.z + plane.x * logical.left - a * render.left + plane.y * logical.top - b * render.top;
++    constexpr float unit = (UseReversedZ ? -1.f : 1.f) / 1.6777215e7f;
++    buf.append(Vec4{a * unit, b * unit, c * unit + (UseReversedZ ? 1.f : 0.f), 0.f});
++  }
+   for (const auto& scale : g_gxState.texCoordScales) {
+     buf.append(Vec4{static_cast<f32>(scale.scaleS) + 1.0f, static_cast<f32>(scale.scaleT) + 1.0f, 0.0f, 0.0f});
+   }
 diff --git a/lib/webgpu/gpu.cpp b/lib/webgpu/gpu.cpp
 index 97f886f..58b63a5 100644
 --- a/lib/webgpu/gpu.cpp

@@ -178,8 +178,8 @@ invalide son cache d'instructions (`icbi`) là où du code vient d'être écrit 
 Limite : un module placé à une adresse jamais vue est interprété, jusqu'à la prochaine traduction. Pour qu'un nouveau jeu en profite : le jouer, puis `rebuild.py`.
 Aussi : les tables de `switch` de GCC (distances ajoutées à l'adresse de la table), que nous ne reconnaissions pas.
 
-### Où en sont les autres jeux (2026-12-25, un passage chacun, sans profil de jeu)
-Instructions par image, nous / Dolphin : Mario Tennis 119 / 45 (le plus gros retard), Twilight Princess 93 / 65, Strikers 40 / 34, Melee 32 / 25, Four Swords 44 / 44.
+### Où en sont les autres jeux (2026-12-26, un passage chacun, sans profil de jeu sauf Tennis)
+Instructions par image, nous / Dolphin : **Mario Tennis 119 → 38 / 45** (code chargé en jeu traduit, puis profil ; 3 passages), Twilight Princess 93 / 65, Strikers 40 / 34, Melee 32 / 25, Four Swords 44 / 44.
 Premier essai peu coûteux : leur enregistrer un profil (`tools/record_profile.py`). Écartés : Gauntlet et Mario Party (Dolphin n'y va pas à la même cadence que nous),
 Astérix (passage de Dolphin perturbé).
 

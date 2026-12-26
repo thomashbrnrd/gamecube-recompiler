@@ -125,7 +125,9 @@ def record(args, shots):
         for s in sides:
             s.join()
     for shot in shots.glob("*.png"):  # screenshots carry the display's colour profile
-        subprocess.run(["sips", "--matchTo", SRGB, shot, "--out", shot], check=True, capture_output=True)
+        # Our window is converted from sRGB to the display; Dolphin's colours reach it as they are.
+        how = "--embedProfile" if shot.name.startswith("dolphin") else "--matchTo"
+        subprocess.run(["sips", how, SRGB, shot, "--out", shot], check=True, capture_output=True)
 
 
 def main():

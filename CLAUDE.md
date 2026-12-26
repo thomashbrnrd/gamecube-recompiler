@@ -12,7 +12,7 @@ comparées et notées face à Dolphin par `tools/compare_images.py <ID> --save`.
 `docs/games.json`, écrit par `--save` de cet outil et du banc (source unique : la page d’accueil les lit aussi, et `tools/readme.py` en tire les tableaux du README) ; l'état de chaque jeu et sa note s'y changent à la main, puis `python3 tools/readme.py` ; « propre au jeu » vient de `tools/genericity.py --save` (à relancer après tout ajout propre à un jeu) ; tableau triable ; jaquettes affichées par lien depuis GameTDB (demande de l'utilisateur, 2026-12-25), jamais copiées dans le dépôt.
 Deux jeux de référence, chacun avec son benchmark à maintenir (`tests/routes/<ID>/bench.txt`,
 `tools/bench_dolphin.py <ID>`, résultats versionnés) : Fire Emblem: Path of Radiance (`GFEP01`), Mario Kart: Double
-Dash!! (`GM4P01`). Mario Power Tennis (`GOME01`), retiré du banc le 2026-12-24, joue un match depuis le 2026-12-25 : à remettre. Tant que Dolphin est devant, l'optimisation continue, sauf gros
+Dash!! (`GM4P01`). Mario Power Tennis (`GOME01`), mesuré aussi depuis le 2026-12-26 : devant Dolphin (38,0 M d'instructions par image contre 45,3). Tant que Dolphin est devant, l'optimisation continue, sauf gros
 obstacle.
 
 Recompilateur statique PowerPC (Gekko, compatible Broadway), avec un cœur générique et un **preset par jeu**. Historique :
@@ -385,7 +385,7 @@ Dump : `~/roms/gamecube/Mario Kart - Double Dash!! (Europe) (En,Fr,De,Es,It).iso
 Dump : `~/roms/wii/Mario Power Tennis (USA) (Rev 1).nkit.iso` (version GameCube au format NKit, lisible comme un
 ISO brut) ; `build/GOME01.dol` ; build `build/cmake-gome` (`-DPPC_DISC=…`). Menus jusqu'au match atteints (2026-12-11) ; détails,
 adresses, blocages résolus et outils : **`docs/GOME01.md`**. **Un match se joue** depuis le 2026-12-25 (sommets d'indice 0xFFFF
-ignorés). Corrections génériques qu'il a demandées : départs
+ignorés) ; court complet depuis le 2026-12-26 (tracés coplanaires). Corrections génériques qu'il a demandées : départs
 de « trous » rejetés s'ils tombent sur du code invalide (données dans la section de code), point d'arrêt du FIFO GX
 avec arrêt de la lecture, latence du GPU et signaux PE livrés un par un, apploader du disque exécuté au
 démarrage, listes AX en mots de 16 bits, et dans le recompilateur l'adresse de retour des sauts sortants (`lr0`).
@@ -419,9 +419,12 @@ erreur instructive, et ranger ses captures hors dépôt (dossier indiqué là).
   `build/cmake/recomp/ppcrecomp emit build/GFEP01.dol build/gen`, puis
   `cmake -S . -B build/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DPPC_GEN_DIR=$PWD/build/gen -DAURORA_DIR=$HOME/dev/_ext/aurora`
   et `cmake --build build/cmake` (Aurora `f77492f`, cloné hors du dépôt).
-- Après un changement du recompilateur : `python3 tools/rebuild.py [ID …]` retraduit et reconstruit les jeux (tous : ~8 min ; l'inchangé n'est pas recompilé). Chaque
+- Après un changement du recompilateur : `python3 tools/rebuild.py [ID …]` retraduit et reconstruit les jeux (tous : ~12 min ; l'inchangé n'est pas recompilé). Chaque
   traduction garde la version du recompilateur (`recompiler.txt`, empreinte de ses sources, calculée par CMake) : `--check` liste les jeux à refaire, et un jeu traduit
   par une autre version refuse de se construire.
+- **Code chargé en cours de partie** : ce que le jeu charge et exécute hors de son programme est retenu en jouant (avec `--render`) dans
+  `~/Library/Application Support/ppcrecomp/<ID>/code/`, puis traduit au `rebuild.py <ID>` suivant. Pour un jeu à modules : jouer son trajet, puis le reconstruire (`docs/optimisations.md`).
+- **Traces de débogage** : viser une seule image, jamais toute la partie (760 Mo en trois minutes, disque presque plein le 2026-12-26).
 - Jouer : `build/cmake/runtime/ppcrun_native build/GFEP01.dol --disc "<iso>" --render` (DualSense : ✕ = A).
 - **Sessions de jeu enregistrées** : `python3 tools/play_session.py <ID>` ouvre le jeu pour l'utilisateur et garde tout ce qu'il
   faut pour rejouer sa partie à l'identique (`~/Library/Application Support/ppcrecomp/<ID>/sessions/<date>/`, hors dépôt), avec

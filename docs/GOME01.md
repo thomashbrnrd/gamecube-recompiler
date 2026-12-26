@@ -74,6 +74,9 @@ sommets dont tous les indices valent `0xFFFF`, que la console ignore (indice de 
 pour de vrais indices, d'où des tableaux déclarés à 256 Kio au lieu de 2, et un tampon d'image plein. `Gx::copy_shown`
 les retire maintenant au décodage (générique).
 
+**Court complet (2026-12-26)** : les lignes, les ombres et les logos au sol sont des tracés coplanaires, que nous ignorions
+(`docs/rendu-natif.md`) ; 97,2 % de l'écran fixe est identique à Dolphin, contre 93,4 %. Coût : 38,5 M d'instructions par image (un passage), contre 38,0. Pour retrouver un tracé fautif : les masquer par groupes pendant que le jeu tourne, et regarder ce qui change.
+
 Service : un appui lance la balle, le second la frappe ~20 trames plus tard. Son du match non écouté.
 
 Outils ajoutés : `PPC_WATCH=adresse` (interpréteur : chaque instruction qui modifie ce mot), `PPC_TRACE_TAIL=N`

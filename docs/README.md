@@ -46,14 +46,14 @@ That is what I want to find out. Dolphin's just-in-time compiler (JIT) is excell
 | Mario Kart: Double Dash!! (race) | **37.8** / 43.2 | **6.1** / 8.9 |
 | Mario Kart Wii (race) | **42.7** / 44.8 | **6.2** / 10.1 |
 | Super Smash Bros. Brawl (fight) | **30.7** / 32.6 | **4.4** / 5.5 |
-| Mario Power Tennis (match) | 119.2 / **45.4** | 24.9 / **8.9** |
+| Mario Power Tennis (match) | **38.0** / 45.3 | 7.3 / **6.7** |
 | Super Smash Bros. Melee (fight) | 31.7 / **25.3** | **3.0** / 5.1 |
 | Super Mario Strikers (match) | 40.1 / **34.4** | 9.6 / **6.1** |
 | Zelda: Four Swords Adventures (story) | **43.7** / 43.8 | **5.4** / 7.7 |
 | Zelda: Twilight Princess (scene) | 92.5 / **65.3** | 16.4 / **12.2** |
 | Fire Emblem: Radiant Dawn (fight) | **25.2** / 30.8 | **3.0** / 5.8 |
 
-Last measured on 25 December 2026. Mako needs fewer instructions in 6 of these 10 games, and less energy in 7.
+Last measured on 26 December 2026. Mako needs fewer instructions in 7 of these 10 games, and less energy in 7.
 
 <!-- /measures -->
 
@@ -75,7 +75,7 @@ Each game is measured in its heaviest scene, on an Apple M4, at three times the 
 | Fire Emblem: Radiant Dawn | Wii | In game | With a GameCube controller: the prologue map, 3D battles and battle saves. |
 | Gauntlet: Dark Legacy | GameCube | In game | Reaches the first area. |
 | Mario Party 6 | GameCube | In game | A party starts and reaches the board. |
-| Mario Power Tennis | GameCube | In game | A match can be played; some lines of the court are missing, and one shadow is drawn wrong. |
+| Mario Power Tennis | GameCube | In game | A match can be played. |
 | Super Mario Strikers | GameCube | In game | A match can be played; the field stays black for its first seconds. |
 | Super Smash Bros. Melee | GameCube | In game | Fights can be played; the picture is slightly too wide. |
 | Zelda: Twilight Princess | GameCube | In game | Save creation and the opening scenes. |
